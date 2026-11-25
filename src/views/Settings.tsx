@@ -380,11 +380,11 @@ function Appearance() {
     <>
       <div className="card form">
         <h4>{t.settings.theme}</h4>
-        <div className="row">
+        <div className="tabs" role="tablist" aria-label={t.settings.theme}>
           {(["system", "light", "dark"] as const).map((k) => (
-            <label key={k} className="check">
-              <input type="radio" name="theme" checked={theme === k} onChange={() => { setThemePref(k); setTheme(k); }} /> {t.settings.themes[k]}
-            </label>
+            <button key={k} role="tab" aria-selected={theme === k} onClick={() => { setThemePref(k); setTheme(k); }}>
+              {t.settings.themes[k]}
+            </button>
           ))}
         </div>
         <p className="muted small">{t.settings.themeHint}</p>
