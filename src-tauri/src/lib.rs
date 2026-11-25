@@ -19,6 +19,20 @@ pub struct AppState {
 
 fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
     let dir = app.path().app_data_dir()?;
+    // Before anything opens a file in it: move the data dir of the old (misspelled) identifier.
+    let old_dir = dir.with_file_name(core_lib::migrate::OLD_IDENTIFIER);
+    let moved = core_lib::migrate::migrate_data_dir(&old_dir, &dir)?;
+    match moved {
+        core_lib::migrate::DirMigration::Moved => {
+            tracing::info!("moved {} to {}", old_dir.display(), dir.display())
+        }
+        core_lib::migrate::DirMigration::BothExist => tracing::warn!(
+            "both {} and {} exist; using the latter",
+            old_dir.display(),
+            dir.display()
+        ),
+        core_lib::migrate::DirMigration::Nothing => {}
+    }
     std::fs::create_dir_all(&dir)?;
     // A denied Keychain must not stop the app: run with an in-memory store and tell the user.
     let (auth, auth_error) = match AuthStore::open(&dir.join("auth.json")) {
@@ -32,6 +46,13 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
     let catalog = Arc::new(Catalog::load(&dir.join("custom-models.json"))?);
     let llm = Arc::new(Router::new(catalog.clone(), auth.clone())?);
     let core = Core::open(dir, llm, catalog.clone())?;
+    // Idempotent, so it also completes a move interrupted before this point. Skipped while the old
+    // dir still holds its own data: its paths are valid there.
+    if moved != core_lib::migrate::DirMigration::BothExist
+        && let Err(e) = core_lib::migrate::rewrite_data_dir_paths(&core, &old_dir)
+    {
+        tracing::warn!("rewriting paths under {}: {e:#}", old_dir.display());
+    }
     Ok(AppState {
         core,
         auth,
