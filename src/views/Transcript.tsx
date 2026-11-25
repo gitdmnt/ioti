@@ -191,7 +191,7 @@ function LiveTurn({ buf, tick, onGrow }: { buf: { current: LivePart[] }; tick: {
 
 const SYSTEM_INPUT = /<system-input>\n?([\s\S]*?)\n?<\/system-input>/g;
 
-/** The human's own input is a "you" callout; input from the orchestrator, routines and workers is a collapsed block. */
+/** The human's own input is a "you" callout; input from the orchestrator, routines and task reports is a collapsed block. */
 function UserBlock({ msg, origin }: { msg: Message; origin: "human" | "bot" | "system" }) {
   const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
   const images = msg.content.filter((c) => c.type === "image").map((c, i) => <ContentView key={`i${i}`} c={c} />);
@@ -204,8 +204,8 @@ function UserBlock({ msg, origin }: { msg: Message; origin: "human" | "bot" | "s
     <>
       {(parts.length ? parts : [text]).map((p, i) => {
         const first = p.trim().split("\n")[0];
-        const report = /^(Task|Issue) #(\d+)/.exec(first);
-        const label = origin === "bot" ? t.transcript.fromBot : report ? (report[1] === "Task" ? t.transcript.taskReport : t.transcript.issueReport)(report[2]) : t.transcript.systemInput;
+        const report = /^Task #(\d+)/.exec(first);
+        const label = origin === "bot" ? t.transcript.fromBot : report ? t.transcript.taskReport(report[1]) : t.transcript.systemInput;
         return (
           <details key={i} className="block sys">
             <summary><Icon name={origin === "bot" ? "robot" : "inbox"} /> {label} <span className="muted ellipsis">{first}</span></summary>

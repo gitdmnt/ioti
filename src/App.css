@@ -105,7 +105,6 @@ button.small { padding: 2px 6px; }
 .nav-item:hover { background: var(--panel2); }
 .nav-item.active { background: var(--active); }
 .nav-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.proj-icon { width: 26px; text-align: center; color: var(--muted); }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
 .main > * { flex: 1; min-height: 0; overflow-y: auto; }
 .page { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
@@ -144,7 +143,7 @@ select[multiple] { min-height: 90px; }
 @keyframes pulse { 50% { opacity: 0.55; } }
 
 /* chat */
-.bot-view, .issue-view, .board-view, .stats-view, .settings-view, .forget-view, .task-view { display: flex; flex-direction: column; }
+.bot-view, .stats-view, .settings-view, .forget-view, .task-view { display: flex; flex-direction: column; }
 .chat { flex: 1; display: flex; flex-direction: column; min-height: 300px; }
 .chat-log { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
 /* transcript: a document, not chat bubbles */
@@ -300,25 +299,7 @@ select[multiple] { min-height: 90px; }
 .quota-meter.stale { opacity: 0.55; }
 .quota-meter .meter { width: 100%; height: 12px; }
 .quota-meter .num { text-align: right; white-space: nowrap; }
-
-/* board */
-.columns { display: grid; grid-template-columns: repeat(8, minmax(160px, 1fr)); gap: 8px; padding: 12px; overflow-x: auto; align-items: start; }
-.column { background: var(--panel); border-radius: 8px; padding: 6px; min-height: 120px; display: flex; flex-direction: column; gap: 6px; border-top: 3px solid var(--border); }
-.column-head { text-transform: capitalize; font-weight: 600; padding: 2px 4px; }
-.state-queued { border-top-color: var(--muted); }
-.state-running { border-top-color: var(--accent); }
-.state-needs_input { border-top-color: var(--warn); }
-.state-review { border-top-color: var(--purple); }
-.state-done { border-top-color: var(--ok); }
-.state-failed { border-top-color: var(--bad); }
-.tag.state-needs_input { color: var(--warn); } .tag.state-review { color: var(--purple); } .tag.state-done { color: var(--ok); }
-.tag.state-failed { color: var(--bad); } .tag.state-running { color: var(--accent); }
-.issue-card { background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
-.issue-card:hover { border-color: var(--accent); }
-.issue-view > details.card, .issue-view > .card { margin: 10px 16px 0; }
-.answer { border-color: var(--warn); }
-.comment.agent { border-color: var(--accent); }
-.comment.github { border-color: var(--purple); }
+.tag.state-running { color: var(--accent); }
 
 /* diff */
 .diff pre { padding: 8px 16px; font-size: 12px; }

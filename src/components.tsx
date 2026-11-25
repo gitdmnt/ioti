@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { api, onLoginUi, type BotStatus, type IssueState, type LoginUiEvent, type ModelInfo, type QuotaStatus, type RateLimitWindow, type UsageLimits } from "./api";
+import { api, onLoginUi, type BotStatus, type LoginUiEvent, type ModelInfo, type QuotaStatus, type RateLimitWindow, type UsageLimits } from "./api";
 import { t } from "./i18n";
 import { paceDelta, quotaPace, unreported, type Pace } from "./pace";
 import { errText, fmtCountdown, fmtDate, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useCoreEvent, useNow } from "./util";
@@ -70,16 +70,18 @@ export function Icon({ name }: { name: string }) {
   return <i className={`fi fi-rr-${name}`} aria-hidden />;
 }
 
-export const STATE_ICON: Record<IssueState, string> = {
-  open: "dot-circle",
-  queued: "hourglass-start",
-  running: "play-circle",
-  needs_input: "comment-question",
-  review: "eye",
-  done: "check-circle",
-  failed: "cross-circle",
-  cancelled: "ban",
-};
+/** A unified diff, line by line. Kept from the issue view for the task view's diff tab (A2); not used yet. */
+export function DiffLines({ text }: { text: string }) {
+  return (
+    <pre>
+      {text.split("\n").map((l, n) => (
+        <div key={n} className={l.startsWith("+++") || l.startsWith("---") ? "d-file" : l.startsWith("+") ? "d-add" : l.startsWith("-") ? "d-del" : l.startsWith("@@") ? "d-hunk" : l.startsWith("diff ") ? "d-head" : ""}>
+          {l || " "}
+        </div>
+      ))}
+    </pre>
+  );
+}
 
 const STATUS_ICON: Partial<Record<BotStatus, string>> = {
   thinking: "brain",

@@ -4,7 +4,7 @@ import { Icon, Table } from "../components";
 import { locale, t } from "../i18n";
 import { fmtNum, fmtUsd, useAsync, useNow } from "../util";
 
-export type OpenTarget = (kind: "task" | "issue" | "bot", id: number) => void;
+export type OpenTarget = (kind: "task" | "bot", id: number) => void;
 
 const PALETTE = 6;
 const ROW_H = 24;
@@ -23,9 +23,9 @@ const fmtDur = (ms: number) => {
   if (m < 1) return t.time.seconds(Math.max(0, Math.round(ms / 1000)));
   return m < 60 ? t.time.minutesOnly(m) : t.time.hours(Math.floor(m / 60), m % 60);
 };
-/** Task and issue states come as their wire names; unknown ones are shown as is. */
-const statusLabel = (s: string) => (t.taskStatus as Record<string, string>)[s] ?? (t.issueState as Record<string, string>)[s] ?? s;
-const kindIcon = { task: "list-check", main: "comment-alt", worker: "tools" } as Record<string, string>;
+/** Task states come as their wire names; unknown ones are shown as is. */
+const statusLabel = (s: string) => (t.taskStatus as Record<string, string>)[s] ?? s;
+const kindIcon = { task: "list-check", main: "comment-alt" } as Record<string, string>;
 const laneKey = (iv: CalendarInterval) => iv.bot_id ?? -1;
 const laneName = (iv: CalendarInterval) => iv.bot_name ?? (iv.bot_id != null ? t.calendar.botN(iv.bot_id) : t.calendar.noBot);
 
@@ -115,7 +115,6 @@ export function Calendar({ f, onOpen }: { f: StatsFilter; onOpen?: OpenTarget })
           {colorBy === "project" && [...projects].map(([id, name]) => <span key={id}><i style={{ background: `var(--c${(id % PALETTE) + 1})` }} /> {name}</span>)}
           <span><Icon name="list-check" /> {t.calendar.task}</span>
           <span><Icon name="comment-alt" /> {t.calendar.mainThread}</span>
-          <span><Icon name="tools" /> {t.calendar.issueWorker}</span>
           <span className="muted">{t.calendar.localTime}</span>
         </div>
       </div>
@@ -152,7 +151,7 @@ function DayLanes({ day: d0, hours, ivs, now, colorBy, sel, onSel, heading }: {
   const width = hours[1] - hours[0];
   const every = width <= 8 ? 1 : width <= 16 ? 2 : 3;
   const ticks = Array.from({ length: Math.ceil(width / every) }, (_, i) => at(hours[0] + i * every));
-  const isSel = (iv: CalendarInterval) => sel != null && sel.kind === iv.kind && sel.span_start === iv.span_start && sel.task_id === iv.task_id && sel.issue_id === iv.issue_id && sel.bot_id === iv.bot_id;
+  const isSel = (iv: CalendarInterval) => sel != null && sel.kind === iv.kind && sel.span_start === iv.span_start && sel.task_id === iv.task_id && sel.bot_id === iv.bot_id;
 
   return (
     <section className="cal-day">
@@ -200,12 +199,11 @@ function DayLanes({ day: d0, hours, ivs, now, colorBy, sel, onSel, heading }: {
 function Detail({ iv, onOpen, onClose }: { iv: CalendarInterval; onOpen?: OpenTarget; onClose: () => void }) {
   const sameDay = dayStart(iv.span_start) === dayStart(iv.span_end);
   const range = t.calendar.spanLong(`${fmtDay(iv.span_start)} ${fmtHM(iv.span_start)}`, iv.running ? t.calendar.now : `${sameDay ? "" : `${fmtDay(iv.span_end)} `}${fmtHM(iv.span_end)}`);
-  const link: [string, "task" | "issue" | "bot", number] | null =
+  const link: [string, "task" | "bot", number] | null =
     iv.task_id != null ? [t.calendar.openTask, "task", iv.task_id]
-    : iv.issue_id != null ? [t.calendar.openIssue, "issue", iv.issue_id]
     : iv.bot_id != null && iv.bot_name != null ? [t.calendar.openBot, "bot", iv.bot_id] : null;
   const rows: [string, string][] = [
-    [t.calendar.rowKind, iv.kind === "main" ? t.calendar.mainSession : iv.kind === "worker" ? t.calendar.issueWorker : t.calendar.task],
+    [t.calendar.rowKind, iv.kind === "main" ? t.calendar.mainSession : t.calendar.task],
     [t.calendar.rowTime, range],
     [t.calendar.rowDuration, fmtDur(iv.span_end - iv.span_start)],
     [t.calendar.rowBot, laneName(iv)],

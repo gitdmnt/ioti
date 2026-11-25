@@ -5,13 +5,13 @@ import { LANG_KEY, LANGS, langPref, setLangPref, t, type LangPref } from "../i18
 import { attempt, fmtTime, fmtUsd, setThemePref, themePref, useAsync, type ThemePref } from "../util";
 import { UserMdEditor } from "./Persona";
 
-const TABS = ["providers", "custom models", "user", "notifications", "budgets & workers", "telemetry", "appearance"] as const;
+const TABS = ["providers", "custom models", "user", "notifications", "budgets & tasks", "telemetry", "appearance"] as const;
 const TAB_ICON: Record<(typeof TABS)[number], string> = {
   providers: "key",
   user: "user",
   "custom models": "cube",
   notifications: "bell",
-  "budgets & workers": "coins",
+  "budgets & tasks": "coins",
   telemetry: "chart-line-up",
   appearance: "palette",
 };
@@ -30,7 +30,7 @@ export function SettingsView() {
         {tab === "custom models" && <CustomModels />}
         {tab === "user" && <UserProfile />}
         {tab === "notifications" && <Notifications />}
-        {tab === "budgets & workers" && <BudgetsWorkers />}
+        {tab === "budgets & tasks" && <BudgetsTasks />}
         {tab === "telemetry" && <Telemetry />}
         {tab === "appearance" && <Appearance />}
       </div>
@@ -197,8 +197,8 @@ function CustomModels() {
 }
 
 // ---------- notifications ----------
-const KINDS: NotificationKind[] = ["issue_done", "issue_failed", "needs_input", "review_ready", "budget_exceeded", "quota_low", "quota_exhausted", "routine_result", "long_task_done", "disk_low"];
-const DISCORD_BY_DEFAULT = new Set<NotificationKind>(["issue_done", "issue_failed", "needs_input", "review_ready", "budget_exceeded", "quota_low", "quota_exhausted", "disk_low"]);
+const KINDS: NotificationKind[] = ["needs_input", "budget_exceeded", "quota_low", "quota_exhausted", "routine_result", "long_task_done", "disk_low"];
+const DISCORD_BY_DEFAULT = new Set<NotificationKind>(["needs_input", "budget_exceeded", "quota_low", "quota_exhausted", "disk_low"]);
 type Channel = "os" | "discord";
 type Routes = Partial<Record<NotificationKind, Channel[]>>;
 
@@ -273,7 +273,7 @@ function Notifications() {
   );
 }
 
-// ---------- budgets & workers ----------
+// ---------- budgets & tasks ----------
 /** A whole number of 1 or more with no upper bound. The field may be empty or odd while typing; leaving it
  * saves the number, or puts the saved one back when the text is not a whole number of 1 or more. */
 function CountInput({ value, save }: { value: number; save: (v: number) => void }) {
@@ -288,13 +288,10 @@ function CountInput({ value, save }: { value: number; save: (v: number) => void 
   return <input type="number" min={1} step={1} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} />;
 }
 
-function BudgetsWorkers() {
+function BudgetsTasks() {
   const [daily, setDaily, saveDaily] = useSetting<number | null>("budget_daily_usd", null);
   const [monthly, setMonthly, saveMonthly] = useSetting<number | null>("budget_monthly_usd", null);
-  const [maxIssues, , saveMaxIssues] = useSetting<number>("max_concurrent_issues", 2);
   const [maxTasks, , saveMaxTasks] = useSetting<number>("max_concurrent_tasks", 4);
-  const [sync, setSync, saveSync] = useSetting<number>("github_sync_interval_secs", 300);
-  const [fallbacks, , saveFallbacks] = useSetting<string[]>("fallback_models", []);
   const [forgetModel, , saveForgetModel] = useSetting<string | null>("forget_model", null);
   const num = (v: string) => (v === "" ? null : +v);
   return (
@@ -308,22 +305,9 @@ function BudgetsWorkers() {
         <p className="muted small">{t.settings.budgetHint} {daily != null && t.settings.daily(fmtUsd(daily))}</p>
       </div>
       <div className="card form">
-        <h4>{t.settings.workers}</h4>
+        <h4>{t.settings.tasks}</h4>
         <div className="row">
-          <label>{t.settings.maxIssues}<CountInput value={maxIssues} save={saveMaxIssues} /></label>
           <label>{t.settings.maxTasks}<CountInput value={maxTasks} save={saveMaxTasks} /></label>
-          <label>{t.settings.syncInterval}<input type="number" min={30} value={sync} onChange={(e) => setSync(+e.target.value)} onBlur={() => saveSync()} /></label>
-        </div>
-        <div>
-          <div className="muted small">{t.settings.fallbackHint}</div>
-          {fallbacks.map((f, i) => (
-            <div key={i} className="row">
-              <span>{i + 2}.</span>
-              <ModelPicker value={f} onChange={(ref) => saveFallbacks(fallbacks.map((x, j) => (j === i ? ref : x)))} />
-              <button className="ghost danger small" aria-label={t.settings.removeFallback} title={t.common.remove} onClick={() => saveFallbacks(fallbacks.filter((_, j) => j !== i))}><Icon name="trash" /></button>
-            </div>
-          ))}
-          <ModelPicker value={null} placeholder={t.settings.addFallback} onChange={(ref) => saveFallbacks([...fallbacks, ref])} />
         </div>
       </div>
       <div className="card form">

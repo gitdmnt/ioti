@@ -12,7 +12,7 @@ const RANGES: { label: string; ms: number | null }[] = [
   { label: "90d", ms: 90 * 86_400_000 },
   { label: "all", ms: null },
 ];
-const TABS = ["overview", "calendar", "issues", "cache", "context", "tools", "providers", "limits & budgets", "memory", "requests"] as const;
+const TABS = ["overview", "calendar", "cache", "context", "tools", "providers", "limits & budgets", "memory", "requests"] as const;
 type Tab = (typeof TABS)[number];
 export type StatsTab = Tab;
 
@@ -47,7 +47,7 @@ export function StatsView({ bots, projects, onOpen, initialTab }: { bots: Bot[];
         </select>
         <select value={f.thread_kind ?? ""} onChange={(e) => set({ thread_kind: e.target.value || null })}>
           <option value="">{t.stats.allKinds}</option>
-          {["bot", "worker", "review", "forget", "compaction", "memory", "image"].map((k) => <option key={k} value={k}>{t.stats.threadKind[k]}</option>)}
+          {["bot", "forget", "compaction", "memory", "image"].map((k) => <option key={k} value={k}>{t.stats.threadKind[k]}</option>)}
         </select>
         <input className="narrow-ish" placeholder={t.stats.provider} value={f.provider ?? ""} onChange={(e) => set({ provider: e.target.value || null })} />
         <input className="narrow-ish" placeholder={t.stats.providerModel} value={f.model ?? ""} onChange={(e) => set({ model: e.target.value || null })} />
@@ -61,7 +61,6 @@ export function StatsView({ bots, projects, onOpen, initialTab }: { bots: Bot[];
       <div className="page">
         {tab === "overview" && <Overview filter={filter} fkey={key} span={span} />}
         {tab === "calendar" && <Calendar f={f} onOpen={onOpen} />}
-        {tab === "issues" && <Issues filter={filter} fkey={key} />}
         {tab === "cache" && <Cache filter={filter} fkey={key} />}
         {tab === "context" && <Context filter={filter} fkey={key} bots={bots} />}
         {tab === "tools" && <Tools filter={filter} fkey={key} />}
@@ -151,39 +150,6 @@ function Overview({ filter, fkey, span }: P & { span: number | null }) {
           { h: t.stats.colOut, f: (r) => fmtNum(r.output_tokens), num: true },
           { h: "TTFT", f: (r) => fmtMs(r.avg_ttft_ms), num: true },
           { h: t.stats.colTokS, f: (r) => fmtNum(r.output_tokens_per_s), num: true },
-        ]} />
-      </div>
-    </>
-  );
-}
-
-function Issues({ filter, fkey }: P) {
-  const st = useAsync(() => api.statsIssues(filter), [fkey]);
-  const lb = useAsync(() => api.statsLeaderboard(filter), [fkey]);
-  const s = st.data;
-  return (
-    <>
-      <Err e={st.error ?? lb.error} />
-      {s && (
-        <div className="kpis">
-          <Kpi label={t.stats.successRate} v={fmtPct(s.success_rate)} sub={t.stats.doneFailed(s.done, s.failed, s.finished)} />
-          <Kpi label={t.stats.timeToDone} v={fmtMs(s.avg_time_to_done_ms)} />
-          <Kpi label={t.stats.costPerIssue} v={fmtUsd(s.cost_per_issue)} sub={t.stats.perMerged(fmtUsd(s.cost_per_merged_issue))} />
-          <Kpi label={t.stats.avgAttempts} v={fmtNum(s.avg_attempts)} />
-          <Kpi label={t.stats.interventions} v={String(s.needs_input)} sub={t.issueState.needs_input} />
-          <Kpi label={t.stats.reviewRejections} v={String(s.review_rejections)} />
-        </div>
-      )}
-      <div className="card">
-        <h4>{t.stats.leaderboard}</h4>
-        <Table rows={lb.data ?? []} cols={[
-          { h: t.stats.colLabel, f: (r) => (r.label === "*" ? t.stats.allLabels : r.label) },
-          { h: t.stats.colModel, f: (r) => r.model },
-          { h: t.stats.colIssues, f: (r) => r.issues, num: true },
-          { h: t.stats.colDone, f: (r) => r.done, num: true },
-          { h: t.stats.colSuccess, f: (r) => fmtPct(r.success_rate), num: true },
-          { h: t.stats.colAvgCost, f: (r) => fmtUsd(r.avg_cost), num: true },
-          { h: t.stats.colAvgDuration, f: (r) => fmtMs(r.avg_duration_ms), num: true },
         ]} />
       </div>
     </>

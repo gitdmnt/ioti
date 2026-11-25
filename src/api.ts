@@ -53,16 +53,16 @@ export type StreamEvent =
   | { type: "error"; message: Message; metrics: RequestMetrics };
 
 // ---------- core events ----------
+// `issue_done`, `issue_failed` and `review_ready` came from issue workers, which are gone.
 export type NotificationKind =
-  | "issue_done" | "issue_failed" | "needs_input" | "review_ready" | "budget_exceeded" | "quota_low" | "quota_exhausted" | "routine_result" | "long_task_done" | "disk_low";
+  | "needs_input" | "budget_exceeded" | "quota_low" | "quota_exhausted" | "routine_result" | "long_task_done" | "disk_low";
 export interface Notification {
-  kind: NotificationKind; title: string; body: string; link: string | null; issue_id: number | null; bot_id: number | null;
+  kind: NotificationKind; title: string; body: string; link: string | null; bot_id: number | null;
 }
 export type CoreEvent =
   | { type: "stream"; thread_id: number; event: StreamEvent }
   | { type: "thread_changed"; thread_id: number }
   | { type: "bot_status"; bot_id: number; status: string }
-  | { type: "issue_changed"; issue_id: number; project_id: number; state: string }
   | ({ type: "notification" } & Notification)
   | { type: "badge"; count: number }
   | { type: "forget_changed"; job_id: number; state: string }
@@ -79,7 +79,7 @@ export type LoginUiEvent =
   | { type: "prompt_closed"; provider: string; id: number }
   | { type: "done"; provider: string };
 
-export type Navigate = { kind: "issue" | "bot" | "task"; id: number } | { kind: "stats"; id: null };
+export type Navigate = { kind: "bot" | "task"; id: number } | { kind: "stats"; id: null };
 
 export const onCoreEvent = (f: (e: CoreEvent) => void): Promise<UnlistenFn> => listen<CoreEvent>("core-event", (e) => f(e.payload));
 export const onToast = (f: (n: Notification) => void): Promise<UnlistenFn> => listen<Notification>("toast", (e) => f(e.payload));
@@ -100,7 +100,7 @@ export interface BotInput {
   model_roles: ModelRoles;
 }
 export type EventItem = { kind: "message"; message: Message } | { kind: "summary"; text: string };
-/** `origin` (user-role rows): human, bot (orchestrator → task) or system (routines, task reports, workers). */
+/** `origin` (user-role rows): human, bot (orchestrator → task) or system (routines, task reports). */
 export type EventRow = { id: number; epoch: number; created_at: number; origin?: "human" | "bot" | "system" } & EventItem;
 
 /** pinned: full text in the prompt; indexed: title + id in the prompt; search: search only. */
@@ -112,10 +112,9 @@ export interface Memory {
   hit_count: number; invalidate_note: string; stale: boolean;
 }
 /** Structured trigger: when target_kind:target_id emits `event`, `action` applies once (expire → search, review → stale). */
-export interface MemoryTrigger { id: number; memory_id: number; target_kind: "task" | "issue" | "memory"; target_id: number; event: string; action: "expire" | "review" }
+export interface MemoryTrigger { id: number; memory_id: number; target_kind: "task" | "memory"; target_id: number; event: string; action: "expire" | "review" }
 export const TRIGGER_EVENTS: Record<MemoryTrigger["target_kind"], string[]> = {
   task: ["done", "failed", "ended"],
-  issue: ["closed", "merged", "done"],
   memory: ["changed", "removed"],
 };
 /** Estimated tokens: rendered, budget, and what showing every memory of the section would take. */
@@ -173,26 +172,52 @@ export interface RoleSpec { model?: string; effort?: Effort }
 export type ModelRoles = Record<string, RoleSpec>;
 export const BUILTIN_ROLES = ["default", "slow", "smol", "image"] as const;
 
-// ---------- projects / issues ----------
+// ---------- projects (docs/design-projects.md 3.3, 9.1) ----------
+/** `local`: rebase and fast-forward into the default branch; `pr`: a GitHub pull request. */
+export type Integrate = "local" | "pr";
 export interface Project {
-  id: number; name: string; path: string; default_branch: string; test_cmd: string | null; lint_cmd: string | null;
-  bot_id: number | null; worker_model: string | null; budget_usd: number | null; concurrency: number;
-  github_repo: string | null; github_label: string | null; created_at: number;
+  id: number; name: string; path: string; default_branch: string; integrate: Integrate;
+  /** Push remote and `owner/name`, both detected at registration (null: none). `pr` needs `github_repo`. */
+  remote: string | null; github_repo: string | null;
+  /** Relative paths cloned into each worktree; empty = detected automatically. */
+  carry: string[];
+  bot_id: number | null; archived_at: number | null; created_at: number;
 }
-export type IssueState = "open" | "queued" | "running" | "needs_input" | "review" | "done" | "failed" | "cancelled";
-export const ISSUE_STATES: IssueState[] = ["open", "queued", "running", "needs_input", "review", "done", "failed", "cancelled"];
-export interface Issue {
-  id: number; project_id: number; title: string; body: string; acceptance: string; priority: number; labels: string[];
-  state: IssueState; attempts: number; max_attempts: number; branch: string | null; worktree: string | null;
-  pr_url: string | null; github_number: number | null; cost_usd: number; model: string | null; created_at: number;
-  started_at: number | null; finished_at: number | null; deps: number[]; resume_thread: number | null;
+/** A `projects_list` row: the project plus counts. A count is null when the core does not report it (yet). */
+export interface ProjectRow extends Project {
+  running_tasks: number | null; waiting_tasks: number | null; worktrees: number | null; branches: number | null;
 }
-export interface IssueInput {
-  project_id: number; title: string; body: string; acceptance: string; priority: number; labels: string[]; deps: number[];
-  max_attempts?: number | null;
+/** `project_check`: `ok` registers as is, `init` registers after `git init`, `refused` gives the reason. */
+export interface ProjectCheck { status: "ok" | "init" | "refused"; reason: string | null; path: string | null; name: string | null }
+/** Fields `project_update` changes; omitted ones stay. `archived` sets or clears `archived_at`. */
+export interface ProjectPatch { name?: string; default_branch?: string; integrate?: Integrate; carry?: string[]; archived?: boolean }
+export interface ProjectCreated { project: Project; initialized: boolean }
+
+/** Tauri's rejection for a command the core does not register (yet). */
+export const isMissingCommand = (e: unknown) => /command \S+ not found/i.test(String(e));
+const num = (v: unknown) => (typeof v === "number" ? v : null);
+const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+/** Accepts the 9.1 shape and older or partial cores (missing columns get defaults, missing counts stay null). */
+export function toProjectRow(r: Record<string, unknown>): ProjectRow {
+  const carry = Array.isArray(r.carry) ? r.carry.filter((x): x is string => typeof x === "string") : [];
+  return {
+    id: r.id as number, name: String(r.name ?? ""), path: String(r.path ?? ""), default_branch: String(r.default_branch ?? ""),
+    integrate: r.integrate === "pr" ? "pr" : "local", remote: str(r.remote), github_repo: str(r.github_repo), carry,
+    bot_id: num(r.bot_id), archived_at: num(r.archived_at), created_at: num(r.created_at) ?? 0,
+    running_tasks: num(r.running_tasks), waiting_tasks: num(r.waiting_tasks), worktrees: num(r.worktrees), branches: num(r.branches),
+  };
 }
-export interface Comment { id: number; issue_id: number; author: "user" | "agent" | "github"; body: string; created_at: number }
-export interface IssueThread { id: number; kind: "worker" | "review"; created_at: number }
+function toCheck(r: Record<string, unknown>): ProjectCheck {
+  // Also reads the boolean form `{ ok, needs_init, reason }`.
+  const status = r.status === "ok" || r.status === "init" || r.status === "refused" ? r.status
+    : r.ok === false ? "refused" : r.needs_init || r.init ? "init" : r.ok === true ? "ok" : "refused";
+  return { status, reason: str(r.reason), path: str(r.path), name: str(r.name) };
+}
+/** `project_create` returns `{ project, initialized }`; a flat project with `initialized` is read too. */
+function toCreated(r: Record<string, unknown>): ProjectCreated {
+  const p = (r.project && typeof r.project === "object" ? r.project : r) as Record<string, unknown>;
+  return { project: toProjectRow(p), initialized: Boolean(r.initialized ?? p.initialized) };
+}
 
 // ---------- forget ----------
 export type ForgetState = "searching" | "ready" | "applying" | "verifying" | "done" | "failed" | "discarded";
@@ -281,26 +306,13 @@ export const api = {
   formExplain: (id: number, asks: { id: string; text: string }[]) => invoke<void>("form_explain", { id, asks }),
   formDismiss: (id: number) => invoke<UserForm>("form_dismiss", { id }),
 
-  projectsList: () => invoke<Project[]>("projects_list"),
-  projectGet: (id: number) => invoke<Project>("project_get", { id }),
-  projectCreate: (project: Partial<Project>) => invoke<Project>("project_create", { project }),
-  projectUpdate: (project: Project) => invoke<Project>("project_update", { project }),
+  /** Empty while the core has no `projects_list` (U1 can land before R1). */
+  projectsList: () =>
+    invoke<Record<string, unknown>[]>("projects_list").then((rs) => rs.map(toProjectRow), (e) => (isMissingCommand(e) ? [] : Promise.reject(e))),
+  projectCheck: (path: string) => invoke<Record<string, unknown>>("project_check", { path }).then(toCheck),
+  projectCreate: (path: string, name?: string | null) => invoke<Record<string, unknown>>("project_create", { path, name: name || null }).then(toCreated),
+  projectUpdate: (id: number, patch: ProjectPatch) => invoke<Record<string, unknown>>("project_update", { id, patch }).then(toProjectRow),
   projectDelete: (id: number) => invoke<void>("project_delete", { id }),
-  issuesList: (projectId: number) => invoke<Issue[]>("issues_list", { projectId }),
-  issueGet: (id: number) => invoke<Issue>("issue_get", { id }),
-  issueCreate: (input: IssueInput) => invoke<Issue>("issue_create", { input }),
-  issueUpdate: (id: number, input: IssueInput) => invoke<Issue>("issue_update", { id, input }),
-  issueDelete: (id: number) => invoke<void>("issue_delete", { id }),
-  issueQueue: (id: number) => invoke<void>("issue_queue", { id }),
-  issueRetry: (id: number) => invoke<void>("issue_retry", { id }),
-  issueComments: (id: number) => invoke<Comment[]>("issue_comments", { id }),
-  issueAddComment: (id: number, body: string) => invoke<Comment>("issue_add_comment", { id, body }),
-  issueAnswer: (id: number, text: string) => invoke<void>("issue_answer", { id, text }),
-  issueApprove: (id: number) => invoke<void>("issue_approve", { id }),
-  issueCancel: (id: number) => invoke<void>("issue_cancel", { id }),
-  issueDiff: (id: number) => invoke<string>("issue_diff", { id }),
-  issueThreads: (id: number) => invoke<IssueThread[]>("issue_threads", { id }),
-  importRoadmap: (projectId: number, path?: string | null) => invoke<number[]>("import_roadmap", { projectId, path: path ?? null }),
 
   forgetStart: (botId: number | null, target: string) => invoke<number>("forget_start", { botId, target }),
   forgetList: () => invoke<ForgetJob[]>("forget_list"),
@@ -318,8 +330,6 @@ export const api = {
   statsTimeSeries: (filter: StatsFilter, bucketMs: number) => invoke<SeriesPoint[]>("stats_time_series", { filter, bucketMs }),
   statsBreakdown: (filter: StatsFilter, by: BreakdownBy) => invoke<BreakdownRow[]>("stats_breakdown", { filter, by }),
   statsTools: (filter: StatsFilter) => invoke<ToolStats[]>("stats_tools", { filter }),
-  statsIssues: (filter: StatsFilter) => invoke<IssueStats>("stats_issues", { filter }),
-  statsLeaderboard: (filter: StatsFilter) => invoke<LeaderboardRow[]>("stats_leaderboard", { filter }),
   statsCache: (filter: StatsFilter) => invoke<CacheDiagnostics>("stats_cache", { filter }),
   statsContext: (threadId: number, filter: StatsFilter) => invoke<ContextPoint[]>("stats_context", { threadId, filter }),
   statsProviderHealth: (filter: StatsFilter) => invoke<ProviderHealth[]>("stats_provider_health", { filter }),
@@ -338,8 +348,8 @@ export const api = {
 // ---------- stats ----------
 /** Activity calendar block. start/end are clipped to the queried range; span_* are the real bounds (unix ms). */
 export interface CalendarInterval {
-  kind: "task" | "main" | "worker"; bot_id: number | null; bot_name: string | null; project_id: number | null; project_name: string | null;
-  task_id: number | null; issue_id: number | null; title: string; start: number; end: number; span_start: number; span_end: number;
+  kind: "task" | "main"; bot_id: number | null; bot_name: string | null; project_id: number | null; project_name: string | null;
+  task_id: number | null; title: string; start: number; end: number; span_start: number; span_end: number;
   status: string; running: boolean; model: string | null; role: string | null;
   requests: number; input_tokens: number; output_tokens: number; cost: number;
 }
@@ -359,11 +369,6 @@ export interface ToolStats {
   tool: string; calls: number; errors: number; error_rate: number; p50_ms: number | null; p95_ms: number | null;
   avg_args_chars: number; avg_result_chars: number; max_result_chars: number; truncation_rate: number;
 }
-export interface IssueStats {
-  finished: number; done: number; failed: number; success_rate: number; avg_time_to_done_ms: number | null; cost_per_issue: number;
-  cost_per_merged_issue: number | null; avg_attempts: number | null; needs_input: number; review_rejections: number;
-}
-export interface LeaderboardRow { label: string; model: string; issues: number; done: number; success_rate: number; avg_cost: number; avg_duration_ms: number | null }
 export interface CacheDiagnostics {
   breaks: { section: string; count: number; miss_cost: number }[];
   miss_cost_total: number;
@@ -398,7 +403,7 @@ export interface BudgetStatus { scope: "daily" | "monthly" | "project"; project_
 export interface MemoryStats { ops: { op: string; layer: string | null; n: number }[]; layers: [string, number][]; search_hit_rate: number; forget_runs: number }
 export interface RequestRow {
   id: number; ts: number; thread_id: number | null; epoch: number | null; thread_kind: string; bot_id: number | null; project_id: number | null;
-  issue_id: number | null; provider: string; model: string; api: string; stop_reason: string; error_kind: string | null;
+  provider: string; model: string; api: string; stop_reason: string; error_kind: string | null;
   http_status: number | null; retries: number; duration_ms: number; ttft_ms: number | null; input_tokens: number; output_tokens: number;
   cache_read_tokens: number; cache_write_tokens: number; cost_input: number; cost_output: number; cost_cache_read: number;
   cost_cache_write: number; cost_total: number; cost_no_cache: number; context_window: number; sections: Record<string, number>;
