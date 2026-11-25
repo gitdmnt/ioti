@@ -55,7 +55,7 @@ export type StreamEvent =
 // ---------- core events ----------
 // `issue_done`, `issue_failed` and `review_ready` came from issue workers, which are gone.
 export type NotificationKind =
-  | "needs_input" | "budget_exceeded" | "quota_low" | "quota_exhausted" | "routine_result" | "long_task_done" | "disk_low";
+  | "needs_input" | "budget_exceeded" | "quota_low" | "quota_exhausted" | "routine_result" | "long_task_done" | "disk_low" | "project_registered";
 export interface Notification {
   kind: NotificationKind; title: string; body: string; link: string | null; bot_id: number | null;
 }
@@ -188,10 +188,15 @@ export interface ProjectRow extends Project {
   running_tasks: number | null; waiting_tasks: number | null; worktrees: number | null; branches: number | null;
 }
 /** `project_check`: `ok` registers as is, `init` registers after `git init`, `refused` gives the reason. */
-export interface ProjectCheck { status: "ok" | "init" | "refused"; reason: string | null; path: string | null; name: string | null }
+export interface ProjectCheck {
+  status: "ok" | "init" | "refused"; reason: string | null; path: string | null; name: string | null;
+  /** `init` only: what the first commit would hold (null when the core does not say), and whether the folder is made first. */
+  files: number | null; bytes: number | null; create_dir: boolean;
+}
 /** Fields `project_update` changes; omitted ones stay. `archived` sets or clears `archived_at`. */
 export interface ProjectPatch { name?: string; default_branch?: string; integrate?: Integrate; carry?: string[]; archived?: boolean }
-export interface ProjectCreated { project: Project; initialized: boolean }
+/** `existed`: the repository was registered before and comes back unchanged. */
+export interface ProjectCreated { project: Project; initialized: boolean; existed: boolean }
 /** `worktree_sizes`: bytes per task worktree and the free space of the volume they live on. */
 export interface WorktreeSizes { tasks: { task_id: number; bytes: number }[]; free_bytes: number | null }
 
@@ -213,12 +218,12 @@ export function toCheck(r: Record<string, unknown>): ProjectCheck {
   // Also reads the boolean form `{ ok, needs_init, reason }`.
   const status = r.status === "ok" || r.status === "init" || r.status === "refused" ? r.status
     : r.ok === false ? "refused" : r.needs_init || r.init ? "init" : r.ok === true ? "ok" : "refused";
-  return { status, reason: str(r.reason), path: str(r.path), name: str(r.name) };
+  return { status, reason: str(r.reason), path: str(r.path), name: str(r.name), files: num(r.files), bytes: num(r.bytes), create_dir: r.create_dir === true };
 }
 /** `project_create` returns `{ project, initialized }`; a flat project with `initialized` is read too. */
 export function toCreated(r: Record<string, unknown>): ProjectCreated {
   const p = (r.project && typeof r.project === "object" ? r.project : r) as Record<string, unknown>;
-  return { project: toProjectRow(p), initialized: Boolean(r.initialized ?? p.initialized) };
+  return { project: toProjectRow(p), initialized: Boolean(r.initialized ?? p.initialized), existed: r.existed === true };
 }
 
 // ---------- forget ----------

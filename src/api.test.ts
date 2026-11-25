@@ -24,11 +24,14 @@ describe("project shapes (design-projects 9.1)", () => {
     expect(toCheck({ ok: true, needs_init: true }).status).toBe("init");
     expect(toCheck({ ok: false, reason: "inside ~/Library" })).toMatchObject({ status: "refused", reason: "inside ~/Library" });
     expect(toCheck({ ok: true }).status).toBe("ok");
+    expect(toCheck({ status: "init", files: 3, bytes: 120, create_dir: false })).toMatchObject({ files: 3, bytes: 120, create_dir: false });
+    expect(toCheck({ status: "init", create_dir: true })).toMatchObject({ files: null, create_dir: true });
   });
 
   test("project_create reads { project, initialized } and a flat project", () => {
     expect(toCreated({ project: { id: 2, name: "b" }, initialized: true })).toMatchObject({ project: { id: 2, name: "b" }, initialized: true });
-    expect(toCreated({ id: 4, name: "c", initialized: false })).toMatchObject({ project: { id: 4 }, initialized: false });
+    expect(toCreated({ id: 4, name: "c", initialized: false })).toMatchObject({ project: { id: 4 }, initialized: false, existed: false });
+    expect(toCreated({ project: { id: 2, name: "b" }, initialized: false, existed: true }).existed).toBe(true);
   });
 
   test("a missing command is told apart from other errors", () => {

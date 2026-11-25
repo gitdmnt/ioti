@@ -190,13 +190,15 @@ function AddByPath({ onAdded }: { onAdded: (id: number) => void }) {
     : res == null ? p.checkUnavailable
     : "error" in res ? res.error
     : res.status === "refused" ? res.reason ?? ""
-    : (res.status === "init" ? p.checkInit : p.checkOk) + toplevel;
+    : res.status === "ok" ? p.checkOk + toplevel
+    : (res.create_dir ? p.checkCreate : res.files != null && res.bytes != null ? p.checkInitCount(res.files, fmtBytes(res.bytes)) : p.checkInit) + toplevel;
 
   const submit = () => {
     setBusy(true);
     attempt(async () => {
-      const { project, initialized } = await api.projectCreate(trimmed, name.trim() || null);
-      toast.push({ title: (initialized ? p.addedInit : p.added)(project.name), kind: "info" });
+      const created = await api.projectCreate(trimmed, name.trim() || null);
+      const { project, initialized, existed } = created;
+      toast.push({ title: (existed ? p.already : initialized ? p.addedInit : p.added)(project.name), kind: "info" });
       setPath("");
       setName("");
       onAdded(project.id);
