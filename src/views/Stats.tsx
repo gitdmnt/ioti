@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { api, type Bot, type BreakdownBy, type BreakdownRow, type Project, type RequestRow, type SeriesPoint, type StatsFilter, type Totals } from "../api";
 import {
   Bars, Chart, Icon, LimitRow, Meter, OTHER_SHADE, PALETTE, QuotaRow, SHADES, ShareBar, Sparkline, Table, TimeChart,
-  bucketAxis, densify, providerLabel, useToast, useUsageLimits, type ChartSeries,
+  bucketAxis, densify, providerLabel, useUi, useUsageLimits, type ChartSeries,
 } from "../components";
 import { Calendar, type OpenTarget } from "./Calendar";
 import { locale, t } from "../i18n";
@@ -437,7 +437,7 @@ function Limits() {
   const u = useUsageLimits();
   const b = useAsync(api.statsBudgets, []);
   const now = useNow(1000);
-  const toast = useToast();
+  const ui = useUi();
   const [busy, setBusy] = useState(false);
   const s = t.stats;
   const quotaProviders = [...new Set(u.data?.quota.map((q) => q.provider))];
@@ -447,7 +447,7 @@ function Limits() {
       <div className="card">
         <Head title={s.subscriptionQuota} hint={s.quotaHint}>
           <div className="spacer" />
-          <button className="primary" disabled={busy} onClick={() => { setBusy(true); attempt(async () => { await api.quotaFetch(); u.reload(); }, toast.error).finally(() => setBusy(false)); }}>
+          <button className="primary" disabled={busy} onClick={() => { setBusy(true); attempt(async () => { await api.quotaFetch(); u.reload(); }, ui.error).finally(() => setBusy(false)); }}>
             <Icon name="refresh" /> {busy ? s.fetching : s.refreshNow}
           </button>
         </Head>
@@ -600,7 +600,7 @@ function Context({ filter, bots }: { filter: StatsFilter; bots: Bot[] }) {
 // ---------- tools ----------
 function Tools({ filter, fkey }: P) {
   const tools = useAsync(() => api.statsTools(filter), [fkey]);
-  const toast = useToast();
+  const ui = useUi();
   const rows = tools.data ?? [];
   const s = t.stats;
   const calls = rows.reduce((a, r) => a + r.calls, 0);
@@ -646,7 +646,7 @@ function Tools({ filter, fkey }: P) {
       <div className="card">
         <Head title={s.allTools}>
           <div className="spacer" />
-          <ExportButton table="tool_calls" filter={filter} toast={toast} />
+          <ExportButton table="tool_calls" filter={filter} ui={ui} />
         </Head>
         <Table rows={rows} cols={[
           { h: s.colTool, f: (r) => r.tool },
@@ -664,9 +664,15 @@ function Tools({ filter, fkey }: P) {
   );
 }
 
-function ExportButton({ table, filter, toast }: { table: "requests" | "tool_calls"; filter: StatsFilter; toast: ReturnType<typeof useToast> }) {
-  const run = () => attempt(async () => toast.push({ title: t.stats.csvExported, body: await api.statsExportCsv(table, filter), kind: "info" }), toast.error);
-  return <button className="ghost" onClick={run}><Icon name="download" /> {table === "requests" ? t.stats.exportRequests : t.stats.exportTools}</button>;
+function ExportButton({ table, filter, ui }: { table: "requests" | "tool_calls"; filter: StatsFilter; ui: ReturnType<typeof useUi> }) {
+  const [saved, setSaved] = useState("");
+  const run = () => attempt(async () => setSaved(await api.statsExportCsv(table, filter)), ui.error);
+  return (
+    <>
+      <button className="ghost" onClick={run}><Icon name="download" /> {table === "requests" ? t.stats.exportRequests : t.stats.exportTools}</button>
+      {saved && <span className="muted small">{t.stats.csvExported}: <code>{saved}</code></span>}
+    </>
+  );
 }
 
 // ---------- memory ----------
@@ -702,7 +708,7 @@ function Requests({ filter, fkey, bots, projects }: P) {
   const rows = useAsync(() => api.statsRequests(filter, PAGE, offset), [fkey, offset]);
   const [open, setOpen] = useState<RequestRow | null>(null);
   const detail = useAsync(() => (open ? api.statsRequestDetail(open.id) : Promise.resolve(null)), [open?.id]);
-  const toast = useToast();
+  const ui = useUi();
   const s = t.stats;
   return (
     <>
@@ -710,7 +716,7 @@ function Requests({ filter, fkey, bots, projects }: P) {
       <div className="card">
         <Head title={s.tabs.requests}>
           <div className="spacer" />
-          <ExportButton table="requests" filter={filter} toast={toast} />
+          <ExportButton table="requests" filter={filter} ui={ui} />
           <button className="ghost" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}><Icon name="arrow-left" /> {s.newer}</button>
           <button className="ghost" disabled={(rows.data?.length ?? 0) < PAGE} onClick={() => setOffset(offset + PAGE)}>{s.older} <Icon name="arrow-right" /></button>
         </Head>

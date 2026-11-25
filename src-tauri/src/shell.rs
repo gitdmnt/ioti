@@ -179,21 +179,8 @@ pub fn forward_events(app: AppHandle, core: Arc<Core>) {
     }
 }
 
-fn window_focused(app: &AppHandle) -> bool {
-    main_window(app)
-        .is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false))
-}
-
-/// OS notification with sound, or an in-app toast while the user is looking at the app.
+/// OS notification with sound (shown whether or not the window is focused; there is no in-app toast).
 pub fn notify(app: &AppHandle, n: &Notification) {
-    if window_focused(app) {
-        tracing::debug!(
-            title = n.title,
-            "notification -> in-app toast (window focused)"
-        );
-        let _ = app.emit_to(MAIN, "toast", n);
-        return;
-    }
     let sound = if cfg!(target_os = "macos") {
         "NSUserNotificationDefaultSoundName"
     } else {

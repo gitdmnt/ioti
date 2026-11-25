@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, onNavigate, onToast, type Bot } from "./api";
-import { Avatar, Icon, LoginDialog, Modal, QuotaMeters, ToastProvider, useToast } from "./components";
+import { api, onNavigate, type Bot } from "./api";
+import { Avatar, ErrorBanner, Icon, LoginDialog, Modal, QuotaMeters, UiProvider } from "./components";
 import { useAsync, useCoreEvent } from "./util";
 import { BotView, BotEditor } from "./views/BotView";
 import { ForgetView } from "./views/Forget";
@@ -23,7 +23,6 @@ function Shell() {
   const [newBot, setNewBot] = useState(false);
   const bots = useAsync(api.botsList, []);
   const projects = useAsync(api.projectsList, []);
-  const toast = useToast();
 
   useCoreEvent((e) => {
     if (e.type === "bot_status") bots.setData((bs) => bs && bs.map((b) => (b.id === e.bot_id ? { ...b, status: e.status as Bot["status"] } : b)));
@@ -37,12 +36,8 @@ function Shell() {
       if (m) setRoute(m[1] === "task" ? { view: "task", taskId: +m[2] } : { view: "bot", botId: +m[2] });
     };
     const a = onNavigate((n) => go(n.kind === "stats" ? "harness://stats" : `harness://${n.kind}/${n.id}`));
-    const b = onToast((n) => toast.push({ title: n.title, body: n.body, kind: "info", onClick: () => go(n.link) }));
-    return () => {
-      a.then((u) => u());
-      b.then((u) => u());
-    };
-  }, [toast]);
+    return () => void a.then((u) => u());
+  }, []);
 
   const sel = (r: Route) => JSON.stringify(r) === JSON.stringify(route);
 
@@ -71,6 +66,7 @@ function Shell() {
         <div className={`nav-item ${route.view === "settings" ? "active" : ""}`} onClick={() => setRoute({ view: "settings" })}><Icon name="settings" /> {t.app.settings}</div>
       </nav>
       <main className="main">
+        <ErrorBanner />
         {route.view === "home" && <Home bots={bots.data ?? []} onNewBot={() => setNewBot(true)} />}
         {route.view === "bot" && <BotView key={route.botId} botId={route.botId} onChanged={bots.reload} onOpenTask={(taskId) => setRoute({ view: "task", taskId })} onForget={() => setRoute({ view: "forget", botId: route.botId })} onDeleted={() => { bots.reload(); setRoute({ view: "home" }); }} />}
         {route.view === "task" && <TaskView key={route.taskId} taskId={route.taskId} bots={bots.data ?? []} projects={projects.data ?? []} onOpenBot={(botId) => setRoute({ view: "bot", botId })} />}
@@ -110,8 +106,8 @@ export default function App() {
     api.settingsGet<LangPref>(LANG_KEY).then((v) => v && v !== langPref() && setLangPref(v), () => {});
   }, []);
   return (
-    <ToastProvider>
+    <UiProvider>
       <Shell />
-    </ToastProvider>
+    </UiProvider>
   );
 }

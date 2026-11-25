@@ -84,7 +84,6 @@ export type Navigate = { kind: "bot" | "task"; id: number } | { kind: "stats"; i
 export const onCoreEvent = (f: (e: CoreEvent) => void): Promise<UnlistenFn> => listen<CoreEvent>("core-event", (e) => f(e.payload));
 /** The forwarder dropped events (`core-event` lagged): re-read whatever is shown live. */
 export const onResync = (f: () => void): Promise<UnlistenFn> => listen("core-resync", () => f());
-export const onToast = (f: (n: Notification) => void): Promise<UnlistenFn> => listen<Notification>("toast", (e) => f(e.payload));
 export const onLoginUi = (f: (e: LoginUiEvent) => void): Promise<UnlistenFn> => listen<LoginUiEvent>("login-ui", (e) => f(e.payload));
 export const onNavigate = (f: (n: Navigate) => void): Promise<UnlistenFn> => listen<Navigate>("navigate", (e) => f(e.payload));
 

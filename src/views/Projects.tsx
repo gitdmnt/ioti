@@ -2,7 +2,7 @@
 // with the project's memory under it (every project, led or not), and one line at the bottom registers a path by hand. Hooks (H1) and the worktree list (S1) join the open row later.
 import { Fragment, useEffect, useState } from "react";
 import { api, type Bot, type Integrate, type ProjectCheck, type ProjectPatch, type ProjectRow, type WorktreeSizes } from "../api";
-import { Icon, useToast } from "../components";
+import { Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { MemoryView } from "./Memory";
 import { attempt, errText, fmtBytes, fmtTime, useAsync, useCoreEvent } from "../util";
@@ -100,7 +100,7 @@ function ProjectDetail({ project: r, bots, onSaved, onDeleted }: { project: Proj
   const [branch, setBranch] = useState(r.default_branch);
   const [integrate, setIntegrate] = useState<Integrate>(r.integrate);
   const [carry, setCarry] = useState(r.carry.join("\n"));
-  const toast = useToast();
+  const ui = useUi();
   const carryList = carry.split("\n").map((s) => s.trim()).filter(Boolean);
 
   const patch: ProjectPatch = {};
@@ -109,7 +109,7 @@ function ProjectDetail({ project: r, bots, onSaved, onDeleted }: { project: Proj
   if (integrate !== r.integrate) patch.integrate = integrate;
   if (carryList.join("\n") !== r.carry.join("\n")) patch.carry = carryList;
   const dirty = Object.keys(patch).length > 0;
-  const update = (pt: ProjectPatch) => attempt(async () => { await api.projectUpdate(r.id, pt); onSaved(); toast.push({ title: t.common.saved, kind: "info" }); }, toast.error);
+  const update = (pt: ProjectPatch) => attempt(async () => { await api.projectUpdate(r.id, pt); onSaved(); }, ui.error);
   const lead = bots.find((b) => b.id === r.bot_id);
 
   return (
@@ -146,7 +146,7 @@ function ProjectDetail({ project: r, bots, onSaved, onDeleted }: { project: Proj
         <button type="button" className="ghost" onClick={() => update({ archived: r.archived_at == null })}>
           <Icon name={r.archived_at == null ? "box" : "box-open"} /> {r.archived_at == null ? p.archive : p.unarchive}
         </button>
-        <button type="button" className="ghost" onClick={() => toast.ask(p.confirmDelete(r.name)).then((ok) => ok && attempt(async () => { await api.projectDelete(r.id); onDeleted(); }, toast.error))}>
+        <button type="button" className="ghost" onClick={() => ui.ask(p.confirmDelete(r.name)).then((ok) => ok && attempt(async () => { await api.projectDelete(r.id); onDeleted(); }, ui.error))}>
           <Icon name="trash" /> {t.common.delete}
         </button>
       </div>
@@ -163,7 +163,7 @@ function AddByPath({ onAdded }: { onAdded: (id: number) => void }) {
   const [name, setName] = useState("");
   const [check, setCheck] = useState<CheckState | null>(null);
   const [busy, setBusy] = useState(false);
-  const toast = useToast();
+  const ui = useUi();
   const trimmed = path.trim();
 
   // Checks the path once typing pauses; a stale answer for an older path is dropped.
@@ -196,13 +196,11 @@ function AddByPath({ onAdded }: { onAdded: (id: number) => void }) {
   const submit = () => {
     setBusy(true);
     attempt(async () => {
-      const created = await api.projectCreate(trimmed, name.trim() || null);
-      const { project, initialized, existed } = created;
-      toast.push({ title: (existed ? p.already : initialized ? p.addedInit : p.added)(project.name), kind: "info" });
+      const { project } = await api.projectCreate(trimmed, name.trim() || null);
       setPath("");
       setName("");
       onAdded(project.id);
-    }, toast.error).finally(() => setBusy(false));
+    }, ui.error).finally(() => setBusy(false));
   };
 
   return (

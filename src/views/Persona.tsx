@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type PersonaFile } from "../api";
-import { Icon, useToast } from "../components";
+import { Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, useAsync } from "../util";
 
@@ -8,7 +8,7 @@ import { attempt, useAsync } from "../util";
 function PersonaEditor({ title, hint, load, save, deps, max }: { title: string; hint: string; load: () => Promise<PersonaFile>; save: (text: string) => Promise<void>; deps: unknown[]; max?: number }) {
   const file = useAsync(load, deps);
   const [text, setText] = useState("");
-  const toast = useToast();
+  const ui = useUi();
   useEffect(() => { if (file.data) setText(file.data.text); }, [file.data]);
   if (file.error) return <div className="error">{file.error}</div>;
   const f = file.data;
@@ -20,8 +20,7 @@ function PersonaEditor({ title, hint, load, save, deps, max }: { title: string; 
     attempt(async () => {
       await save(text);
       file.setData({ ...f, text });
-      toast.push({ title: t.persona.saved(title), kind: "info" });
-    }, toast.error);
+    }, ui.error);
   return (
     <div className="card form">
       <h4>{title}</h4>

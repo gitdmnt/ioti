@@ -2,7 +2,7 @@
 // The user only hands an entry to its bot (the bot explains it in chat and asks with a form), puts a handed
 // one back for later, or dismisses it. Contents and history are the bot's to read (`queue` tool).
 import { api, type Bot, type QueueEntry } from "../api";
-import { Avatar, Icon, useToast } from "../components";
+import { Avatar, Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
 
@@ -22,14 +22,14 @@ export function useOpenEntries(bots: Bot[]) {
  * A queued row hands the entry to its bot and opens the bot; a taken row just opens the bot.
  * Quiet actions show on hover: put a taken entry back to queued, dismiss an entry. */
 export function QueueRows({ rows, onOpenBot }: { rows: ReturnType<typeof useOpenEntries>; onOpenBot: (botId: number) => void }) {
-  const toast = useToast();
+  const ui = useUi();
   const now = useNow(30_000);
   const open = (e: QueueEntry) => {
-    if (e.status === "queued") attempt(() => api.reportHandOver(e.bot_id, e.id), toast.error);
+    if (e.status === "queued") attempt(() => api.reportHandOver(e.bot_id, e.id), ui.error);
     onOpenBot(e.bot_id);
   };
   const dismiss = (e: QueueEntry) =>
-    toast.ask(t.queue.confirmDismiss(e.id)).then((ok) => ok && attempt(() => api.reportDismiss(e.id), toast.error));
+    ui.ask(t.queue.confirmDismiss(e.id)).then((ok) => ok && attempt(() => api.reportDismiss(e.id), ui.error));
   return (
     <>
       {rows.map(({ e, bot }) => (
@@ -47,7 +47,7 @@ export function QueueRows({ rows, onOpenBot }: { rows: ReturnType<typeof useOpen
               </span>
               <span className="row-actions" onClick={(ev) => ev.stopPropagation()}>
                 {e.status === "taken" && (
-                  <button className="ghost small" title={t.queue.release} aria-label={t.queue.release} onClick={() => attempt(() => api.reportRelease(e.id), toast.error)}>
+                  <button className="ghost small" title={t.queue.release} aria-label={t.queue.release} onClick={() => attempt(() => api.reportRelease(e.id), ui.error)}>
                     <Icon name="undo" />
                   </button>
                 )}

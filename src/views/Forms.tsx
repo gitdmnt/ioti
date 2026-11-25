@@ -4,7 +4,7 @@
 // in view as a closed card that says so, until the user removes it.
 import { useState, type FormEvent } from "react";
 import { api, formClosedWhy, type Bot, type FormAnswer, type FormClosedWhy, type UserForm } from "../api";
-import { Avatar, Icon, useToast } from "../components";
+import { Avatar, Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, errText, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
 
@@ -92,7 +92,7 @@ export function ClosedCard({ closed, onHide }: { closed: ClosedForm; onHide: () 
 }
 
 function FormCard({ form, bot, now, onOpenTask, onClosed, onOpenBot, onKeep }: { form: UserForm; bot: Bot; now: number; onOpenTask: (taskId: number) => void; onClosed: () => void; onOpenBot: () => void; onKeep: (c: ClosedForm) => void }) {
-  const toast = useToast();
+  const ui = useUi();
   const [draft, setDraftState] = useState<Draft>(() => drafts.get(form.id) ?? {});
   const [asks, setAsksState] = useState<Asks>(() => asking.get(form.id) ?? {});
   const [busy, setBusy] = useState(false);
@@ -118,7 +118,7 @@ function FormCard({ form, bot, now, onOpenTask, onClosed, onOpenBot, onKeep }: {
     if (cur && cur.status !== "open") {
       forget();
       onKeep({ form: cur, bot, why: formClosedWhy(cur, false), refused });
-    } else toast.error(errText(err));
+    } else ui.error(errText(err));
   };
   const send = async (d: Draft) => {
     const answers: FormAnswer[] = form.questions.map((q) => ({ id: q.id, selected: d[q.id]?.selected ?? [], other: d[q.id]?.other ?? "" }));
@@ -143,7 +143,7 @@ function FormCard({ form, bot, now, onOpenTask, onClosed, onOpenBot, onKeep }: {
     send(Object.fromEntries(form.questions.map((q) => [q.id, { selected: [q.recommended!], other: of(q.id).other }])));
   // Closes the form without an answer; its queue entry stays as it is. The card then shows it as discarded.
   const discard = () =>
-    toast.ask(form.entry_id != null ? t.forms.confirmDiscardEntry : t.forms.confirmDiscard).then(async (ok) => {
+    ui.ask(form.entry_id != null ? t.forms.confirmDiscardEntry : t.forms.confirmDiscard).then(async (ok) => {
       if (!ok) return;
       sentHere.add(form.id);
       try {
@@ -167,7 +167,7 @@ function FormCard({ form, bot, now, onOpenTask, onClosed, onOpenBot, onKeep }: {
   // draft stay as they are, the ticks and their texts are spent.
   const sendAsks = async () => {
     setBusy(true);
-    const ok = await attempt(() => api.formExplain(form.id, asked.map((q) => ({ id: q.id, text: asks[q.id] }))), toast.error);
+    const ok = await attempt(() => api.formExplain(form.id, asked.map((q) => ({ id: q.id, text: asks[q.id] }))), ui.error);
     setBusy(false);
     if (!ok) return;
     setAsks({});

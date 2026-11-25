@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } fr
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, onResync, type Content, type EventRow, type Message, type Usage } from "../api";
-import { Icon, useToast } from "../components";
+import { Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, errText, fmtTime, fmtUsd, useCoreEvent } from "../util";
 
@@ -53,7 +53,7 @@ export function ThreadLog({ threadId }: { threadId: number }) {
   const liveBuf = useRef<LivePart[]>([]);
   const liveTick = useRef<(() => void) | null>(null);
   const [more, setMore] = useState(true);
-  const toast = useToast();
+  const ui = useUi();
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const toBottom = () => {
@@ -68,7 +68,7 @@ export function ThreadLog({ threadId }: { threadId: number }) {
         const min = r[0]?.id ?? Infinity;
         return [...old.filter((x) => x.id < min), ...r];
       });
-    }, (e) => toast.error(errText(e)));
+    }, (e) => ui.error(errText(e)));
 
   useEffect(() => {
     setRows([]);
@@ -112,7 +112,7 @@ export function ThreadLog({ threadId }: { threadId: number }) {
       const r = await api.threadEvents(threadId, rows[0]?.id ?? null, 200);
       if (r.length < 200) setMore(false);
       setRows((old) => [...r.filter((x) => x.id < (old[0]?.id ?? Infinity)), ...old]);
-    }, toast.error);
+    }, ui.error);
 
   // Tool results render inside their call; a result whose call is outside the loaded window stands alone.
   const results = new Map<string, ToolResult>();

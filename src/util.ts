@@ -116,7 +116,7 @@ export function useCoreEvent(f: (e: CoreEvent) => void) {
   }, []);
 }
 
-/** Runs `f` and reports a failure through `onError` (usually the toast sink). */
+/** Runs `f` and reports a failure through `onError` (usually the error banner). */
 export async function attempt(f: () => Promise<unknown>, onError: (msg: string) => void) {
   try {
     await f();

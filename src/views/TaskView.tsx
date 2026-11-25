@@ -1,7 +1,7 @@
 // Sub-agent tasks: the always-visible tray (tasks, report queue, answer forms), a bot's task list, and the task screen.
 import { useState } from "react";
 import { api, isTaskActive, type Bot, type LimitWait, type Project, type Task, type TaskStatus } from "../api";
-import { Avatar, Icon, providerLabel, useToast } from "../components";
+import { Avatar, Icon, providerLabel, useUi } from "../components";
 import { locale, t } from "../i18n";
 import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
 import { FormCards, useOpenForms } from "./Forms";
@@ -175,7 +175,7 @@ export function BotTasks({ bot, onOpen }: { bot: Bot; onOpen: (taskId: number) =
 /** One sub-agent task: its instruction, live work thread, and a composer to instruct it directly. */
 export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number; bots: Bot[]; projects: Project[]; onOpenBot: (botId: number) => void }) {
   const task = useAsync(() => api.taskGet(taskId), [taskId]);
-  const toast = useToast();
+  const ui = useUi();
   const now = useNow();
   useCoreEvent((e) => {
     if (e.type === "task_changed" && e.task_id === taskId) task.reload();
@@ -212,7 +212,7 @@ export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number
         {tk.percent != null && <Progress percent={tk.percent} />}
         <div className="spacer" />
         {active && (
-          <button onClick={() => attempt(() => api.taskCancel(tk.id), toast.error)}><Icon name="stop-circle" /> {t.common.cancel}</button>
+          <button onClick={() => attempt(() => api.taskCancel(tk.id), ui.error)}><Icon name="stop-circle" /> {t.common.cancel}</button>
         )}
       </header>
       <details className="card instruction" open>
@@ -225,7 +225,7 @@ export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number
           key={tk.id}
           draftKey={`task:${tk.id}`}
           placeholder={active ? t.task.instructActive : t.task.instructDone}
-          onSend={(text) => attempt(() => api.taskSend(tk.id, text), toast.error)}
+          onSend={(text) => attempt(() => api.taskSend(tk.id, text), ui.error)}
         />
       </div>
     </div>

@@ -1,67 +1,62 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, onLoginUi, type BotStatus, type LoginUiEvent, type ModelInfo, type QuotaStatus, type RateLimitWindow, type UsageLimits } from "./api";
 import { locale, t } from "./i18n";
 import { paceDelta, quotaPace, unreported, type Pace } from "./pace";
 import { errText, fmtCountdown, fmtDate, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useCoreEvent, useNow } from "./util";
 
-// ---------- toasts + confirm ----------
+// ---------- errors + confirm ----------
 // window.confirm is not available in the macOS webview, so confirmations are rendered here.
-export interface Toast { id: number; title: string; body?: string; kind: "info" | "error"; onClick?: () => void }
-interface ToastApi {
-  push: (t: Omit<Toast, "id">) => void;
+// A failed action stays visible in a banner above the main panel (<ErrorBanner/>) until dismissed.
+interface UiApi {
   error: (msg: string) => void;
   ask: (message: string) => Promise<boolean>;
 }
-const ToastCtx = createContext<ToastApi>({ push: () => {}, error: () => {}, ask: async () => false });
-export const useToast = () => useContext(ToastCtx);
+interface ErrorState { message: string | null; clear: () => void }
+const UiCtx = createContext<UiApi>({ error: () => {}, ask: async () => false });
+const ErrorCtx = createContext<ErrorState>({ message: null, clear: () => {} });
+export const useUi = () => useContext(UiCtx);
 
-export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toasts, setToasts] = useState<Toast[]>([]);
+export function UiProvider({ children }: { children: ReactNode }) {
+  const [message, setMessage] = useState<string | null>(null);
   const [question, setQuestion] = useState<{ message: string; resolve: (ok: boolean) => void } | null>(null);
-  const next = useRef(0);
-  const push = (toast: Omit<Toast, "id">) => {
-    const id = ++next.current;
-    setToasts((ts) => [...ts, { ...toast, id }]);
-    setTimeout(() => setToasts((ts) => ts.filter((x) => x.id !== id)), toast.kind === "error" ? 9000 : 6000);
-  };
-  const api_ = useRef<ToastApi>({
-    push,
-    error: (msg) => push({ title: t.common.error, body: msg, kind: "error" }),
+  const api_ = useRef<UiApi>({
+    error: (msg) => setMessage(msg),
     ask: (message) => new Promise((resolve) => setQuestion({ message, resolve })),
   });
+  const err = useMemo(() => ({ message, clear: () => setMessage(null) }), [message]);
   const answer = (ok: boolean) => {
     question?.resolve(ok);
     setQuestion(null);
   };
   return (
-    <ToastCtx.Provider value={api_.current}>
-      {children}
-      {question && (
-        <Modal title={t.common.confirm} onClose={() => answer(false)}>
-          <p className="pre">{question.message}</p>
-          <div className="row end">
-            <button className="ghost" onClick={() => answer(false)}>{t.common.cancel}</button>
-            <button className="primary" autoFocus onClick={() => answer(true)}>{t.common.ok}</button>
-          </div>
-        </Modal>
-      )}
-      <div className="toasts">
-        {toasts.map((x) => (
-          <div
-            key={x.id}
-            className={`toast ${x.kind}`}
-            onClick={() => {
-              x.onClick?.();
-              setToasts((ts) => ts.filter((y) => y.id !== x.id));
-            }}
-          >
-            <b><Icon name={x.kind === "error" ? "exclamation" : "bell"} /> {x.title}</b>
-            {x.body && <div className="pre">{x.body}</div>}
-          </div>
-        ))}
-      </div>
-    </ToastCtx.Provider>
+    <UiCtx.Provider value={api_.current}>
+      <ErrorCtx.Provider value={err}>
+        {children}
+        {question && (
+          <Modal title={t.common.confirm} onClose={() => answer(false)}>
+            <p className="pre">{question.message}</p>
+            <div className="row end">
+              <button className="ghost" onClick={() => answer(false)}>{t.common.cancel}</button>
+              <button className="primary" autoFocus onClick={() => answer(true)}>{t.common.ok}</button>
+            </div>
+          </Modal>
+        )}
+      </ErrorCtx.Provider>
+    </UiCtx.Provider>
+  );
+}
+
+/** The last failed action, in place at the top of the panel. */
+export function ErrorBanner() {
+  const { message, clear } = useContext(ErrorCtx);
+  if (!message) return null;
+  return (
+    <div className="error-banner" role="alert">
+      <b><Icon name="exclamation" /> {t.common.error}</b>
+      <div className="pre">{message}</div>
+      <button className="ghost small" aria-label={t.common.close} title={t.common.close} onClick={clear}><Icon name="cross-small" /></button>
+    </div>
   );
 }
 
@@ -145,7 +140,7 @@ export function AvatarInput({ value, name, onChange }: { value: string; name: st
   const canvas = useRef<HTMLCanvasElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
-  const toast = useToast();
+  const ui = useUi();
 
   useEffect(() => {
     const ctx = canvas.current?.getContext("2d");
@@ -159,9 +154,9 @@ export function AvatarInput({ value, name, onChange }: { value: string; name: st
   // Read as a data URI: the CSP allows `data:` images but not `blob:`.
   const load = (file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) return toast.error(t.avatar.notImage(file.name));
+    if (!file.type.startsWith("image/")) return ui.error(t.avatar.notImage(file.name));
     const reader = new FileReader();
-    reader.onerror = () => toast.error(t.avatar.readFailed(file.name));
+    reader.onerror = () => ui.error(t.avatar.readFailed(file.name));
     reader.onload = () => {
       const im = new Image();
       im.onload = () => {
@@ -169,7 +164,7 @@ export function AvatarInput({ value, name, onChange }: { value: string; name: st
         setZoom(1);
         setCenter({ x: im.naturalWidth / 2, y: im.naturalHeight / 2 });
       };
-      im.onerror = () => toast.error(t.avatar.decodeFailed(file.name));
+      im.onerror = () => ui.error(t.avatar.decodeFailed(file.name));
       im.src = reader.result as string;
     };
     reader.readAsDataURL(file);
@@ -274,7 +269,7 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
   const pop = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const toast = useToast();
+  const ui = useUi();
 
   // Refetched on each open so credentials added in Settings show up without a reload.
   useEffect(() => {
@@ -282,7 +277,7 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
     api.catalogProviders(configured, kind ?? null).then((p) => {
       setProviders(p);
       if (provider && !p.includes(provider)) setProvider("");
-    }, (e) => toast.error(errText(e)));
+    }, (e) => ui.error(errText(e)));
   }, [open, configured]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -293,7 +288,7 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
         .then((r) => {
           setResults(r);
           setActive(Math.max(0, r.findIndex((m) => m.ref === value)));
-        }, (e) => toast.error(errText(e)));
+        }, (e) => ui.error(errText(e)));
     }, 120);
     return () => clearTimeout(t);
   }, [open, text, provider, reasoning, image, configured]); // eslint-disable-line react-hooks/exhaustive-deps

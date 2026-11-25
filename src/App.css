@@ -419,16 +419,15 @@ table.projects .tag { margin-left: 6px; }
 .field { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
 .memory-targets { padding-top: 10px; }
 
-/* modal + toasts */
+/* modal + error banner */
 .modal-bg { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: center; justify-content: center; z-index: 40; }
 .modal { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; width: 520px; max-height: 90vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .modal.wide { width: 760px; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; }
 .device-code { font-family: "SF Mono", Menlo, monospace; font-size: 28px; letter-spacing: 0.2em; text-align: center; padding: 12px; background: var(--panel2); border-radius: 8px; margin: 8px 0; user-select: all; }
-.toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
-.toast { width: 340px; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; box-shadow: 0 8px 30px var(--shadow); cursor: pointer; }
-.toast { border-color: var(--accent); }
-.toast.error { border-width: 2px; background: color-mix(in srgb, var(--accent) 10%, var(--panel2)); }
+.error-banner { position: relative; flex: none; margin: 8px 12px 0; padding: 8px 36px 8px 12px; border: 2px solid var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, var(--panel2)); }
+.main > .error-banner { flex: none; overflow-y: visible; }
+.error-banner > button { position: absolute; top: 6px; right: 6px; }
 .banner-error { border-color: var(--accent); border-width: 2px; }
 
 /* stats: activity calendar (one lane per bot, local time left to right) */

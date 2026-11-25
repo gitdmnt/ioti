@@ -2,7 +2,7 @@ import { useState } from "react";
 import {
   api, TRIGGER_EVENTS, type Memory, type MemoryMeter, type MemoryTrigger, type MemoryUsage, type MemoryVisibility, type Scope,
 } from "../api";
-import { Icon, Meter, useToast } from "../components";
+import { Icon, Meter, useUi } from "../components";
 import { locale, t } from "../i18n";
 import { attempt, fmtTime, useAsync } from "../util";
 
@@ -31,7 +31,7 @@ export function MemoryView({ scope }: { scope: Scope }) {
   const list = useAsync(() => api.memoryList(scope, visibility), [scope.kind, scope.id, visibility]);
   const triggers = useAsync(() => api.memoryTriggers(scope), [scope.kind, scope.id]);
   const usage = useAsync(() => api.memoryUsage(scope), [scope.kind, scope.id]);
-  const toast = useToast();
+  const ui = useUi();
 
   const refresh = () => {
     list.reload();
@@ -40,7 +40,7 @@ export function MemoryView({ scope }: { scope: Scope }) {
     setSearched(null);
   };
   const search = () =>
-    query.trim() ? attempt(async () => setSearched(await api.memorySearch(scope, query.trim(), visibility)), toast.error) : setSearched(null);
+    query.trim() ? attempt(async () => setSearched(await api.memorySearch(scope, query.trim(), visibility)), ui.error) : setSearched(null);
   const save = (m: Memory, e: Draft) =>
     attempt(async () => {
       const expires = fromLocalInput(e.expires);
@@ -50,7 +50,7 @@ export function MemoryView({ scope }: { scope: Scope }) {
       });
       setEditing(null);
       refresh();
-    }, toast.error);
+    }, ui.error);
 
   const rows = searched ?? list.data ?? [];
   const addVisibility = visibility ?? "pinned";
@@ -85,7 +85,7 @@ export function MemoryView({ scope }: { scope: Scope }) {
             <select
               aria-label={t.memory.visibilityLabel}
               value={m.visibility}
-              onChange={(e) => attempt(async () => { await api.memoryUpdate(m.id, { visibility: e.target.value as MemoryVisibility }); refresh(); }, toast.error)}
+              onChange={(e) => attempt(async () => { await api.memoryUpdate(m.id, { visibility: e.target.value as MemoryVisibility }); refresh(); }, ui.error)}
             >
               {VISIBILITIES.map((v) => <option key={v.id} value={v.id}>{t.memory.visibility[v.id]}</option>)}
             </select>
@@ -101,7 +101,7 @@ export function MemoryView({ scope }: { scope: Scope }) {
             {m.stale && (
               <>
                 <span className="tag bad" title={t.memory.reviewTitle}><Icon name="exclamation" /> {t.memory.needsReview}</span>
-                <button className="small" title={t.memory.reviewedTitle} onClick={() => attempt(async () => { await api.memoryUpdate(m.id, {}); refresh(); }, toast.error)}><Icon name="check" /> {t.memory.reviewed}</button>
+                <button className="small" title={t.memory.reviewedTitle} onClick={() => attempt(async () => { await api.memoryUpdate(m.id, {}); refresh(); }, ui.error)}><Icon name="check" /> {t.memory.reviewed}</button>
               </>
             )}
           </div>
@@ -137,7 +137,7 @@ export function MemoryView({ scope }: { scope: Scope }) {
                 className="ghost" aria-label={t.memory.editMemory} title={t.memory.editMemory}
                 onClick={() => setEditing({ id: m.id, text: m.text, title: m.title, note: m.invalidate_note, expires: toLocalInput(m.expires_at) })}
               ><Icon name="pencil" /></button>
-              <button className="ghost" aria-label={t.memory.deleteMemory} title={t.memory.deleteMemory} onClick={() => toast.ask(t.memory.confirmDelete).then((ok) => ok && attempt(async () => { await api.memoryDelete(m.id); refresh(); }, toast.error))}><Icon name="trash" /></button>
+              <button className="ghost" aria-label={t.memory.deleteMemory} title={t.memory.deleteMemory} onClick={() => ui.ask(t.memory.confirmDelete).then((ok) => ok && attempt(async () => { await api.memoryDelete(m.id); refresh(); }, ui.error))}><Icon name="trash" /></button>
             </div>
           )}
         </div>
@@ -149,7 +149,7 @@ export function MemoryView({ scope }: { scope: Scope }) {
           e.preventDefault();
           const days = parseFloat(draft.expiresDays);
           const expires = days > 0 ? Date.now() + days * 86_400_000 : null;
-          attempt(async () => { await api.memoryAdd(scope, addVisibility, draft.text, draft.title.trim() || null, expires); setDraft({ text: "", title: "", expiresDays: "" }); refresh(); }, toast.error);
+          attempt(async () => { await api.memoryAdd(scope, addVisibility, draft.text, draft.title.trim() || null, expires); setDraft({ text: "", title: "", expiresDays: "" }); refresh(); }, ui.error);
         }}
       >
         <div className="muted small">{t.memory.addAs(t.memory.visibility[addVisibility])}</div>
@@ -176,16 +176,16 @@ function TriggerEditor({ memoryId, triggers, onChange }: { memoryId: number; tri
   const [target, setTarget] = useState("");
   const [event, setEvent] = useState(TRIGGER_EVENTS.task[0]);
   const [action, setAction] = useState<MemoryTrigger["action"]>("expire");
-  const toast = useToast();
+  const ui = useUi();
   const add = () =>
-    attempt(async () => { await api.memoryTriggerAdd(memoryId, `${kind}:${target.trim().replace(/^#/, "")}`, event, action); setTarget(""); onChange(); }, toast.error);
+    attempt(async () => { await api.memoryTriggerAdd(memoryId, `${kind}:${target.trim().replace(/^#/, "")}`, event, action); setTarget(""); onChange(); }, ui.error);
   return (
     <div className="form small">
       <div className="muted">{t.memory.triggersHint}</div>
       {triggers.map((tr) => (
         <div key={tr.id} className="row">
           <TriggerTag tr={tr} />
-          <button className="ghost small" aria-label={t.memory.removeTrigger} title={t.memory.removeTrigger} onClick={() => attempt(async () => { await api.memoryTriggerDelete(tr.id); onChange(); }, toast.error)}><Icon name="cross-small" /></button>
+          <button className="ghost small" aria-label={t.memory.removeTrigger} title={t.memory.removeTrigger} onClick={() => attempt(async () => { await api.memoryTriggerDelete(tr.id); onChange(); }, ui.error)}><Icon name="cross-small" /></button>
         </div>
       ))}
       <div className="row wrap">
@@ -222,19 +222,17 @@ function MeterRow({ label, hint, m }: { label: string; hint: string; m: MemoryMe
 
 function BudgetCard({ scope, usage, onDone }: { scope: Scope; usage: MemoryUsage; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
-  const toast = useToast();
+  const [result, setResult] = useState("");
+  const ui = useUi();
   const bot = scope.kind === "bot";
   const consolidate = async () => {
     setBusy(true);
+    setResult("");
     await attempt(async () => {
       const r = await api.memoryConsolidate(scope.id);
-      toast.push({
-        title: t.memory.consolidated,
-        body: t.memory.consolidatedBody(r.merged, r.rewritten, r.retitled, r.demoted, r.promoted, !!r.user_md, r.log_id),
-        kind: "info",
-      });
+      setResult(t.memory.consolidatedBody(r.merged, r.rewritten, r.retitled, r.demoted, r.promoted, !!r.user_md, r.log_id));
       onDone();
-    }, toast.error);
+    }, ui.error);
     setBusy(false);
   };
   const rows: [string, MemoryMeter][] = bot
@@ -255,6 +253,7 @@ function BudgetCard({ scope, usage, onDone }: { scope: Scope; usage: MemoryUsage
       <div className="bars">
         {rows.map(([k, m]) => <MeterRow key={k} label={t.memory.meter[k][0]} hint={t.memory.meter[k][1]} m={m} />)}
       </div>
+      {result && <div className="muted small pre">{t.memory.consolidated}: {result}</div>}
       {usage.hidden > 0 && <div className="muted small">{t.memory.hidden(usage.hidden)}</div>}
     </div>
   );

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Bot, type ForgetJob } from "../api";
-import { Icon, useToast } from "../components";
+import { Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
 
@@ -11,7 +11,7 @@ export function ForgetView({ bots, initialBotId }: { bots: Bot[]; initialBotId?:
   const [selected, setSelected] = useState<number | null>(null);
   const [botId, setBotId] = useState<number | null>(initialBotId ?? null);
   const [target, setTarget] = useState("");
-  const toast = useToast();
+  const ui = useUi();
   useCoreEvent((e) => e.type === "forget_changed" && jobs.reload());
   useEffect(() => {
     if (selected == null && jobs.data?.length) setSelected(jobs.data[0].id);
@@ -36,7 +36,7 @@ export function ForgetView({ bots, initialBotId }: { bots: Bot[]; initialBotId?:
               setTarget("");
               setSelected(id);
               jobs.reload();
-            }, toast.error);
+            }, ui.error);
           }}
         >
           <div className="row">
@@ -72,7 +72,7 @@ export function ForgetView({ bots, initialBotId }: { bots: Bot[]; initialBotId?:
 
 function JobPanel({ job, onChanged }: { job: ForgetJob; onChanged: () => void }) {
   const preview = useAsync(() => (job.state === "ready" ? api.forgetPreview(job.id) : Promise.resolve([])), [job.id, job.state]);
-  const toast = useToast();
+  const ui = useUi();
   const step = STEPS.indexOf(job.state);
   return (
     <div className="job-panel">
@@ -91,11 +91,11 @@ function JobPanel({ job, onChanged }: { job: ForgetJob; onChanged: () => void })
           <div className="row">
             <b>{t.forget.proposed(preview.data?.length ?? 0)}</b>
             <div className="spacer" />
-            <button className="ghost" onClick={() => attempt(async () => { await api.forgetDiscard(job.id); onChanged(); }, toast.error)}><Icon name="cross-small" /> {t.forget.discard}</button>
+            <button className="ghost" onClick={() => attempt(async () => { await api.forgetDiscard(job.id); onChanged(); }, ui.error)}><Icon name="cross-small" /> {t.forget.discard}</button>
             <button
               className="primary"
               disabled={!preview.data?.length}
-              onClick={() => toast.ask(t.forget.confirmApply).then((ok) => ok && attempt(async () => { await api.forgetApply(job.id); onChanged(); }, toast.error))}
+              onClick={() => ui.ask(t.forget.confirmApply).then((ok) => ok && attempt(async () => { await api.forgetApply(job.id); onChanged(); }, ui.error))}
             >
               <Icon name="trash" /> {t.forget.approve}
             </button>

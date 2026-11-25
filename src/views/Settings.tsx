@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Model, type NotificationKind } from "../api";
-import { Icon, ModelPicker, Table, useToast } from "../components";
+import { Icon, ModelPicker, Table, useUi } from "../components";
 import { LANG_KEY, LANGS, langPref, setLangPref, t, type LangPref } from "../i18n";
 import { attempt, fmtTime, fmtUsd, setThemePref, themePref, useAsync, type ThemePref } from "../util";
 import { UserMdEditor } from "./Persona";
@@ -47,11 +47,11 @@ export function SettingsView({ onProjectsChanged }: { onProjectsChanged?: () => 
 /** A JSON setting with local edit state; `save` persists it. */
 function useSetting<T>(key: string, fallback: T) {
   const [value, setValue] = useState<T>(fallback);
-  const toast = useToast();
+  const ui = useUi();
   useEffect(() => {
-    api.settingsGet<T>(key).then((v) => v != null && setValue(v), (e) => toast.error(String(e)));
+    api.settingsGet<T>(key).then((v) => v != null && setValue(v), (e) => ui.error(String(e)));
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const save = (v: T = value) => attempt(async () => { await api.settingsSet(key, v); setValue(v); }, toast.error);
+  const save = (v: T = value) => attempt(async () => { await api.settingsSet(key, v); setValue(v); }, ui.error);
   return [value, setValue, save] as const;
 }
 
@@ -64,13 +64,13 @@ function Providers() {
   const [busy, setBusy] = useState<string | null>(null);
   const [keyProvider, setKeyProvider] = useState("");
   const [key, setKey] = useState("");
-  const toast = useToast();
+  const ui = useUi();
   const st = status.data ?? [];
 
   const login = async (id: string, name: string, warning: string | null) => {
-    if (warning && !(await toast.ask(t.settings.loginWarning(name, warning)))) return;
+    if (warning && !(await ui.ask(t.settings.loginWarning(name, warning)))) return;
     setBusy(id);
-    attempt(async () => { await api.authLogin(id); toast.push({ title: t.settings.loggedInTo(name), kind: "info" }); }, toast.error).finally(() => {
+    attempt(async () => { await api.authLogin(id); }, ui.error).finally(() => {
       setBusy(null);
       status.reload();
     });
@@ -97,7 +97,7 @@ function Providers() {
                 <span className="muted small">{t.settings.notLoggedIn}</span>
               )}
               <button disabled={busy != null} onClick={() => login(p.id, p.name, p.warning)}><Icon name="sign-in-alt" /> {busy === p.id ? t.settings.waitingBrowser : s ? t.settings.relogin : t.settings.login}</button>
-              {s && <button className="ghost" onClick={() => attempt(async () => { await api.authRemove(p.id); status.reload(); }, toast.error)}><Icon name="sign-out-alt" /> {t.settings.logout}</button>}
+              {s && <button className="ghost" onClick={() => attempt(async () => { await api.authRemove(p.id); status.reload(); }, ui.error)}><Icon name="sign-out-alt" /> {t.settings.logout}</button>}
             </div>
           );
         })}
@@ -108,7 +108,7 @@ function Providers() {
           className="row"
           onSubmit={(e) => {
             e.preventDefault();
-            attempt(async () => { await api.authSetApiKey(keyProvider, key); setKey(""); status.reload(); }, toast.error);
+            attempt(async () => { await api.authSetApiKey(keyProvider, key); setKey(""); status.reload(); }, ui.error);
           }}
         >
           <input list="providers" placeholder={t.settings.providerPlaceholder} value={keyProvider} onChange={(e) => setKeyProvider(e.target.value)} />
@@ -126,7 +126,7 @@ function Providers() {
           { h: t.settings.colSource, f: (r) => (r.source === "env" ? `env ${r.env_var ?? ""}` : r.source) },
           { h: t.settings.colAccount, f: (r) => r.email ?? "" },
           { h: t.settings.colExpires, f: (r) => (r.expires_at ? fmtTime(r.expires_at) : "") },
-          { h: "", f: (r) => r.source !== "env" && <button className="ghost small" aria-label={t.settings.removeCredential(r.provider)} title={t.common.delete} onClick={() => attempt(async () => { await api.authRemove(r.provider); status.reload(); }, toast.error)}><Icon name="trash" /></button> },
+          { h: "", f: (r) => r.source !== "env" && <button className="ghost small" aria-label={t.settings.removeCredential(r.provider)} title={t.common.delete} onClick={() => attempt(async () => { await api.authRemove(r.provider); status.reload(); }, ui.error)}><Icon name="trash" /></button> },
         ]} />
       </div>
     </>
@@ -143,7 +143,7 @@ const emptyModel = (): Model => ({
 function CustomModels() {
   const list = useAsync(api.customModels, []);
   const [m, setM] = useState<Model>(emptyModel);
-  const toast = useToast();
+  const ui = useUi();
   const set = (patch: Partial<Model>) => setM({ ...m, ...patch });
   const cost = (k: keyof Model["cost"], v: string) => setM({ ...m, cost: { ...m.cost, [k]: +v || 0 } });
   return (
@@ -160,7 +160,7 @@ function CustomModels() {
           { h: "", f: (r) => (
             <span className="row">
               <button className="ghost small" aria-label={t.settings.editModel} title={t.common.edit} onClick={() => setM(r)}><Icon name="pencil" /></button>
-              <button className="ghost small" aria-label={t.settings.removeModel} title={t.common.delete} onClick={() => attempt(async () => { await api.customModelRemove(`${r.provider}/${r.id}`); list.reload(); }, toast.error)}><Icon name="trash" /></button>
+              <button className="ghost small" aria-label={t.settings.removeModel} title={t.common.delete} onClick={() => attempt(async () => { await api.customModelRemove(`${r.provider}/${r.id}`); list.reload(); }, ui.error)}><Icon name="trash" /></button>
             </span>
           ) },
         ]} />
@@ -169,7 +169,7 @@ function CustomModels() {
         className="card form"
         onSubmit={(e) => {
           e.preventDefault();
-          attempt(async () => { await api.customModelSave({ ...m, name: m.name || m.id }); setM(emptyModel()); list.reload(); }, toast.error);
+          attempt(async () => { await api.customModelSave({ ...m, name: m.name || m.id }); setM(emptyModel()); list.reload(); }, ui.error);
         }}
       >
         <h4>{t.settings.addUpdate}</h4>
@@ -215,7 +215,8 @@ function Notifications() {
   const [quotaPoll, setQuotaPoll, saveQuotaPoll] = useSetting<number>("quota_poll_min", 10);
   const [targetWarn, setTargetWarn, saveTargetWarn] = useSetting<number>("target_size_warn_gb", 20);
   const [testing, setTesting] = useState<string | null>(null);
-  const toast = useToast();
+  const [testResult, setTestResult] = useState("");
+  const ui = useUi();
 
   // Missing kinds fall back to: OS, plus Discord for actionable kinds when a webhook is set (notify::routes).
   const effective = (kind: NotificationKind): Channel[] => routes[kind] ?? (webhook && DISCORD_BY_DEFAULT.has(kind) ? ["os", "discord"] : ["os"]);
@@ -225,10 +226,11 @@ function Notifications() {
   };
   const test = (ch: Channel) => {
     setTesting(ch);
+    setTestResult("");
     attempt(async () => {
       await api.notifyTest(ch);
-      toast.push({ title: t.settings.testSent(ch), body: ch === "os" ? t.settings.testOsHint : undefined, kind: "info" });
-    }, toast.error).finally(() => setTesting(null));
+      setTestResult(t.settings.testSent(ch));
+    }, ui.error).finally(() => setTesting(null));
   };
 
   return (
@@ -265,6 +267,7 @@ function Notifications() {
           </tbody>
         </table>
         <p className="muted small">{t.settings.routingHint}</p>
+        {testResult && <p className="muted small">{testResult}</p>}
       </div>
       <div className="card form">
         <div className="row">
@@ -347,13 +350,15 @@ function UserProfile() {
 function Telemetry() {
   const [endpoint, setEndpoint, saveEndpoint] = useSetting<string>("otlp_endpoint", "");
   const [exporting, setExporting] = useState(false);
-  const toast = useToast();
+  const [exported, setExported] = useState("");
+  const ui = useUi();
   const exportNow = () => {
     setExporting(true);
+    setExported("");
     attempt(async () => {
       const n = await api.exportOtlpNow();
-      toast.push({ title: t.settings.exportedSpans(n), kind: "info" });
-    }, toast.error).finally(() => setExporting(false));
+      setExported(t.settings.exportedSpans(n));
+    }, ui.error).finally(() => setExporting(false));
   };
   return (
     <div className="card form">
@@ -366,6 +371,7 @@ function Telemetry() {
       <p className="muted small">
         OTLP/HTTP JSON (<code>/v1/traces</code>). {t.settings.otelHint1} {t.settings.otelHint2}
       </p>
+      {exported && <p className="muted small">{exported}</p>}
     </div>
   );
 }
@@ -374,11 +380,11 @@ function Telemetry() {
 function Appearance() {
   const [theme, setTheme] = useState<ThemePref>(themePref);
   const [language, setLanguage] = useState<LangPref>(langPref);
-  const toast = useToast();
+  const ui = useUi();
   const pickLanguage = (p: LangPref) => {
     setLanguage(p);
     setLangPref(p);
-    api.settingsSet(LANG_KEY, p).catch((e) => toast.error(String(e)));
+    api.settingsSet(LANG_KEY, p).catch((e) => ui.error(String(e)));
   };
   return (
     <>

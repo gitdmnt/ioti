@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, BUILTIN_ROLES, EFFORTS, type Bot, type BotInput, type Effort, type ModelRoles, type Routine, type RoutineInput, type Scope } from "../api";
-import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useToast } from "../components";
+import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
 import { MemoryView } from "./Memory";
@@ -13,7 +13,7 @@ type Tab = "chat" | "tasks" | "memory" | "routines" | "edit";
 export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: { botId: number; onChanged: () => void; onDeleted: () => void; onForget: () => void; onOpenTask: (taskId: number) => void }) {
   const [tab, setTab] = useState<Tab>("chat");
   const bot = useAsync(() => api.botGet(botId), [botId]);
-  const toast = useToast();
+  const ui = useUi();
   useCoreEvent((e) => {
     if (e.type === "bot_status" && e.bot_id === botId) bot.setData((b) => b && { ...b, status: e.status as Bot["status"] });
   });
@@ -25,7 +25,7 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
     attempt(async () => {
       bot.setData(await api.botUpdate(b.id, { ...b, model }));
       onChanged();
-    }, toast.error);
+    }, ui.error);
 
   return (
     <div className="bot-view">
@@ -53,13 +53,13 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
       {tab === "routines" && <Routines botId={b.id} />}
       {tab === "edit" && (
         <div className="page">
-          <BotEditor bot={b} onSaved={(nb) => { bot.setData(nb); onChanged(); toast.push({ title: t.common.saved, kind: "info" }); }} />
+          <BotEditor bot={b} onSaved={(nb) => { bot.setData(nb); onChanged(); }} />
           <hr />
           <SoulEditor botId={b.id} />
           <hr />
           <button
             className="primary"
-            onClick={() => toast.ask(t.bot.confirmDelete(b.name)).then((ok) => ok && attempt(async () => { await api.botDelete(b.id); clearDraft(`bot:${b.id}`); onDeleted(); }, toast.error))}
+            onClick={() => ui.ask(t.bot.confirmDelete(b.name)).then((ok) => ok && attempt(async () => { await api.botDelete(b.id); clearDraft(`bot:${b.id}`); onDeleted(); }, ui.error))}
           >
             <Icon name="trash" /> {t.bot.deleteBot}
           </button>
@@ -95,7 +95,7 @@ function BotMemory({ bot }: { bot: Bot }) {
 const lastWarm = new Map<number, number>();
 
 function Chat({ bot }: { bot: Bot }) {
-  const toast = useToast();
+  const ui = useUi();
   // limited: a turn waits for a usage limit; Stop ends the wait, and a prewarm would only be refused.
   const busy = ["thinking", "working", "limited"].includes(bot.status);
   const busyRef = useRef(busy);
@@ -125,7 +125,7 @@ function Chat({ bot }: { bot: Bot }) {
         key={bot.id}
         draftKey={`bot:${bot.id}`}
         placeholder={t.bot.message(bot.name)}
-        onSend={(text) => attempt(() => api.botSend(bot.id, text), toast.error)}
+        onSend={(text) => attempt(() => api.botSend(bot.id, text), ui.error)}
         onStop={busy ? () => api.botCancel(bot.id) : undefined}
         onFocus={prewarmOnAttention}
         // Typing: at most once per 4 min per bot, so the cache stays warm within its 5 min TTL.
@@ -139,7 +139,7 @@ function Chat({ bot }: { bot: Bot }) {
 function Routines({ botId }: { botId: number }) {
   const list = useAsync(() => api.routinesList(botId), [botId]);
   const [edit, setEdit] = useState<{ id: number | null; input: RoutineInput } | null>(null);
-  const toast = useToast();
+  const ui = useUi();
   const save = () =>
     edit &&
     attempt(async () => {
@@ -147,12 +147,12 @@ function Routines({ botId }: { botId: number }) {
       else await api.routineUpdate(edit.id, edit.input);
       setEdit(null);
       list.reload();
-    }, toast.error);
+    }, ui.error);
   const toggle = (r: Routine) =>
     attempt(async () => {
       await api.routineUpdate(r.id, { bot_id: r.bot_id, cron: r.cron, prompt: r.prompt, enabled: !r.enabled });
       list.reload();
-    }, toast.error);
+    }, ui.error);
   return (
     <div className="page">
       <div className="row">
@@ -168,7 +168,7 @@ function Routines({ botId }: { botId: number }) {
           <div className="grow pre">{r.prompt}</div>
           <span className="muted small">{t.bot.lastRun(fmtTime(r.last_run_at))}</span>
           <button className="ghost" onClick={() => setEdit({ id: r.id, input: { bot_id: r.bot_id, cron: r.cron, prompt: r.prompt, enabled: r.enabled } })}><Icon name="pencil" /> {t.common.edit}</button>
-          <button className="ghost" onClick={() => attempt(async () => { await api.routineDelete(r.id); list.reload(); }, toast.error)}><Icon name="trash" /> {t.common.delete}</button>
+          <button className="ghost" onClick={() => attempt(async () => { await api.routineDelete(r.id); list.reload(); }, ui.error)}><Icon name="trash" /> {t.common.delete}</button>
         </div>
       ))}
       {list.data?.length === 0 && <p className="muted">{t.bot.noRoutines}</p>}
@@ -194,7 +194,7 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
       : { name: "", title: "", avatar: "", role_prompt: "", model: "", tools: [], tools_tasks_only: false, model_roles: {} },
   );
   const tools = useAsync(api.toolNames, []);
-  const toast = useToast();
+  const ui = useUi();
   const set = (patch: Partial<BotInput>) => setF({ ...f, ...patch });
   const allTools = f.tools.length === 0;
   const toggleTool = (tool: string) => {
@@ -207,7 +207,7 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
       className="form"
       onSubmit={(e) => {
         e.preventDefault();
-        attempt(async () => onSaved(bot ? await api.botUpdate(bot.id, f) : await api.botCreate(f)), toast.error);
+        attempt(async () => onSaved(bot ? await api.botUpdate(bot.id, f) : await api.botCreate(f)), ui.error);
       }}
     >
       <div className="row">
