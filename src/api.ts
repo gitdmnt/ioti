@@ -356,6 +356,7 @@ export const api = {
     invoke<BreakdownPoint[]>("stats_breakdown_series", { filter, by, bucketMs }),
   statsTools: (filter: StatsFilter) => invoke<ToolStats[]>("stats_tools", { filter }),
   statsLeaderboard: (filter: StatsFilter) => invoke<LeaderboardRow[]>("stats_leaderboard", { filter }),
+  statsProjects: (filter: StatsFilter) => invoke<ProjectRow[]>("stats_projects", { filter }),
   statsCache: (filter: StatsFilter) => invoke<CacheDiagnostics>("stats_cache", { filter }),
   statsContext: (threadId: number, filter: StatsFilter) => invoke<ContextPoint[]>("stats_context", { threadId, filter }),
   statsProviderHealth: (filter: StatsFilter) => invoke<ProviderHealth[]>("stats_provider_health", { filter }),
@@ -401,6 +402,11 @@ export interface ToolStats {
   avg_args_chars: number; avg_result_chars: number; max_result_chars: number; truncation_rate: number;
 }
 /** Finished tasks of one model and effort. `null` = nothing reported (never 0). The usage averages are over `measured` tasks. */
+/** `project`: recorded with a project; `unassigned`: task threads without one; `bot`: the bots' own work. */
+export interface ProjectRow extends Totals {
+  group: "project" | "unassigned" | "bot"; project_id: number | null; label: string | null;
+  tasks: number; merged_tasks: number; model_ms: number; work_ms: number;
+}
 export interface LeaderboardRow {
   model: string; effort: string | null; tasks: number; done: number; failed: number; cancelled: number;
   success_rate: number; avg_duration_ms: number | null; measured: number; avg_requests: number | null;
