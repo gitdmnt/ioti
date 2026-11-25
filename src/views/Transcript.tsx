@@ -3,6 +3,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, type Content, type EventRow, type Message, type Usage } from "../api";
 import { Icon, useToast } from "../components";
+import { t } from "../i18n";
 import { attempt, errText, fmtTime, fmtUsd, useCoreEvent } from "../util";
 
 type Assistant = Extract<Message, { role: "assistant" }>;
@@ -123,7 +124,7 @@ export function ThreadLog({ threadId }: { threadId: number }) {
       endTurn(`m${r.id}`);
       out.push(
         <details key={r.id} className="block summary">
-          <summary><Icon name="compress" /> compaction summary <span className="muted">epoch {r.epoch} · {fmtTime(r.created_at)}</span></summary>
+          <summary><Icon name="compress" /> {t.transcript.compactionSummary} <span className="muted">{t.transcript.epoch(r.epoch)} · {fmtTime(r.created_at)}</span></summary>
           <Md text={r.text} />
         </details>,
       );
@@ -148,9 +149,9 @@ export function ThreadLog({ threadId }: { threadId: number }) {
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
       }}
     >
-      {more && rows.length >= 200 && <button className="ghost small" onClick={loadOlder}>Load older</button>}
+      {more && rows.length >= 200 && <button className="ghost small" onClick={loadOlder}>{t.transcript.loadOlder}</button>}
       {out}
-      {rows.length === 0 && !live && <div className="muted pad">No messages yet.</div>}
+      {rows.length === 0 && !live && <div className="muted pad">{t.transcript.noMessages}</div>}
       {live && <LiveTurn buf={liveBuf} tick={liveTick} onGrow={toBottom} />}
     </div>
   );
@@ -180,7 +181,7 @@ function LiveTurn({ buf, tick, onGrow }: { buf: { current: LivePart[] }; tick: {
     <div className="turn live">
       {parts.filter(Boolean).map((p, i) =>
         p.kind === "text" ? <Md key={i} text={closeStreamingMd(p.text)} />
-          : p.kind === "thinking" ? <Thinking key={i} text={p.text} label="thinking…" />
+          : p.kind === "thinking" ? <Thinking key={i} text={p.text} label={t.transcript.thinkingLive} />
           : <ToolBlock key={i} name={p.name ?? "tool"} rawArgs={p.text} running />,
       )}
       <span className="cursor">▍</span>
@@ -195,7 +196,7 @@ function UserBlock({ msg, origin }: { msg: Message; origin: "human" | "bot" | "s
   const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
   const images = msg.content.filter((c) => c.type === "image").map((c, i) => <ContentView key={`i${i}`} c={c} />);
   if (origin === "human") {
-    return <div className="block you"><div className="who"><Icon name="user" /> you</div><Md text={text} />{images}</div>;
+    return <div className="block you"><div className="who"><Icon name="user" /> {t.transcript.you}</div><Md text={text} />{images}</div>;
   }
   // bots.rs wraps each queued input in <system-input>; a batch shares one message.
   const parts = [...text.matchAll(SYSTEM_INPUT)].map((m) => m[1]);
@@ -204,7 +205,7 @@ function UserBlock({ msg, origin }: { msg: Message; origin: "human" | "bot" | "s
       {(parts.length ? parts : [text]).map((p, i) => {
         const first = p.trim().split("\n")[0];
         const report = /^(Task|Issue) #(\d+)/.exec(first);
-        const label = origin === "bot" ? "from bot" : report ? `${report[1].toLowerCase()} #${report[2]} report` : "system input";
+        const label = origin === "bot" ? t.transcript.fromBot : report ? (report[1] === "Task" ? t.transcript.taskReport : t.transcript.issueReport)(report[2]) : t.transcript.systemInput;
         return (
           <details key={i} className="block sys">
             <summary><Icon name={origin === "bot" ? "robot" : "inbox"} /> {label} <span className="muted ellipsis">{first}</span></summary>
@@ -233,7 +234,7 @@ function ContentView({ c }: { c: Content }) {
     case "text":
       return <Md text={c.text} />;
     case "thinking":
-      return <Thinking text={c.thinking} label={c.redacted ? "thinking (redacted)" : "thinking"} />;
+      return <Thinking text={c.thinking} label={c.redacted ? t.transcript.thinkingRedacted : t.transcript.thinking} />;
     case "image":
       return <img className="msg-img" src={`data:${c.mime_type};base64,${c.data}`} />;
     case "tool_call":
@@ -252,7 +253,7 @@ function TurnMeta({ msgs }: { msgs: Assistant[] }) {
   const odd = msgs.map((m) => m.stop_reason).filter((s) => s !== "stop" && s !== "tool_use");
   return (
     <div className="turn-meta">
-      {last.provider}/{last.model} · {msgs.length} req · in {sum("input")} · out {sum("output")} · cache {sum("cache_read")}/{sum("cache_write")} · {fmtUsd(msgs.reduce((a, m) => a + m.usage.cost.total, 0))}
+      {last.provider}/{last.model} · {t.transcript.turnMeta(msgs.length, sum("input"), sum("output"), sum("cache_read"), sum("cache_write"))} · {fmtUsd(msgs.reduce((a, m) => a + m.usage.cost.total, 0))}
       {odd.map((s, i) => <span key={i} className="tag">{s}</span>)}
     </div>
   );
@@ -278,11 +279,11 @@ function ToolBlock({ name, args, rawArgs, result, running }: { name: string; arg
       <details className={`block tool ${result?.is_error ? "err" : ""}`}>
         <summary>
           <Icon name={icon} /> <b>{name}</b> <code className="ellipsis">{preview(args)}</code>
-          {result?.is_error && <span className="tag bad">error</span>}
+          {result?.is_error && <span className="tag bad">{t.transcript.toolError}</span>}
           {running && <span className="muted">…</span>}
         </summary>
         {shown != null && <pre className="tool-args">{shown}</pre>}
-        {out != null && <pre className="tool-out">{out || "(empty)"}</pre>}
+        {out != null && <pre className="tool-out">{out || t.transcript.empty}</pre>}
       </details>
       {name === "image_generate" && result && !result.is_error && <GeneratedImages result={result} />}
     </>
@@ -324,8 +325,8 @@ function GeneratedImage({ path }: { path: string }) {
     };
   }, [path]);
   // A forgotten or deleted image only leaves its path behind.
-  if (error) return <div className="gen-missing muted small" title={error}><Icon name="picture" /> image unavailable</div>;
-  return src ? <img className="gen-img" src={src} alt="generated image" title={path} /> : <div className="gen-img gen-loading" />;
+  if (error) return <div className="gen-missing muted small" title={error}><Icon name="picture" /> {t.transcript.imageUnavailable}</div>;
+  return src ? <img className="gen-img" src={src} alt={t.transcript.generatedImage} title={path} /> : <div className="gen-img gen-loading" />;
 }
 
 /** Message box: plain Enter is a newline, Ctrl/Cmd+Enter sends. Grows with its text up to 40vh. `onStop` shows a Stop button. */
@@ -366,10 +367,10 @@ export function Composer({ placeholder, onSend, onStop, onFocus, onType }: { pla
         }}
       />
       <div className="composer-actions">
-        <span className="muted small">Ctrl+Enter to send</span>
+        <span className="muted small">{t.transcript.sendHint}</span>
         <span className="spacer" />
-        {onStop && <button type="button" className="danger small" onClick={onStop}><Icon name="stop-circle" /> Stop</button>}
-        <button type="submit" className="small" disabled={!input.trim()}><Icon name="paper-plane" /> Send</button>
+        {onStop && <button type="button" className="danger small" onClick={onStop}><Icon name="stop-circle" /> {t.transcript.stop}</button>}
+        <button type="submit" className="small" disabled={!input.trim()}><Icon name="paper-plane" /> {t.transcript.send}</button>
       </div>
       </div>
     </form>
