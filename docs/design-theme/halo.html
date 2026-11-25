@@ -87,247 +87,188 @@ legend{padding:0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 /* ==================== テーマ: ヘイロー ==================== */
+/* ---------- 変数: 余白、角、文字、色、影 ---------- */
 :root{
-  /* 60-30-10: 60 は白い面 (読む面)、30 は --h の青の仲間 (サイドバーは濃く鮮やかに、トレイは薄く)、
-     10 は差し色 (橙)。利用者は --h と差し色を別々に選ぶ。差し色は塗りと下線だけに使い、上の文字は濃い色。
-     文字、実線、帯は濃い紺 (--ink) で、灰色の中間色に頼らない */
-  --h:240;
-  --pl:.82; --pc:.165; --ph:70;
-  --ui:"Zen Maru Gothic","Tsukushi A Round Gothic","Hiragino Maru Gothic ProN",sans-serif;
-  --mono:"M PLUS 1 Code","SF Mono",Menlo,monospace;
-  --fs:13.5px; --measure:780px; --isw:2.6; --icap:round;
-  /* 形: --a は連続曲線の角 (スクワークル) の大きさ、--skew は斜めの角度、--cut は切り欠き、--lipw は板の厚み */
-  --gap:12px; --a:30px; --skew:-14deg; --cut:10px; --lipw:3px;
-  --ink0:oklch(.27 .065 calc(var(--h) + 22));
-  --surface:#fff; --ink:var(--ink0); --fg:var(--ink); --muted:oklch(.47 .05 calc(var(--h) + 22));
-  --surface2:oklch(.955 .018 var(--h)); --surface3:oklch(.86 .04 var(--h));
-  --tint:oklch(.925 .045 var(--h)); --wall:oklch(.86 .06 var(--h));
-  --side:oklch(.44 .135 calc(var(--h) + 15)); --side-lip:oklch(.27 .09 calc(var(--h) + 20)); --side-muted:oklch(.90 .045 var(--h));
-  --sel:#fff; --sel-fg:var(--ink0); --sel-muted:oklch(.47 .05 calc(var(--h) + 22));
-  --pop:oklch(var(--pl) var(--pc) var(--ph)); --pop-fg:var(--ink0);
-  --pop-bg:color-mix(in oklab,var(--pop) 24%,var(--surface));
-  --bar:var(--ink0); --bar-fg:#fff; --lip:var(--ink0); --track:var(--ink0);
-  --code-bg:var(--ink0); --code-fg:#e9effc;
-  --add-bg:#d5f0d6; --add-fg:#1f6a2e; --del-bg:#fbdde3; --del-fg:#a52a4a;
-  --c1:#1e66f5; --c2:#40a02b; --c3:#df8e1d; --c4:#ea76cb; --c5:#8839ef; --c6:#179299;
-  --snap:cubic-bezier(.2,.9,.3,1.2);
-  --bg:var(--wall); --line:var(--surface3);
-  color-scheme:light;
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;
+  --r1:4px;--r2:8px;--r3:16px;--rc:999px;
+  --ui:"Zen Maru Gothic","Hiragino Maru Gothic ProN",sans-serif;--mono:"M PLUS 1 Code","SF Mono",Menlo,monospace;
+  --fs:12px;--f-s:11px;--f-b:14px;--f-h:17px;--measure:820px;--isw:2.4;--icap:round;
+  --h:240;--pl:.86;--pc:.165;--ph:80;--dim:0%;
+  --paper:oklch(.995 .002 var(--h));
+  --sky1:oklch(.955 .022 calc(var(--h) - 2));--sky2:oklch(.925 .042 calc(var(--h) - 4));--sky3:oklch(.80 .11 calc(var(--h) - 8));
+  --blue:oklch(.60 .14 calc(var(--h) + 2));--blue-ink:oklch(.48 .13 calc(var(--h) + 8));
+  --ink:oklch(.30 .06 calc(var(--h) + 15));--ink2:oklch(.45 .05 calc(var(--h) + 10));--ink3:oklch(.60 .04 calc(var(--h) + 8));
+  --line:oklch(.88 .025 var(--h));--line-s:oklch(.60 .06 calc(var(--h) + 5));
+  --pop:oklch(var(--pl) var(--pc) var(--ph));--pop-hi:oklch(calc(var(--pl) + .05) calc(var(--pc) - .03) calc(var(--ph) + 6));
+  --pop-soft:oklch(.955 .05 calc(var(--ph) + 8));--pop-line:oklch(.60 .13 calc(var(--ph) - 15));--pop-ink:oklch(.30 .06 calc(var(--h) + 15));
+  --raised:var(--paper);--float:var(--paper);--glass:oklch(.925 .046 calc(var(--h) - 4) / .9);--edge:oklch(1 0 0 / .85);--glass-w:oklch(.995 .002 var(--h) / .9);--sel:var(--sky2);--plate-edge:transparent;
+  --sc:.35 .07 calc(var(--h) + 10);
+  --e1:0 1px 1px oklch(var(--sc)/.10),0 2px 3px oklch(var(--sc)/.08);
+  --e2:0 1px 1px oklch(var(--sc)/.07),0 2px 4px oklch(var(--sc)/.07),0 4px 8px oklch(var(--sc)/.07),0 8px 16px oklch(var(--sc)/.08),0 0 0 1px oklch(var(--sc)/.10);
+  --e3:0 1px 1px oklch(var(--sc)/.05),0 2px 4px oklch(var(--sc)/.05),0 4px 8px oklch(var(--sc)/.05),0 8px 16px oklch(var(--sc)/.06),0 16px 32px oklch(var(--sc)/.07),0 32px 64px oklch(var(--sc)/.08);
+  --e-pop:0 1px 1px oklch(.55 .13 calc(var(--ph) - 15)/.28),0 2px 4px oklch(.55 .13 calc(var(--ph) - 15)/.22);
+  --c1:oklch(.84 .09 255);--c2:oklch(.86 .10 150);--c3:oklch(.87 .10 75);--c4:oklch(.85 .09 350);--c5:oklch(.84 .09 300);--c6:oklch(.86 .08 200);
+  --add-bg:oklch(.94 .06 150);--add-fg:oklch(.36 .09 150);--del-bg:oklch(.94 .04 15);--del-fg:oklch(.42 .13 20);
+  --bg:var(--sky2);--fg:var(--ink);--muted:var(--ink2);--accent-ink:var(--ink);
+  --wall:url(wall-light.webp);
 }
 :root[data-theme=dark]{
-  --surface:oklch(.215 .028 calc(var(--h) + 25)); --ink:oklch(.94 .02 var(--h)); --muted:oklch(.77 .04 calc(var(--h) + 10));
-  --surface2:oklch(.275 .035 calc(var(--h) + 25)); --surface3:oklch(.40 .05 calc(var(--h) + 25));
-  --tint:oklch(.285 .055 calc(var(--h) + 20)); --wall:oklch(.17 .03 calc(var(--h) + 25));
-  --side:oklch(.36 .115 calc(var(--h) + 15)); --side-lip:oklch(.12 .03 calc(var(--h) + 25));
-  --sel:oklch(.94 .02 var(--h));
-  --pl:.83;
-  --pop-bg:color-mix(in oklab,var(--pop) 26%,var(--surface));
-  --bar:oklch(.94 .02 var(--h)); --bar-fg:var(--ink0); --lip:oklch(.10 .02 calc(var(--h) + 25)); --track:oklch(.11 .02 calc(var(--h) + 25));
-  --code-bg:oklch(.14 .02 calc(var(--h) + 25));
-  --add-bg:#1f3a2a; --add-fg:#a6e3a1; --del-bg:#44232f; --del-fg:#f5a8bd;
-  --c1:#89b4fa; --c2:#a6e3a1; --c3:#f9e2af; --c4:#f5c2e7; --c5:#cba6f7; --c6:#94e2d5;
-  color-scheme:dark;
+  --paper:oklch(.245 .025 calc(var(--h) + 12));--sky1:oklch(.205 .025 calc(var(--h) + 12));--sky2:oklch(.30 .04 calc(var(--h) + 10));--sky3:oklch(.45 .09 calc(var(--h) + 5));
+  --raised:oklch(.30 .032 calc(var(--h) + 12));--float:oklch(.33 .03 calc(var(--h) + 12));
+  --blue:oklch(.72 .12 var(--h));--blue-ink:oklch(.80 .10 calc(var(--h) - 2));
+  --ink:oklch(.94 .015 var(--h));--ink2:oklch(.78 .03 calc(var(--h) + 2));--ink3:oklch(.63 .035 calc(var(--h) + 5));
+  --line:oklch(.34 .03 calc(var(--h) + 10));--line-s:oklch(.60 .05 calc(var(--h) + 5));
+  --pop-soft:oklch(.34 .06 var(--ph));--pop-line:var(--pop);
+  --glass:oklch(.205 .025 calc(var(--h) + 12) / .9);--edge:oklch(1 0 0 / .14);--glass-w:oklch(.245 .025 calc(var(--h) + 12) / .9);--plate-edge:oklch(1 0 0 / .08);
+  --e1:0 1px 1px rgb(0 0 0/.30),0 2px 3px rgb(0 0 0/.24);
+  --e2:0 1px 1px rgb(0 0 0/.20),0 2px 4px rgb(0 0 0/.20),0 4px 8px rgb(0 0 0/.20),0 8px 16px rgb(0 0 0/.20);
+  --e3:0 1px 1px rgb(0 0 0/.18),0 2px 4px rgb(0 0 0/.18),0 4px 8px rgb(0 0 0/.18),0 8px 16px rgb(0 0 0/.20),0 16px 32px rgb(0 0 0/.22),0 32px 64px rgb(0 0 0/.26);
+  --e-pop:0 1px 1px rgb(0 0 0/.30),0 2px 4px rgb(0 0 0/.24);
+  --c1:oklch(.74 .11 255);--c2:oklch(.76 .12 150);--c3:oklch(.78 .12 75);--c4:oklch(.75 .11 350);--c5:oklch(.74 .11 300);--c6:oklch(.76 .10 200);
+  --add-bg:oklch(.32 .06 150);--add-fg:oklch(.86 .10 150);--del-bg:oklch(.32 .06 15);--del-fg:oklch(.84 .08 15);
+  --wall:url(wall-dark.webp);color-scheme:dark;
 }
-/* 壁紙: 板は透かさない。板のすき間と余白に見える。--dim で壁紙の上に地の色を重ねられる (既定 0) */
-:root{--dim:0%; --wp:url(wall-light.webp)}
-:root[data-theme=dark]{--wp:url(wall-dark.webp)}
-:root[data-wall="1"] body{background-image:linear-gradient(color-mix(in srgb,var(--wall) var(--dim),transparent) 0 0),var(--wp);background-size:cover;background-position:center}
+/* ---------- 地と外枠 ---------- */
+body{font-weight:500;font-feature-settings:"palt" 0}
+body::before{content:"";position:fixed;inset:0;z-index:-2;background:var(--bg)}
+:root[data-wall] body::before{background:linear-gradient(oklch(.5 .02 var(--h)/var(--dim)),oklch(.5 .02 var(--h)/var(--dim))),var(--wall) center/cover}
+.app{padding:var(--s3);gap:var(--s3)}
+main{gap:var(--s3)}
+/* 面: 連続曲線の角。外側の要素は影だけ、::before が縁、::after が塗り */
+.side,.sheet,.composer,.tray{position:relative;z-index:0;border-radius:var(--r3);box-shadow:var(--e2);--a:26px}
+.side::before,.sheet::before,.composer::before,.tray::before,.side::after,.sheet::after,.composer::after,.tray::after{content:"";position:absolute;z-index:-1;pointer-events:none;
+  clip-path:shape(from 0 var(--a),curve to var(--a) 0 with 0 calc(var(--a)*.09)/calc(var(--a)*.09) 0,hline to calc(100% - var(--a)),curve to 100% var(--a) with calc(100% - var(--a)*.09) 0/100% calc(var(--a)*.09),vline to calc(100% - var(--a)),curve to calc(100% - var(--a)) 100% with 100% calc(100% - var(--a)*.09)/calc(100% - var(--a)*.09) 100%,hline to var(--a),curve to 0 calc(100% - var(--a)) with calc(var(--a)*.09) 100%/0 calc(100% - var(--a)*.09),close)}
+.side::before,.sheet::before,.composer::before,.tray::before{inset:0;background:var(--edge)}
+.side::after,.sheet::after,.composer::after,.tray::after{inset:1px;--a:25px}
+.sheet::after,.composer::after{background:var(--paper)}
+.side::before,.tray::before{-webkit-backdrop-filter:blur(24px) saturate(1.4);backdrop-filter:blur(24px) saturate(1.4)}
+.side::after{background:linear-gradient(oklch(1 0 0/.10),oklch(1 0 0/0) 40%),var(--glass)}
+.tray::after{background:var(--glass-w)}
 
-body{font-weight:500;letter-spacing:.01em;display:flex;flex-direction:column;padding:var(--gap);gap:var(--gap)}
-:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-
-/* ---------- 形の部品 ---------- */
-/* 連続曲線の角。WKWebView は corner-shape を描かないので clip-path: shape() で描く。--a が角の箱の大きさ */
-.side,.sheet,.composer,.panel,.you,.side::before,.sheet::before,.composer::before,.panel::before{
-  clip-path:shape(from 0 var(--a),
-    curve to var(--a) 0 with 0 calc(var(--a)*.09)/calc(var(--a)*.09) 0, hline to calc(100% - var(--a)),
-    curve to 100% var(--a) with calc(100% - var(--a)*.09) 0/100% calc(var(--a)*.09), vline to calc(100% - var(--a)),
-    curve to calc(100% - var(--a)) 100% with 100% calc(100% - var(--a)*.09)/calc(100% - var(--a)*.09) 100%, hline to var(--a),
-    curve to 0 calc(100% - var(--a)) with calc(var(--a)*.09) 100%/0 calc(100% - var(--a)*.09), close)}
-/* 板: 面の下に濃い色の厚み (--lipw) が見える。ぼかした影は使わない */
-.side,.sheet,.composer,.panel{position:relative;isolation:isolate;background:var(--lip)}
-.side::before,.sheet::before,.composer::before,.panel::before{content:"";position:absolute;inset:0 0 var(--lipw) 0;z-index:-1;background:var(--plate)}
-.sheet,.composer{--plate:var(--surface)}
-.panel{--plate:var(--tint)}
-.side{--lip:var(--side-lip)}
-
-/* ボタン: 平行四辺形の板。主ボタンは差し色と厚み、ふつうのボタンは白と実線 */
-button{border:0;background:none;border-radius:0;position:relative;isolation:isolate;padding:5px 15px;font-weight:700;transition:transform .08s}
-button::before{content:"";position:absolute;inset:0;z-index:-1;transform:skewX(var(--skew));background:var(--surface);border:1.5px solid var(--ink)}
-button.primary{color:var(--pop-fg);font-weight:900;padding-inline:20px}
-button.primary::before{background:var(--pop);border-color:var(--ink0);box-shadow:0 var(--lipw) 0 var(--ink0)}
-button:active{transform:translateY(2px)}
-button.primary:active::before{box-shadow:0 1px 0 var(--ink0)}
-button.ghost{color:var(--muted);padding-inline:6px}
-button.ghost::before,[role=tab]::before,.mock button::before{content:none}
-button.icon{padding:4px;width:26px;height:26px}
-.tag{font-family:var(--mono);font-size:11.5px;color:var(--muted);white-space:nowrap}
-
-/* 計器: 斜めの帯。濃い溝に差し色で満たす。ペースの印は溝からはみ出す縦線 */
-.meter{height:8px;background:var(--track);transform:skewX(-24deg)}
-.meter>span{background:var(--pop)}
-:root[data-theme=dark] .meter{box-shadow:0 0 0 1px var(--surface3)}
-.meter>i{top:-3px;bottom:-3px;width:2.5px;margin-left:-1px;background:var(--ink);box-shadow:0 0 0 1px var(--plate,var(--surface))}
-
-.app{flex:1;min-height:0;height:auto;gap:var(--gap)}
-
-/* ---------- サイドバー: 濃い青の板 ---------- */
-.side{--plate:var(--side);width:232px;padding:10px 0 calc(8px + var(--lipw));--ink:#fff;--fg:#fff;--muted:var(--side-muted);--track:var(--side-lip);color:var(--fg)}
-.bot{gap:11px;padding:8px 18px 8px 16px;margin-right:10px}
-.bot:hover{background:color-mix(in oklab,var(--side) 82%,#fff)}
-/* 選んだボット: 白い板、右が斜め、左に差し色の帯 */
-.bot.on{background:var(--sel);color:var(--sel-fg);--muted:var(--sel-muted);clip-path:polygon(0 0,100% 0,calc(100% - 13px) 100%,0 100%);box-shadow:inset 5px 0 0 var(--pop)}
-.bt b{font-weight:900;font-size:14px;line-height:1.35}
-.bt small{font-size:11.5px;color:var(--muted);font-weight:700}
-/* 人は丸: アバターは円、実線の縁 */
-.av{width:32px;height:32px;border-radius:50%;font-weight:900;font-size:13.5px;background:color-mix(in oklab,var(--c) 30%,#fff);color:color-mix(in oklab,var(--c) 45%,var(--ink0));box-shadow:0 0 0 2px #fff}
-.bot.on .av{box-shadow:0 0 0 2px var(--ink0)}
-:root[data-theme=dark] .av{background:color-mix(in oklab,var(--c) 85%,#fff)}
-/* 輪 (ヘイロー) は動いているボットだけ。差し色の破線が回る */
-.av.working::after,.av.thinking::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px dashed var(--pop);animation:spin 8s linear infinite}
-.bot.on .av::after{border-color:var(--ink0)}
-.av.thinking::after{border-style:dotted;animation-duration:3s}
-.av.idle,.av.limited{filter:saturate(.3)}
-.side .add{align-self:flex-start;margin:6px 0 0 19px}
-/* 利用枠 */
-.quota{padding:4px 16px 10px;font-family:var(--mono);font-size:11px;color:var(--muted);cursor:pointer}
-.qp{display:flex;align-items:center;gap:8px;margin:10px 0 3px;font-family:var(--ui);font-size:12.5px;font-weight:900;color:var(--fg);letter-spacing:.04em}
-.qp::after{content:"";flex:1;height:1.5px;background:var(--side-muted)}
-.q{grid-template-columns:20px 1fr 32px 58px;line-height:1.8;gap:7px}
-.qv{color:var(--fg);font-weight:700;font-size:12px;font-style:italic}
-.navs{display:flex;margin:0 16px;border-top:1.5px solid var(--side-muted);padding-top:6px}
-.nav{position:relative;padding:4px 14px;font-weight:900}
-.nav:first-child{padding-left:0}
-.nav+.nav::before,.tabs [role=tab]+[role=tab]::after,.head .tag::before{content:"";position:absolute;left:0;top:25%;bottom:25%;width:1.5px;background:var(--muted);transform:skewX(var(--skew))}
-
-/* ---------- 中央: 白い板 ---------- */
-main{gap:var(--gap)}
-.sheet{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;padding-bottom:var(--lipw)}
-/* 見出しの行: 下に実線。ボットの名前の下線と選んだタブは差し色で、実線の上に乗る */
-.head{gap:0;align-items:flex-end;margin:0 22px;padding-top:14px;border-bottom:2.5px solid var(--ink)}
-.head h1{font-size:21px;font-weight:900;line-height:1.3;padding:0 3px 3px 1px;border-bottom:5px solid var(--pop);margin-bottom:-2.5px}
-.head .tag{position:relative;margin-left:12px;padding:0 0 8px 13px}
-.head .tag::before{top:2px;bottom:10px}
-.tabs{gap:0}
-.tabs [role=tab]{color:var(--muted);padding:6px 17px 7px;font-size:13px}
-.tabs [role=tab][aria-selected=true]{color:var(--pop-fg);font-weight:900}
-.tabs [role=tab][aria-selected=true]::before{content:"";background:var(--pop);border:0;inset:0 0 -.5px 0}
-.tabs [role=tab][aria-selected=true]::after,.tabs [role=tab][aria-selected=true]+[role=tab]::after{content:none}
-.doc{padding:14px 22px 20px;gap:10px}
-/* 利用者の発言: 人の言葉なので丸い面 */
-.you{--a:20px;background:var(--tint);padding:10px 18px 12px;font-weight:700}
-/* 道具の行: 機械のものなので角を立て、右下を切り欠く */
-.fold{font-family:var(--mono);font-size:12px}
-.fold>summary{gap:8px;padding:5px 12px;color:var(--muted)}
-.fold>summary b{color:var(--fg);font-weight:700}
-.fold .mk{font-size:10px;transition:transform .12s}
-.fold.tool{background:var(--surface2);clip-path:polygon(0 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%)}
-.fold.think>summary,.fold.sys>summary{padding-block:1px}
-/* 失敗: 色ではなく左の縞と太字で示す */
-.fold.err,.task.err{background:repeating-linear-gradient(-45deg,var(--ink) 0 4px,var(--pop) 4px 8px) 0 0/11px 100% no-repeat,var(--pop-bg)}
-.fold.err>summary{padding-left:21px}
-.fold.err>summary,.fold.err>summary b,.fold.err .dur{color:var(--fg);font-weight:700}
-.dur{font-size:11.5px;font-weight:600}
-.fold pre{padding:4px 12px 10px 32px;font-size:12px;line-height:1.6}
-.fold pre.out{padding:8px 0 12px;border-top:1.5px solid var(--surface3)}
-.diff span{padding:0 12px 0 32px}
-.d-head{color:var(--muted);font-weight:700}
-
-.md{line-height:1.75}
-.md>*+*{margin-top:9px}
-/* 見出し: 太い字と、斜めの印 */
-.md h2,.md h3{display:flex;align-items:center;gap:9px;font-weight:900;line-height:1.4}
-.md h2{font-size:19px;margin-top:8px}
-.md h3{font-size:15.5px;margin-top:18px}
-.md h2::before,.md h3::before{content:"";flex:none;width:9px;height:19px;background:var(--pop);transform:skewX(var(--skew))}
-.md h3::before{width:6px;height:15px;background:var(--ink)}
-.md ul{margin-block:6px;padding-left:1.5em;list-style:square}.md li::marker{color:var(--ink)}
-.md a{font-weight:700;text-decoration:underline;text-decoration-thickness:2.5px;text-underline-offset:3px;text-decoration-color:var(--pop)}
-.md code{font-size:12px;background:var(--surface2);padding:1.5px 6px}
-.md pre{background:var(--code-bg);color:var(--code-fg);padding:11px 16px;font-size:12px;line-height:1.6;clip-path:polygon(0 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%)}
-.md pre code{background:transparent;padding:0}
-.md blockquote{margin:0;border-left:4px solid var(--side);padding:1px 0 1px 13px;color:var(--muted);font-size:12.5px}
-/* 表: 見出しは濃い帯 (両端が斜め)、合計の上に実線。行の間に罫線は引かない */
-table.stats{line-height:1.4}
-.stats th{font-size:12px;font-weight:700;color:var(--bar-fg);text-align:left;padding:4px 12px;background:var(--bar)}
-.stats th:first-child{padding-left:18px;background:linear-gradient(104deg,transparent 7px,var(--bar) 7.6px)}
-.stats th:last-child{background:linear-gradient(104deg,var(--bar) calc(100% - 7.6px),transparent calc(100% - 7px))}
-.stats tbody tr:first-child td{padding-top:10px}
+/* ---------- 部品 ---------- */
+button{height:28px;padding:0 var(--s3);border:0;border-radius:var(--rc);background:var(--raised);color:var(--ink);font-weight:700;box-shadow:inset 0 0 0 1px var(--line-s),var(--e1);transition:transform .12s ease-out,box-shadow .12s ease-out}
+button:active{transform:translateY(1px);box-shadow:inset 0 0 0 1px var(--line-s)}
+button.primary{background:linear-gradient(var(--pop-hi),var(--pop) 55%);color:var(--pop-ink);box-shadow:inset 0 0 0 1px var(--pop-line),inset 0 0 0 2px oklch(1 0 0/.35),var(--e-pop);padding:0 var(--s4)}
+button.ghost{background:transparent;box-shadow:none;color:var(--ink2)}
+button.ghost:hover{background:var(--sky2)}
+button.icon{width:28px;padding:0}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.tag,.dur,.num,.pct,.qv,.qt,.meta,code,pre{font-family:var(--mono)}
+.tag{font-size:var(--f-s);color:var(--ink2)}
+.meter{height:8px;border-radius:var(--rc);background:var(--sky2);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+.meter>span{background:var(--blue);border-radius:var(--rc)}
+.meter>i{top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink)}
+/* ---------- サイドバー ---------- */
+.side{padding:var(--s2);gap:var(--s1)}
+.bot{gap:var(--s2);padding:var(--s2);border-radius:var(--r2);min-height:48px}
+.bot:hover{background:oklch(1 0 0/.4)}
+.bot.on{background:var(--raised);box-shadow:var(--e1),inset 0 0 0 1px var(--plate-edge)}
+.bt b{font-size:var(--f-b);font-weight:700;line-height:1.35}
+.bot.on .bt b{font-weight:900}
+.bt small{font-size:var(--f-s);color:var(--ink2);font-weight:500;line-height:1.35}
+.av{width:32px;height:32px;border-radius:50%;background:var(--c);color:oklch(.30 .06 calc(var(--h) + 15));font-weight:900;font-size:var(--f-b);margin:2px}
+.av::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid transparent}
+.av.idle::after{border-color:transparent}
+.av.working::after{border-color:var(--pop);border-top-color:var(--pop-line);animation:spin 1.6s linear infinite}
+.av.thinking::after{border:2px dotted var(--pop-line)}
+.av.waiting::before{content:"";position:absolute;right:-3px;bottom:-3px;width:10px;height:10px;border-radius:50%;background:var(--pop);box-shadow:0 0 0 1.5px var(--pop-line)}
+.av.limited{filter:grayscale(1);opacity:.6}
+.av.limited::after{border:2px dashed var(--ink3)}
+.side .add{align-self:flex-start;margin:var(--s1) var(--s2);width:32px;height:32px;color:var(--ink2)}
+.quota{display:grid;gap:var(--s1);padding:var(--s2);font-size:var(--f-s);color:var(--ink2)}
+.qp{font-weight:700;color:var(--ink);margin-top:var(--s2)}
+.qp:first-child{margin-top:0}
+.q{gap:var(--s2)}
+.q .over>span{background:var(--pop);box-shadow:inset 0 0 0 1px var(--pop-line)}
+.qv{color:var(--ink);font-weight:600}
+.navs{display:flex;gap:var(--s1);padding:var(--s1) 0 0}
+.nav{flex:1;height:28px;justify-content:center;border-radius:var(--rc);font-weight:700;color:var(--ink2)}
+.nav:hover{background:oklch(1 0 0/.35);color:var(--ink)}
+/* ---------- ドキュメント ---------- */
+.sheet{flex:1;min-height:0;display:flex;flex-direction:column}
+.head{gap:var(--s3);padding:var(--s3) var(--s5);box-shadow:0 1px 0 var(--line)}
+.head h1{font-size:var(--f-h);font-weight:900;line-height:1.3}
+.tabs{gap:2px;padding:2px;border-radius:var(--rc);background:var(--sky2)}
+.tabs button{height:24px;background:transparent;box-shadow:none;color:var(--ink2);font-weight:700}
+.tabs button[aria-selected=true]{background:var(--paper);color:var(--ink);box-shadow:var(--e1),inset 0 0 0 1px var(--plate-edge)}
+.doc{padding:var(--s4) var(--s5) var(--s5);gap:var(--s3)}
+.you{background:var(--sky2);border-radius:var(--r2);padding:var(--s3) var(--s4);font-size:var(--f-b);line-height:1.7;font-weight:700}
+.fold{border-radius:var(--r2);overflow:hidden;--ind:calc(var(--s2)*2 + 13px)}
+.fold>summary{gap:var(--s2);height:28px;padding:0 var(--s3) 0 var(--s2);color:var(--ink2)}
+.fold .mk{color:var(--ink3);transition:transform .12s ease-out}
+.fold.tool{background:var(--sky1)}
+.fold.tool>summary b{font-family:var(--mono);font-weight:600;color:var(--ink)}
+.fold code{font-size:var(--fs)}
+.dur{font-size:var(--f-s);color:var(--ink3)}
+.fold.err{background:var(--pop-soft);box-shadow:inset 0 0 0 1px var(--pop-line)}
+.fold.err .dur{color:var(--ink);font-weight:600}
+.fold pre{font-size:var(--fs);line-height:1.65;padding:var(--s1) var(--s3) var(--s2) var(--ind);color:var(--ink)}
+.fold pre.diff{padding-inline:0;padding-bottom:var(--s2)}
+.diff span{padding:0 var(--s3) 0 var(--ind)}
+.d-head{font-weight:600;color:var(--ink2)}
+.md{font-size:var(--f-b);line-height:1.7;display:flex;flex-direction:column;gap:var(--s2)}
+.md h2{font-size:var(--f-h);font-weight:900;line-height:1.3;margin-top:var(--s3)}
+.md h2 span{display:inline-block}
+.md h2 span::after{content:"";display:block;height:4px;margin-top:2px;border-radius:var(--rc);background:var(--sky3)}
+.md h3{font-size:var(--f-b);font-weight:900;line-height:1.3;margin-top:var(--s3)}
+.md ul{margin:0;padding-left:var(--s5)}
+.md li::marker{color:var(--ink3)}
+.md a{color:var(--blue-ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px}
+.md :not(pre)>code{font-size:.9em;background:var(--sky1);border-radius:var(--r1);padding:1px var(--s1)}
+.md pre{background:var(--sky1);box-shadow:inset 0 0 0 1px var(--line);border-radius:var(--r2);padding:var(--s3) var(--s4);font-size:var(--fs);line-height:1.65}
+.md blockquote{margin:0;background:var(--sky1);border-radius:var(--r2);padding:var(--s2) var(--s3);font-size:var(--fs);color:var(--ink2)}
+.stats{font-size:var(--fs);line-height:1.5}
+.stats th{font-size:var(--f-s);font-weight:700;color:var(--ink);text-align:left;background:var(--sky2);padding:var(--s1) var(--s3)}
 .stats th.num{text-align:right}
-.stats td{padding:6px 12px}
-.stats td:first-child{font-weight:700}
-.stats .num,.pct{font-family:var(--mono);font-size:12.5px;font-weight:600}
-.stats tbody tr:last-child td{padding-bottom:9px}
-.stats tfoot td{font-weight:900;padding-top:8px;border-top:2.5px solid var(--ink)}
-.sw{width:9px;height:9px;transform:rotate(45deg);margin-right:9px}
-.pct{color:var(--fg);font-style:italic}
-.stats .meter{width:96px}
-.none{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
-.meta{font-family:var(--mono);font-size:11px;color:var(--muted)}
-
-.composer{--a:26px;padding:12px 18px calc(12px + var(--lipw)) 22px}
-.cbox{max-width:none;gap:4px}
-.cbox textarea{padding:2px 0;line-height:1.6}
-.cbox textarea::placeholder{color:var(--muted)}
-.cact{gap:10px}
-
-/* ---------- 右のトレイ: 薄い青の板と、濃い青のタブの柱 ---------- */
-.tray{gap:var(--gap)}
-.panel{padding:18px 16px calc(18px + var(--lipw))}
-.abar{width:46px;padding:5px;gap:5px;align-self:flex-start;background:var(--side);color:#fff;clip-path:polygon(0 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%);padding-bottom:12px}
-.abar button{width:36px;height:36px;padding:0;font-size:16px}
-.abar button[aria-selected=true]{background:var(--sel);color:var(--sel-fg)}
-.abar em{top:-3px;right:-3px;min-width:15px;height:15px;line-height:15px;background:var(--pop);color:var(--pop-fg);font-family:var(--mono);font-size:10.5px;font-weight:700}
-.fcard{gap:18px}
-.fcard header b{font-size:17px;font-weight:900}
-.fcard header small{font-family:var(--mono);font-size:11px;color:var(--muted)}
-fieldset{gap:2px}
-/* 問い: 濃い帯 */
-legend{width:100%;font-weight:700;margin-bottom:7px;padding:4px 16px 4px 12px;color:var(--bar-fg);background:linear-gradient(104deg,var(--bar) calc(100% - 7.6px),transparent calc(100% - 7px))}
-.opt{gap:11px;padding:7px 12px}
-.opt:hover{background:var(--surface2)}
-/* おすすめ: 白い板と切り欠き。選んだもの: 左に差し色の帯と太字 */
-.opt.rec{background:var(--surface);clip-path:polygon(0 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%)}
-.opt:has(:checked){font-weight:900;box-shadow:inset 5px 0 0 var(--pop)}
-.opt small{font-size:11.5px;color:var(--muted);font-weight:500}
-/* 選択の印: ひし形 */
-.opt input{appearance:none;width:12px;height:12px;margin:5px 2px 0 3px;transform:rotate(45deg);background:var(--surface);border:2px solid var(--ink)}
-.opt input:checked{background:var(--ink);box-shadow:inset 0 0 0 2px var(--surface)}
-input[type=text]{margin-top:6px;border:0;border-bottom:2.5px solid var(--ink);border-radius:0;outline:0;background:var(--surface);padding:8px 12px}
-input[type=text]::placeholder{color:var(--muted)}
-input[type=text]:focus{border-bottom-color:var(--pop)}
-.fcard footer{margin-top:2px;gap:9px;padding-right:6px}
-.panel#p-tasks{display:flex;flex-direction:column;gap:2px;padding:14px 0 calc(14px + var(--lipw))}
-.panel[hidden]{display:none!important}
-.task{gap:10px;padding:9px 18px 9px 16px;margin-right:10px}
-.task.on{background:var(--surface);clip-path:polygon(0 0,100% 0,calc(100% - 13px) 100%,0 100%);box-shadow:inset 5px 0 0 var(--pop)}
-.task.on .meter{width:calc(100% - 14px)}
+.stats th:first-child{border-radius:var(--r2) 0 0 var(--r2)}.stats th:last-child{border-radius:0 var(--r2) var(--r2) 0}
+.stats td{padding:var(--s2) var(--s3);box-shadow:inset 0 -1px 0 var(--line)}
+.stats tbody tr:last-child td{box-shadow:inset 0 -1px 0 var(--line-s)}
+.stats tfoot td{font-weight:700;box-shadow:none}
+.stats .meter{width:112px;margin-right:var(--s2)}
+.sw{border-radius:50%;margin-right:var(--s2);background:oklch(from var(--c) .68 .15 h)}
+.none{color:var(--ink3);font-size:var(--f-s)}
+.pct{font-size:var(--f-s);color:var(--ink2);width:auto}
+.meta{font-size:var(--f-s);color:var(--ink3)}
+/* ---------- 入力欄 ---------- */
+.composer{padding:var(--s3) var(--s4)}
+.cbox{gap:var(--s2);width:100%}
+.cbox textarea{font-size:var(--f-b);line-height:1.6;padding:0}
+textarea::placeholder,input::placeholder{color:var(--ink3)}
+/* ---------- トレイ ---------- */
+.panel{width:300px;padding:var(--s4)}
+.fcard{gap:var(--s5)}
+.fcard header b{font-size:var(--f-b);font-weight:900;line-height:1.4}
+.fcard header small{font-family:var(--mono);font-size:var(--f-s);color:var(--ink2)}
+fieldset{gap:var(--s1)}
+legend{font-weight:700;margin-bottom:var(--s2)}
+.opt{grid-template-columns:auto minmax(0,1fr) auto;gap:var(--s2);padding:var(--s2);border-radius:var(--r2);align-items:center}
+.opt:hover{background:var(--sky1)}
+.opt:has(:checked){background:var(--sel)}
+.opt span{font-weight:700;line-height:1.4}
+.opt small{font-size:var(--f-s);font-weight:500;color:var(--ink2)}
+.opt input{appearance:none;-webkit-appearance:none;width:16px;height:16px;margin:0;border-radius:50%;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line-s)}
+.opt input:checked{box-shadow:inset 0 0 0 5px var(--blue)}
+.opt.rec::after{content:"おすすめ";font-size:var(--f-s);font-weight:700;line-height:16px;padding:0 var(--s2);border-radius:var(--rc);background:var(--pop-soft);color:var(--ink);box-shadow:inset 0 0 0 1px var(--pop-line)}
+input[type=text]{height:32px;margin-top:var(--s1);padding:0 var(--s3);border:0;border-radius:var(--r2);background:var(--paper);box-shadow:inset 0 0 0 1px var(--line-s);outline-offset:1px}
+.fcard footer{gap:var(--s2)}
+.fcard footer .ghost{padding:0 var(--s2)}
+#p-tasks:not([hidden]){display:flex;flex-direction:column;gap:var(--s1);padding:var(--s2)}
+.task{padding:var(--s2);border-radius:var(--r2)}
+.task:hover{background:var(--sky1)}
+.task.on{background:var(--sel)}
 .tt{gap:2px}
-.tt b{font-weight:900}
-.tt small{font-family:var(--mono);font-size:11px;color:var(--muted)}
-.tt .meter{margin-top:6px}
-.task.err{padding-left:22px;margin-right:0}
-.task.fin b{color:var(--muted);font-weight:500}
-
-/* サイドバーを薄い青にする案 (#sidelight) */
-:root[data-side=light]{--side:var(--tint);--side-lip:var(--ink0);--side-muted:var(--muted)}
-:root[data-side=light][data-theme=dark]{--side-lip:var(--lip)}
-:root[data-side=light] .side{--ink:var(--ink0);--fg:var(--ink0);--muted:oklch(.47 .05 calc(var(--h) + 22));--track:var(--ink0)}
-:root[data-side=light][data-theme=dark] .side{--ink:oklch(.94 .02 var(--h));--fg:var(--ink);--muted:oklch(.77 .04 calc(var(--h) + 10));--track:oklch(.11 .02 calc(var(--h) + 25))}
-:root[data-side=light] .av{box-shadow:0 0 0 2px var(--ink0)}
-:root[data-side=light] .abar{background:var(--bar);color:var(--bar-fg)}
-:root[data-side=light] .bot:hover{background:var(--surface2)}
-
-.mock input[type=range]{width:70px;accent-color:var(--ink);vertical-align:middle}
-.mock{left:auto;right:76px;bottom:28px;border:1.5px solid var(--ink);background:var(--surface);padding:3px 8px}
-.mock button{padding:2px 6px;font-weight:700}
-.mock button[aria-pressed=true],.mock button[aria-selected=true]{color:var(--fg);box-shadow:inset 0 -2.5px 0 var(--pop)}
-.hues button{border-radius:0;transform:skewX(var(--skew))}
+.tt b{font-weight:700}.tt small{font-size:var(--f-s);color:var(--ink2)}
+.tt .meter{margin-top:var(--s1);height:4px}
+.task.fin b{font-weight:500;color:var(--ink2)}.task.fin small{color:var(--ink3)}
+.task.err small::after{content:"";display:inline-block;width:8px;height:8px;margin-left:var(--s1);border-radius:50%;background:var(--pop);box-shadow:0 0 0 1px var(--pop-line)}
+.abar{padding:var(--s2);gap:var(--s1);box-shadow:-1px 0 0 var(--line)}
+.abar button{width:32px;height:32px;padding:0;border-radius:var(--r2);background:transparent;box-shadow:none;color:var(--ink2);font-size:var(--f-b)}
+.abar button[aria-selected=true]{background:var(--sel);color:var(--ink)}
+.abar em{top:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:var(--rc);background:var(--pop);color:var(--pop-ink);box-shadow:0 0 0 1px var(--pop-line);font:700 var(--f-s)/16px var(--mono)}
+/* ---------- モックアップの切り替え ---------- */
+.mock{border:0;border-radius:var(--rc);background:var(--raised);box-shadow:var(--e3);padding:var(--s1) var(--s2);left:50%;transform:translateX(-50%)}
+.mock button{height:20px;box-shadow:none}
 .hues.pops button{background:oklch(var(--bp))}
-/* shape() のない古い WebKit では円弧の角丸に戻す */
-@supports not (clip-path:shape(from 0 0,line to 1px 1px,close)){
-  .side,.sheet,.composer,.panel,.you,.side::before,.sheet::before,.composer::before,.panel::before{border-radius:16px}
-}
 </style>
 </head>
 <body>
@@ -350,7 +291,7 @@ input[type=text]:focus{border-bottom-color:var(--pop)}
   <div class="grow"></div>
   <div class="quota" title="クリックで統計のプロバイダへ">
     <div class="qp">Claude</div>
-    <div class="q"><span>5h</span><span class="meter"><span style="width:62%"></span><i style="left:48%"></i></span><span class="qv">62%</span><span class="qt">1時間52分</span></div>
+    <div class="q"><span>5h</span><span class="meter over"><span style="width:62%"></span><i style="left:48%"></i></span><span class="qv">62%</span><span class="qt">1時間52分</span></div>
     <div class="q"><span>週</span><span class="meter"><span style="width:38%"></span><i style="left:57%"></i></span><span class="qv">38%</span><span class="qt">3日4時間</span></div>
     <div class="qp">Codex</div>
     <div class="q"><span>5h</span><span class="meter"><span style="width:12%"></span><i style="left:17%"></i></span><span class="qv">12%</span><span class="qt">4時間10分</span></div>
