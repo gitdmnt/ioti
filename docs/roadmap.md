@@ -149,6 +149,8 @@ core は Tauri から切り離せる構成にしておき、常駐デーモン�
 
 ### M3 プロジェクトと issue の自動消化
 
+廃止した。issue、worker、scheduler、GitHub Issues 同期のコードは消してあり、`docs/design-projects.md` (M16) の project とタスクごとの worktree に置き換える。以下は当時の記録である。
+
 - [x] Project：ローカルの git リポジトリ、既定ブランチ、テストと lint のコマンド、担当 Bot、予算、同時実行数
 - [x] Issue：タイトル、本文、受け入れ条件、優先度、ラベル、依存 issue
 - [x] Issue の状態遷移：`open` → `queued` → `running` → `needs_input` / `review` → `done` / `failed` / `cancelled`

@@ -10,8 +10,8 @@ macOS 向けの Tauri v2 デスクトップアプリで、LLM の Bot を常駐�
 - **Bot**：名前、アバター、役割、モデルを持ち、永続スレッドを一本持つ。メインエージェントは人間との窓口とタスク管理だけを行い、実作業はサブエージェントのタスクに任せる (M9)。
 - **SOUL.md と USER.md**：Bot ごとの人格 (SOUL.md) と全 Bot 共通のユーザー像 (USER.md) をファイルで持ち、プロンプトに記憶と同じ単位で凍結して入れる (M13)。
 - **記憶**：記憶は永続し、可視性 (pinned は全文、indexed は索引の1行、search は検索だけ) を記憶ごとに持つ。プロンプトに入れる量は token の予算で抑え、無効化はトリガーと期限で降格させる (M10)。システムプロンプトの先頭部分は圧縮の区切り (epoch) ごとに固定し、キャッシュを効かせる。
-- **issue の自動処理**：プロジェクトに issue を積むと、git worktree の中で worker が処理し、レビューを経てマージする。
-- **忘却**：別のエージェントが、指定された内容をスレッド、記憶、issue、タスクから物理削除する。プレビューを人間が承認してから実行する。
+- **プロジェクト**：git リポジトリを名前を付けて登録する。issue、worker、scheduler は廃止した (`docs/design-projects.md`、M16)。タスクごとの worktree と取り込みは実装中である。
+- **忘却**：別のエージェントが、指定された内容をスレッド、記憶、タスク、プロジェクトのフックから物理削除する。プレビューを人間が承認してから実行する。
 - **model router**：omp のカタログ (5,871 model) とサブスクの OAuth を使う。送受信は手書きで、Bedrock だけ `genai` を使う。
 - **統計と通知**：統計は数値と ID だけを保存する。通知先は OS の通知、Dock バッジ、Discord の三つだけ。
 
@@ -20,9 +20,9 @@ macOS 向けの Tauri v2 デスクトップアプリで、LLM の Bot を常駐�
 | 場所 | 中身 |
 |---|---|
 | `crates/router` | カタログ (`catalog.json`、`scripts/dump-catalog.ts` で生成)、認証 (`auth/`、Keychain)、wire 層 (`wire/`)、Gemini CLI 用アダプタ、quota 取得、テスト用の `scripted.rs` |
-| `crates/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`reports.rs` (報告のキュー)、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`compaction.rs`、`tools/`、`web/` (omp から移植した `web_search` / `web_fetch`。検索チェーンは設定 `web_search_chain`、既定は omp と同じ)、`issues.rs`、`worker.rs`、`scheduler.rs`、`forget.rs`、`stats.rs`、`notify.rs` |
-| `crates/core/schema` | 所有者ごとの SQL (`00_core`、`10_bots`、`20_issues`、`30_stats`、`40_forget`)。SQLite、WAL、FTS5、`secure_delete=ON` |
-| `src-tauri` (package `my-harness`) | トレイ、通知、Dock バッジ、ディープリンク (`harness://bot|issue|task/<id>`、`harness://stats`)、`commands/` の Tauri コマンド |
+| `crates/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`reports.rs` (報告のキュー)、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`compaction.rs`、`tools/`、`web/` (omp から移植した `web_search` / `web_fetch`。検索チェーンは設定 `web_search_chain`、既定は omp と同じ)、`projects.rs`、`worktree.rs`、`forget.rs`、`stats.rs`、`notify.rs` |
+| `crates/core/schema` | 所有者ごとの SQL (`00_core`、`10_bots`、`20_projects`、`30_stats`、`40_forget`)。SQLite、WAL、FTS5、`secure_delete=ON` |
+| `src-tauri` (package `my-harness`) | トレイ、通知、Dock バッジ、ディープリンク (`harness://bot|task/<id>`、`harness://stats`)、`commands/` の Tauri コマンド |
 | `src` | React。`App.tsx` (ルーティングと右側のタスク一覧)、`api.ts` (型とコマンド)、`components.tsx`、`views/`、`i18n/` (UI の文言、日本語と英語) |
 | `docs/roadmap.md` | 決定事項、マイルストーン、未決事項 |
 
@@ -109,7 +109,7 @@ M10 (記憶 v2) は P1 (可視性、トリガー、予算)、P2 (統合、`conso
 M11 (モデルのロール、`roles.rs`) は実装済みで、タスクは `role` でモデルと reasoning effort を選ぶ。
 ロールは Bot ごとに持ち (`bots.model_roles`、Bot の編集画面で設定する)、`default` ロールのモデルは Bot のモデルそのものである。Bot 自身のターンは `default`、裏で走る記憶の呼び出しは `smol` のモデルと effort を使う。
 effort の段階は omp に合わせて `minimal` から `max` までの6つで、モデルが対応しない段階は router が下へ丸める (`crates/router/src/thinking.rs`、段階の情報はカタログの `compat.thinking`)。effort が未設定なら何も送らない。これとは別の値として `off` があり、provider ごとに thinking を切る指示を送る (omp の `off` と同じ本文)。推論を切れないモデル (`compat.thinking.requires_effort`) では `off` を既定の段階で送り、UI の選択肢にも出さない。effort が未設定のときも、これらのモデルには既定の段階を送る (omp と同じ。Synthetic の行は omp に合わせて除く)。
-統計の calendar タブ (`calendar.rs`) は、tasks、requests、issue_transitions から稼働区間をその場で組み立てる。メインスレッドは、間隔が 5 分未満のリクエストを一つのセッションにまとめる。
+統計の calendar タブ (`calendar.rs`) は、tasks と requests から稼働区間をその場で組み立てる。メインスレッドは、間隔が 5 分未満のリクエストを一つのセッションにまとめる。
 M12 (報告のキュー、`reports.rs`) は実装済みである。タスクのターンが終わると、報告ステップ (`tasks.rs` の `report_step`) が `task_report` で構造化した報告を書かせる。判断事項のない報告はメインエージェントに system input として届く。判断事項のある報告と `ask` はキュー (`task_reports`) に入り、ターンを起こさない。ユーザーが右のサイドバーの「判断待ち」の行で渡すか、メインエージェントが `queue` の take で取り出し、チャットで説明して、判断事項を `ask_user` の回答フォーム (`forms.rs`、表 `user_forms`) で尋ねる。フォームは待たずに返り、送信された回答が system input として届くので、`task_message` で答えを伝え、resolve する。ユーザーが「後で」と言った件は `queue` の release で queued に戻す (その件の開いているフォームは取り下げる)。キューの件と未回答のフォームは、右のサイドバー (`TaskTray`) の「判断待ち」と「回答フォーム」のパネルに積まれる。以前の `report_to_user` と reports タブはなくなり、古い表は起動時に `task_reports` へ移る。タスクを動かすテストのスクリプトには、最終メッセージの後に `task_report` の呼び出しと締めの返事が要る (`tasks.rs` のテストの `filed`)。
 M13 (SOUL.md と USER.md、`persona.rs`) は実装済みである。SOUL.md は `bots/<id>/SOUL.md`、USER.md はアプリデータ直下にあり、エポックのプレフィックスを描くときに読む。ユーザー像は更新パスと統合パスが USER.md に書き (上限は `user_md_max_chars`)、記憶には出来事と作業の知識を残す。USER.md の初版は各 Bot の pinned の記憶から手で作った。元の記憶の整理は各 Bot に任せている。
 M14 (ファイル編集ツール、`tools/hashline/`) は実装済みである。`read` は `[PATH#TAG]` と `行番号:本文` で返し、`edit` は `PUT`、`CUT`、`REM`、`MV` のパッチをタグつきで受け取る (omp 18.22.0 の hashline 方式の移植)。`grep` もヒットしたファイルごとに `[PATH#TAG]` と `*行番号:本文` で返し、見せた行を既読にするので、検索結果からそのまま `edit` できる。ヒットは 1 ファイルあたり 10 件 (1 ファイルだけを検索したときは 50 件) までである。古いタグと、見せていない行への編集は、回復の手順を添えて拒否する。状態はスレッドの id ごとにメモリに持つ。文字列置換の旧 `edit` は廃止した。書き込みの安全性として、書く直前に各ファイルを読み直して確かめた時点のバイト列と比べ (同じプロセスの中ではパスごとのロックの中で行い、`write` も同じロックを使う)、4 桁のタグが偶然合っても、そのタグを出したときの内容の 64 ビットの指紋が今と違えば古いタグとして扱い (4MB を超えるファイルもタグと指紋の組だけを持って同じように扱う)、複数のファイルの書き込みが途中で失敗したら書いたファイルを元に戻す (`REM` と `MV` も含む。戻せなかったときはファイルごとの状態をエラーに書く)。実装は `tools/hashline/commit.rs` と `store.rs` で、テストはモデルを使わない単体テストである (報告 #10 の案 3)。
