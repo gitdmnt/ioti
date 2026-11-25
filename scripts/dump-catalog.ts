@@ -93,11 +93,18 @@ for (const provider of getBundledProviders()) {
 			// Hosts that do not return encrypted reasoning (Abliteration, Sakana, OpenCode Zen's Muse Spark):
 			// no `include` (pi-catalog `compat.includeEncryptedReasoning`).
 			if (m.compat?.includeEncryptedReasoning === false) compat.no_encrypted_reasoning = true;
+			// GPT-6.2 never prompt-caches top-level `instructions`: the system prompt goes as a leading
+			// developer message (pi-catalog `compat.uncachedInstructions`).
+			if (m.compat?.uncachedInstructions) compat.uncached_instructions = true;
 		}
 		// Claude 5 lines whose signed thinking is bound to the conversation prefix, on routes that take the
 		// binding controls: omp sends `thinking.block_binding` with drop_block (pi-ai anthropic-messages and
 		// bedrock-converse-stream).
 		if (m.thinking?.prefixBinding && m.compat?.supportsThinkingBindingControls) compat.prefix_binding = true;
+		// GPT-6.2+ on the Responses APIs: a reasoning item is dropped by the API when content before it
+		// changed (`input_transformations` `prefix_mismatch`; pi-catalog `thinking-prefix-binding` on-api
+		// responses). The router replays such items' summaries as text instead (wire/responses.rs).
+		if (m.thinking?.prefixBinding && m.api.endsWith("responses")) compat.prefix_binding = true;
 		if (m.api === "openai-completions" || m.api === "openrouter") {
 			const c = m.compat ?? {};
 			if (c.maxTokensField) compat.max_tokens_field = c.maxTokensField;
