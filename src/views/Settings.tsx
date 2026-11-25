@@ -203,9 +203,11 @@ const KINDS: { kind: NotificationKind; label: string }[] = [
   { kind: "review_ready", label: "Ready for review" },
   { kind: "budget_exceeded", label: "Budget exceeded" },
   { kind: "quota_low", label: "Quota low" },
+  { kind: "quota_exhausted", label: "Usage limit reached" },
   { kind: "routine_result", label: "Routine result" },
   { kind: "long_task_done", label: "Long task done" },
 ];
+const DISCORD_BY_DEFAULT = new Set<NotificationKind>(["issue_done", "issue_failed", "needs_input", "review_ready", "budget_exceeded", "quota_low", "quota_exhausted"]);
 type Channel = "os" | "discord";
 type Routes = Partial<Record<NotificationKind, Channel[]>>;
 
@@ -214,13 +216,14 @@ function Notifications() {
   const [routes, , saveRoutes] = useSetting<Routes>("notify_routes", {});
   const [escalate, setEscalate, saveEscalate] = useSetting<number>("escalate_after_min", 15);
   const [quotaLow, setQuotaLow, saveQuotaLow] = useSetting<number>("quota_low_threshold", 0.9);
+  const [quotaPoll, setQuotaPoll, saveQuotaPoll] = useSetting<number>("quota_poll_min", 10);
   const [testing, setTesting] = useState<string | null>(null);
   const toast = useToast();
 
-  // Missing kinds fall back to: OS, plus Discord for the first six kinds when a webhook is set.
-  const effective = (kind: NotificationKind, i: number): Channel[] => routes[kind] ?? (webhook && i < 6 ? ["os", "discord"] : ["os"]);
-  const toggle = (kind: NotificationKind, i: number, ch: Channel) => {
-    const cur = effective(kind, i);
+  // Missing kinds fall back to: OS, plus Discord for actionable kinds when a webhook is set (notify::routes).
+  const effective = (kind: NotificationKind): Channel[] => routes[kind] ?? (webhook && DISCORD_BY_DEFAULT.has(kind) ? ["os", "discord"] : ["os"]);
+  const toggle = (kind: NotificationKind, ch: Channel) => {
+    const cur = effective(kind);
     saveRoutes({ ...routes, [kind]: cur.includes(ch) ? cur.filter((c) => c !== ch) : [...cur, ch] });
   };
   const test = (ch: Channel) => {
@@ -252,13 +255,13 @@ function Notifications() {
         <table>
           <thead><tr><th>event</th><th>OS notification</th><th>Discord</th></tr></thead>
           <tbody>
-            {KINDS.map(({ kind, label }, i) => {
-              const ch = effective(kind, i);
+            {KINDS.map(({ kind, label }) => {
+              const ch = effective(kind);
               return (
                 <tr key={kind}>
                   <td>{label}{!routes[kind] && <span className="muted small"> (default)</span>}</td>
-                  <td><input type="checkbox" checked={ch.includes("os")} onChange={() => toggle(kind, i, "os")} /></td>
-                  <td><input type="checkbox" checked={ch.includes("discord")} onChange={() => toggle(kind, i, "discord")} /></td>
+                  <td><input type="checkbox" checked={ch.includes("os")} onChange={() => toggle(kind, "os")} /></td>
+                  <td><input type="checkbox" checked={ch.includes("discord")} onChange={() => toggle(kind, "discord")} /></td>
                 </tr>
               );
             })}
@@ -270,6 +273,7 @@ function Notifications() {
         <div className="row">
           <label>Escalate unanswered needs-input to Discord after (min)<input type="number" min={1} value={escalate} onChange={(e) => setEscalate(+e.target.value)} onBlur={() => saveEscalate()} /></label>
           <label>Quota low threshold (used fraction)<input type="number" min={0} max={1} step={0.05} value={quotaLow} onChange={(e) => setQuotaLow(+e.target.value)} onBlur={() => saveQuotaLow()} /></label>
+          <label>Poll subscription usage every (min, 0 = at start only)<input type="number" min={0} value={quotaPoll} onChange={(e) => setQuotaPoll(+e.target.value)} onBlur={() => saveQuotaPoll()} /></label>
         </div>
       </div>
     </>

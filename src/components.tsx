@@ -454,26 +454,73 @@ export function LimitRow({ w, now }: { w: RateLimitWindow; now: number }) {
   );
 }
 
-/** Subscription quota window in the same row layout as `LimitRow`. */
+const PROVIDER_LABEL: Record<string, string> = {
+  anthropic: "Claude",
+  "openai-codex": "Codex",
+  "github-copilot": "Copilot",
+  "google-gemini-cli": "Gemini CLI",
+  "xai-oauth": "Grok",
+};
+export const providerLabel = (p: string) => PROVIDER_LABEL[p] ?? p;
+const WINDOW_LABEL: Record<string, string> = { "5h": "5 hours", weekly: "weekly" };
+const windowLabel = (w: string) => WINDOW_LABEL[w] ?? w;
+
+/** Subscription quota window in the same row layout as `LimitRow`; a window that has reset since is dimmed. */
 export function QuotaRow({ q, now }: { q: QuotaStatus; now: number }) {
+  const stale = q.stale || (q.resets_at != null && q.resets_at <= now);
   return (
-    <div className="limit-row" title={`as of ${fmtTime(q.ts)}`}>
-      <span className="ellipsis">{q.window}</span>
-      <Meter fraction={q.used_fraction} />
-      <span className="num">{fmtPct(q.used_fraction)}</span>
-      <span className="ellipsis">{q.exhausts_before_reset ? <span className="tag bad" title={`Exhausts ${fmtTime(q.exhausts_at)}`}>exhausts before reset</span> : q.burn_per_hour != null ? `${fmtPct(q.burn_per_hour)}/h` : ""}</span>
-      <span className="ellipsis">{q.resets_at != null ? `resets in ${fmtCountdown(q.resets_at - now)}` : "—"}</span>
+    <div className={`limit-row ${stale ? "stale" : ""}`} title={`as of ${fmtTime(q.ts)}${q.resets_at != null ? `\nresets ${fmtTime(q.resets_at)}` : ""}`}>
+      <span className="ellipsis">{windowLabel(q.window)}</span>
+      <Meter fraction={stale ? 0 : q.used_fraction} />
+      <span className="num">{stale ? "—" : fmtPct(q.used_fraction)}</span>
+      <span className="ellipsis">
+        {stale ? "" : q.limited ? <span className="tag bad">limit reached</span> : q.exhausts_before_reset ? <span className="tag bad" title={`Exhausts ${fmtTime(q.exhausts_at)}`}>exhausts before reset</span> : q.burn_per_hour != null ? `${fmtPct(q.burn_per_hour)}/h` : ""}
+      </span>
+      <span className="ellipsis">{stale ? <span className="tag" title={`Reset at ${fmtTime(q.resets_at)}; no newer snapshot yet`}>reset</span> : q.resets_at != null ? `resets in ${fmtCountdown(q.resets_at - now)}` : "—"}</span>
     </div>
   );
 }
 
-/** Usage limits, refreshed after every finished model request. */
+/** Usage limits, refreshed after every finished model request and on new quota snapshots. */
 export function useUsageLimits() {
   const u = useAsync<UsageLimits>(api.statsUsageLimits, []);
   useCoreEvent((e) => {
-    if (e.type === "stream" && (e.event.type === "done" || e.event.type === "error")) u.reload();
+    if (e.type === "quota_changed" || (e.type === "stream" && (e.event.type === "done" || e.event.type === "error"))) u.reload();
   });
   return u;
+}
+
+/** `2h 10m`, `6d 4h`, `12m`: minute precision for a display refreshed every 30s. */
+const fmtLeft = (ms: number) => (ms < 60_000 ? "<1m" : fmtCountdown(Math.floor(ms / 60_000) * 60_000).replace(/ 00s$/, ""));
+
+/** Sidebar meters: the 5 hour and weekly windows of each subscription, always in view. */
+export function QuotaMeters({ onOpen }: { onOpen: () => void }) {
+  const u = useUsageLimits();
+  const now = useNow(30_000);
+  const rows = (u.data?.quota ?? []).filter((q) => q.window === "5h" || q.window === "weekly");
+  const providers = [...new Set(rows.map((q) => q.provider))];
+  if (providers.length === 0) return null;
+  return (
+    <div className="quota-meters" role="button" tabIndex={0} title="Subscription limits (Stats)" onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
+      {providers.map((p) => (
+        <div key={p} className="quota-provider">
+          <span className="muted small">{providerLabel(p)}</span>
+          {rows.filter((q) => q.provider === p).sort((a, b) => (a.window === "5h" ? -1 : b.window === "5h" ? 1 : 0)).map((q) => {
+            const stale = q.stale || (q.resets_at != null && q.resets_at <= now);
+            const left = q.resets_at != null && !stale ? fmtLeft(q.resets_at - now) : "";
+            return (
+              <div key={q.window} className={`quota-meter ${stale ? "stale" : ""}`} title={`${providerLabel(p)} ${windowLabel(q.window)}: ${stale ? "reset" : `${fmtPct(q.used_fraction)} used`}${left ? `, resets in ${left}` : ""}${q.limited ? " (limit reached)" : ""}`}>
+                <span>{q.window === "5h" ? "5h" : "wk"}</span>
+                <Meter fraction={stale ? 0 : q.used_fraction} />
+                <span className="num">{stale ? "—" : q.limited ? "limit" : `${Math.round(q.used_fraction * 100)}%`}</span>
+                <span className="num muted">{left}</span>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** Compact "highest % used" chip for one model ref (rate limits plus its provider's subscription quota). */
@@ -482,12 +529,12 @@ export function UsageBadge({ modelRef }: { modelRef: string }) {
   const now = useNow(1000);
   const provider = modelRef.split("/")[0];
   const rl = u.data?.rate_limits.find((s) => `${s.provider}/${s.model}` === modelRef || s.model === modelRef);
-  const quota = u.data?.quota.filter((q) => q.provider === provider) ?? [];
+  const quota = u.data?.quota.filter((q) => q.provider === provider && !q.stale && (q.resets_at == null || q.resets_at > now)) ?? [];
   const lines = [
     ...(rl?.windows ?? []).map((w) =>
       `${DIMENSION_LABEL[w.dimension] ?? w.dimension}: ${w.stale ? "stale (window reset)" : `${fmtPct(w.used_fraction)} used, ${fmtNum(w.remaining)}/${fmtNum(w.limit)} left`}${!w.stale && w.reset_at != null ? `, resets in ${fmtCountdown(w.reset_at - now)}` : ""}`,
     ),
-    ...quota.map((q) => `quota ${q.window}: ${fmtPct(q.used_fraction)} used${q.resets_at != null ? `, resets in ${fmtCountdown(q.resets_at - now)}` : ""}`),
+    ...quota.map((q) => `quota ${q.window}: ${q.limited ? "limit reached" : `${fmtPct(q.used_fraction)} used`}${q.resets_at != null ? `, resets in ${fmtCountdown(q.resets_at - now)}` : ""}`),
   ];
   if (lines.length === 0) return null;
   const fractions = [

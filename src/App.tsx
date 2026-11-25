@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, onNavigate, onToast, type Bot, type Project } from "./api";
-import { Avatar, Icon, LoginDialog, Modal, ToastProvider, useToast } from "./components";
+import { Avatar, Icon, LoginDialog, Modal, QuotaMeters, ToastProvider, useToast } from "./components";
 import { useAsync, useCoreEvent } from "./util";
 import { BotView, BotEditor } from "./views/BotView";
 import { Board, ProjectEditor } from "./views/Board";
 import { IssueDetail } from "./views/IssueDetail";
 import { ForgetView } from "./views/Forget";
-import { StatsView } from "./views/Stats";
+import { StatsView, type StatsTab } from "./views/Stats";
 import { SettingsView } from "./views/Settings";
 import { TaskTray, TaskView } from "./views/TaskView";
 import "./App.css";
@@ -17,7 +17,7 @@ export type Route =
   | { view: "board"; projectId: number }
   | { view: "issue"; issueId: number }
   | { view: "forget"; botId?: number }
-  | { view: "stats" }
+  | { view: "stats"; tab?: StatsTab }
   | { view: "settings" }
   | { view: "home" };
 
@@ -80,6 +80,7 @@ function Shell() {
         ))}
         {projects.error && <div className="error small">{projects.error}</div>}
         <div className="spacer" />
+        <QuotaMeters onOpen={() => setRoute({ view: "stats", tab: "limits & budgets" })} />
         <div className={`nav-item ${route.view === "forget" ? "active" : ""}`} onClick={() => setRoute({ view: "forget" })}><Icon name="broom" /> Forget</div>
         <div className={`nav-item ${route.view === "stats" ? "active" : ""}`} onClick={() => setRoute({ view: "stats" })}><Icon name="chart-histogram" /> Stats</div>
         <div className={`nav-item ${route.view === "settings" ? "active" : ""}`} onClick={() => setRoute({ view: "settings" })}><Icon name="settings" /> Settings</div>
@@ -91,7 +92,7 @@ function Shell() {
         {route.view === "board" && <Board key={route.projectId} projectId={route.projectId} bots={bots.data ?? []} onOpen={(issueId) => setRoute({ view: "issue", issueId })} onChanged={projects.reload} onDeleted={() => { projects.reload(); setRoute({ view: "home" }); }} />}
         {route.view === "issue" && <IssueDetail key={route.issueId} issueId={route.issueId} onBack={(projectId) => setRoute({ view: "board", projectId })} />}
         {route.view === "forget" && <ForgetView bots={bots.data ?? []} initialBotId={route.botId} />}
-        {route.view === "stats" && <StatsView bots={bots.data ?? []} projects={projects.data ?? []} onOpen={(kind, id) => setRoute(kind === "task" ? { view: "task", taskId: id } : kind === "issue" ? { view: "issue", issueId: id } : { view: "bot", botId: id })} />}
+        {route.view === "stats" && <StatsView key={route.tab ?? ""} initialTab={route.tab} bots={bots.data ?? []} projects={projects.data ?? []} onOpen={(kind, id) => setRoute(kind === "task" ? { view: "task", taskId: id } : kind === "issue" ? { view: "issue", issueId: id } : { view: "bot", botId: id })} />}
         {route.view === "settings" && <SettingsView />}
       </main>
       <TaskTray bots={bots.data ?? []} openTaskId={route.view === "task" ? route.taskId : null} onOpen={(taskId) => setRoute({ view: "task", taskId })} />

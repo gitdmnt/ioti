@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type Bot, type BreakdownBy, type Project, type RequestRow, type StatsFilter, type Totals } from "../api";
-import { Bars, Icon, LimitRow, LineChart, QuotaRow, Table, useToast, useUsageLimits } from "../components";
+import { Bars, Icon, LimitRow, LineChart, QuotaRow, Table, providerLabel, useToast, useUsageLimits } from "../components";
 import { Calendar, type OpenTarget } from "./Calendar";
 import { attempt, fmtMs, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useNow } from "../util";
 
@@ -13,9 +13,10 @@ const RANGES: { label: string; ms: number | null }[] = [
 ];
 const TABS = ["overview", "calendar", "issues", "cache", "context", "tools", "providers", "limits & budgets", "memory", "requests"] as const;
 type Tab = (typeof TABS)[number];
+export type StatsTab = Tab;
 
-export function StatsView({ bots, projects, onOpen }: { bots: Bot[]; projects: Project[]; onOpen?: OpenTarget }) {
-  const [tab, setTab] = useState<Tab>("overview");
+export function StatsView({ bots, projects, onOpen, initialTab }: { bots: Bot[]; projects: Project[]; onOpen?: OpenTarget; initialTab?: Tab }) {
+  const [tab, setTab] = useState<Tab>(initialTab ?? "overview");
   const [range, setRange] = useState(1);
   const [f, setF] = useState<StatsFilter>({});
   const toast = useToast();
@@ -331,11 +332,12 @@ function LimitsBudgets({ projects }: { projects: Project[] }) {
         </div>
         {quotaProviders.map((p) => (
           <div key={p} className="limit-group">
-            <b className="ellipsis" title={p}>{p}</b>
+            <b className="ellipsis" title={p}>{providerLabel(p)}</b>
             {u.data!.quota.filter((q) => q.provider === p).map((q) => <QuotaRow key={q.window} q={q} now={now} />)}
           </div>
         ))}
         {quotaProviders.length === 0 && <div className="muted pad">No subscription quota recorded.</div>}
+        <p className="muted small">From the usage endpoints (polled) and the headers of every Claude and Codex response. "reset" means the window has reset since the last snapshot.</p>
       </div>
       <div className="card">
         <h4>Rate limits</h4>

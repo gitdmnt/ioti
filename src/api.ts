@@ -54,7 +54,7 @@ export type StreamEvent =
 
 // ---------- core events ----------
 export type NotificationKind =
-  | "issue_done" | "issue_failed" | "needs_input" | "review_ready" | "budget_exceeded" | "quota_low" | "routine_result" | "long_task_done";
+  | "issue_done" | "issue_failed" | "needs_input" | "review_ready" | "budget_exceeded" | "quota_low" | "quota_exhausted" | "routine_result" | "long_task_done";
 export interface Notification {
   kind: NotificationKind; title: string; body: string; link: string | null; issue_id: number | null; bot_id: number | null;
 }
@@ -66,6 +66,7 @@ export type CoreEvent =
   | ({ type: "notification" } & Notification)
   | { type: "badge"; count: number }
   | { type: "forget_changed"; job_id: number; state: string }
+  | { type: "quota_changed"; provider: string }
   | { type: "task_changed"; task_id: number; bot_id: number; status: TaskStatus }
   | { type: "report_changed"; report_id: number; bot_id: number; status: ReportStatus };
 
@@ -362,6 +363,10 @@ export interface ProviderHealth {
 export interface QuotaStatus {
   provider: string; window: string; used_fraction: number; resets_at: number | null; ts: number;
   burn_per_hour: number | null; exhausts_at: number | null; exhausts_before_reset: boolean | null;
+  /** The provider refuses requests in this window until `resets_at`. */
+  limited: boolean;
+  /** `resets_at` has passed: the window has reset since the snapshot. */
+  stale: boolean;
 }
 export type RateLimitDimension = "requests" | "tokens" | "input_tokens" | "output_tokens";
 /** `stale`: `reset_at` has passed, so `used_fraction` no longer describes the current window. */
