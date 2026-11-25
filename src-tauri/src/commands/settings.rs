@@ -11,6 +11,8 @@ use crate::AppState;
 const KEYS: &[&str] = &[
     // CoreBots (applied when saved, see tasks::apply_concurrency)
     "max_concurrent_tasks",
+    // CoreProjects where task worktrees live (unset = ~/Library/Caches/<app>/wt), see worktree::ROOT_KEY
+    "worktree_root",
     // CoreBots memory budget (estimated tokens), see memory::BUDGET_KEYS
     "memory_budget_total",
     "memory_budget_pinned",
@@ -90,5 +92,6 @@ mod tests {
         assert!(super::KEYS.contains(&core_lib::invalidate::INTERVAL_KEY));
         assert!(super::KEYS.contains(&core_lib::persona::USER_MAX_KEY));
         assert!(super::KEYS.contains(&core_lib::i18n::LANG_KEY));
+        assert!(super::KEYS.contains(&core_lib::worktree::ROOT_KEY));
     }
 }
