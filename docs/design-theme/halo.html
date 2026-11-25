@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IOTI デザインテーマ案　ヘイロー</title>
 <!-- 静的なモックアップ。ビルド不要。提案フォントだけ Google Fonts から読み、オフラインでは macOS のフォントで代用する。
-     URL の末尾に #dark / #light で配色、#cat / #rose で地の配色、#nowall で壁紙なし、#dim60 のように壁紙の薄め方、#tasks で右のタスク一覧、#shot で左下の切り替えを隠す。 -->
+     URL の末尾に #dark / #light で配色、#cat / #rose で地の配色、#nowall で壁紙なし、#dim30 のように壁紙を薄める濃さ (既定は 0)、#tasks で右のタスク一覧、#shot で左下の切り替えを隠す。 -->
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=M+PLUS+1+Code:wght@400;600&display=swap">
 <style>
@@ -88,42 +88,41 @@ legend{padding:0}
 
 /* ==================== テーマ: ヘイロー ==================== */
 :root{
-  --h:240; /* 利用者が選ぶアクセントは色相だけ。明るさと彩度はテーマが決める */
+  /* 60-30-10: 60 は白に近い地 (読む面)、30 は --h の色の仲間 (サイドバー、トレイ、すき間、薄い背景、リンク、メーター)、
+     10 は差し色 --p (塗りだけに使い、上の文字は濃い色)。利用者が選ぶのは --h だけで、--p はそこから決まる */
+  --h:240; --p:calc(var(--h) - 135);
   --ui:"Zen Maru Gothic","Tsukushi A Round Gothic","Hiragino Maru Gothic ProN",sans-serif;
   --mono:"M PLUS 1 Code","SF Mono",Menlo,monospace;
   --fs:13.5px; --measure:780px; --isw:2.2; --icap:round;
   --gap:10px; --r-panel:16px; --r:10px;
-  /* 地の配色: 空 (既定) */
-  --wall:#dde4f0; --surface:#f6f8fc; --surface2:#e9eef6; --surface3:#d5deeb; --fg:#36405c; --muted:#586380;
-  --accent:oklch(.62 .14 var(--h)); --accent-ink:oklch(.45 .14 var(--h));
-  --accent-bg:color-mix(in oklab,var(--accent) 15%,var(--surface)); --accent-bg2:color-mix(in oklab,var(--accent) 30%,var(--surface));
+  --surface:#fbfcfe; --fg:#36405c; --muted:#4f5a78;
+  --surface2:oklch(.95 .012 var(--h)); --surface3:oklch(.89 .022 var(--h));
+  --tint:oklch(.95 .022 var(--h)); --wall:oklch(.90 .04 var(--h));
+  --accent:oklch(.61 .14 var(--h)); --accent-ink:oklch(.45 .14 var(--h));
+  --accent-bg:color-mix(in oklab,var(--accent) 15%,var(--surface));
+  --pop:oklch(.93 .12 var(--p)); --pop-fg:var(--fg); --pop-bg:var(--pop);
   --add-bg:#dcefdc; --add-fg:#2a6a35; --del-bg:#f8dfe4; --del-fg:#a03450;
   --c1:#1e66f5; --c2:#40a02b; --c3:#df8e1d; --c4:#ea76cb; --c5:#8839ef; --c6:#179299;
-  --w1:#f2cdcd; --w2:#b7d5f5; --w3:#d9c8f3;
   --spring:cubic-bezier(.34,1.56,.64,1);
   --bg:var(--wall); --line:var(--surface3);
   color-scheme:light;
 }
 :root[data-theme=dark]{
-  --wall:#11131c; --surface:#1b1e2c; --surface2:#262a3c; --surface3:#363b54; --fg:#d3daf0; --muted:#98a2c0;
+  --surface:#1a1c28; --fg:#d3daf0; --muted:#9ea8c5;
+  --surface2:oklch(.30 .03 calc(var(--h) + 25)); --surface3:oklch(.38 .04 calc(var(--h) + 25));
+  --tint:oklch(.265 .04 calc(var(--h) + 25)); --wall:oklch(.19 .03 calc(var(--h) + 25));
   --accent:oklch(.80 .10 var(--h)); --accent-ink:oklch(.85 .09 var(--h));
-  --accent-bg:color-mix(in oklab,var(--accent) 16%,var(--surface)); --accent-bg2:color-mix(in oklab,var(--accent) 32%,var(--surface));
+  --accent-bg:color-mix(in oklab,var(--accent) 16%,var(--surface));
+  --pop:oklch(.89 .12 var(--p)); --pop-fg:#11131c; --pop-bg:color-mix(in oklab,var(--pop) 30%,var(--surface));
   --add-bg:#22372c; --add-fg:#a6e3a1; --del-bg:#3d2531; --del-fg:#f5a8bd;
   --c1:#89b4fa; --c2:#a6e3a1; --c3:#f9e2af; --c4:#f5c2e7; --c5:#cba6f7; --c6:#94e2d5;
-  --w1:#2a2233; --w2:#1a2540; --w3:#241f3d;
   color-scheme:dark;
 }
-/* 地の配色: Catppuccin (Latte と Mocha) */
-:root[data-base=cat]{--wall:#dce0e8; --surface:#eff1f5; --surface2:#e6e9ef; --surface3:#ccd0da; --fg:#4c4f69; --muted:#5c5f77}
-:root[data-base=cat][data-theme=dark]{--wall:#11111b; --surface:#1e1e2e; --surface2:#2a2b3c; --surface3:#45475a; --fg:#cdd6f4; --muted:#a6adc8}
-/* 地の配色: Rosé Pine (Dawn と main) */
-:root[data-base=rose]{--wall:#f2e9e1; --surface:#fffaf3; --surface2:#f4ede8; --surface3:#dfdad9; --fg:#575279; --muted:#656080}
-:root[data-base=rose][data-theme=dark]{--wall:#191724; --surface:#1f1d2e; --surface2:#2a273f; --surface3:#403d52; --fg:#e0def4; --muted:#a29eba}
 /* 壁紙: 画像の上に地の色を --dim の濃さで重ねて静かにし、パネルは少し透かしてぼかす。
    読む面 (.sheet) だけは透かさない。 data-wall が無ければ平らな地 */
-:root{--dim:30%; --panel:var(--surface); --blur:none; --wp:url(wall-light.webp)}
+:root{--dim:0%; --panel:var(--tint); --blur:none; --wp:url(wall-light.webp)}
 :root[data-theme=dark]{--wp:url(wall-dark.webp)}
-:root[data-wall="1"]{--gap:12px; --panel:color-mix(in srgb,var(--surface) 90%,transparent); --blur:blur(28px) saturate(1.15)}
+:root[data-wall="1"]{--gap:12px; --panel:color-mix(in srgb,var(--tint) 90%,transparent); --blur:blur(28px) saturate(1.15)}
 :root[data-wall="1"] body{background-image:linear-gradient(color-mix(in srgb,var(--wall) var(--dim),transparent) 0 0),var(--wp);background-size:cover;background-position:center}
 
 body{font-weight:500;letter-spacing:.01em;display:flex;flex-direction:column;padding:var(--gap);gap:var(--gap)}
@@ -131,59 +130,49 @@ button{border:0;background:var(--surface2);border-radius:99px;padding:5px 13px;f
 button:active{transform:scale(.95)}
 button.ghost{background:transparent;color:var(--muted)}
 button.icon{padding:4px;width:24px;height:24px}
-button.primary{background:var(--accent-bg2);color:var(--accent-ink)}
+button.primary{background:var(--pop);color:var(--pop-fg)}
 .tag{font-family:var(--mono);font-size:11px;color:var(--muted);background:var(--surface2);border-radius:99px;padding:2px 9px;white-space:nowrap}
-
-/* バー: waybar のような丸い部品を地の上に並べる */
-.bar{display:flex;align-items:center;gap:6px;flex-shrink:0;height:28px}
-.mod{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px;background:var(--panel);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border-radius:99px;font-family:var(--mono);font-size:11.5px;color:var(--muted);white-space:nowrap}
-.mod b{color:var(--fg);font-weight:600}
-.mod small{font-size:11px}
-.mod .meter{width:54px}
-.mod.brand{font-family:var(--ui);gap:8px}
-.mod.brand b{font-weight:900;font-size:13px;letter-spacing:.14em}
-.mark{width:13px;height:13px;border-radius:50%;border:2.5px solid var(--accent)}
-.ws{gap:6px}
-.ws i{width:7px;height:7px;border-radius:99px;background:var(--surface3)}
-.ws i.on{width:20px;background:var(--accent)}
-.ql{color:var(--fg);font-weight:600}
 
 .app{flex:1;min-height:0;height:auto;gap:var(--gap)}
 .side,.sheet,.composer,.panel,.abar{background:var(--panel);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border-radius:var(--r-panel)}
-.sheet{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}
+.sheet,.composer{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}
+/* 色の面 (30) の上では、くぼみを白い地の色にする */
+.side,.tray{--surface2:var(--surface)}
 
 /* サイドバー */
 .side{width:224px;padding:8px}
-.sec{padding:6px 4px 6px 10px;font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:.08em}
 .bot{gap:10px;padding:7px 10px;border-radius:var(--r);transition:background .12s}
 .bot:hover{background:var(--surface2)}
-.bot.on{background:var(--accent-bg)}
+.bot.on{background:var(--surface)}
 .bt b{font-weight:700}
 .bt small{font-size:11.5px;color:var(--muted)}
 .av{width:30px;height:30px;border-radius:50%;font-weight:900;font-size:13px;background:color-mix(in oklab,var(--c) 28%,var(--surface));color:color-mix(in oklab,var(--c) 55%,var(--fg))}
-.av>i{right:-4px;bottom:-4px;width:15px;height:15px;border-radius:50%;background:var(--surface);color:var(--muted);font-size:9.5px}
-.bot.on .av>i{background:var(--accent-bg);color:var(--accent-ink)}
 /* 輪 (ヘイロー) は動いているボットだけに付ける */
 .av.working::after,.av.thinking::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1.5px dashed var(--c);opacity:.7;animation:spin 8s linear infinite}
 .av.thinking::after{border-style:dotted;animation-duration:3s}
 :root[data-theme=dark] .av{background:color-mix(in oklab,var(--c) 82%,var(--surface));color:var(--wall)}
 .av.idle,.av.limited{opacity:.7}
-.nav{gap:9px;padding:6px 10px;border-radius:var(--r);color:var(--muted);font-weight:700}
+.side .add{align-self:flex-start;margin:4px 0 0 13px}
+/* 利用枠: いまのアプリと同じく、サイドバーの下にプロバイダごと */
+.quota{padding:6px 10px 8px;font-family:var(--mono);font-size:11px;color:var(--muted);cursor:pointer;border-radius:var(--r)}
+.quota:hover{background:var(--surface2)}
+.qp{margin-top:7px;letter-spacing:.06em}
+.q{grid-template-columns:20px 1fr 30px 58px;line-height:1.75}
+.qv{color:var(--fg);font-weight:600}
+.navs{display:flex;gap:2px}
+.nav{padding:5px 10px;border-radius:99px;color:var(--muted);font-weight:700}
 .nav:hover{background:var(--surface2)}
 
 /* 中央 */
 main{gap:var(--gap)}
 .sheet{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .head{gap:9px;padding:12px 18px 8px}
-.head .av{width:26px;height:26px;font-size:12px}
-.head .av::after{display:none}
 .head h1{font-size:15.5px;font-weight:900;margin-right:4px}
 .tabs{gap:2px;background:var(--surface2);border-radius:99px;padding:3px}
 .tabs [role=tab]{background:transparent;color:var(--muted);padding:3px 13px;font-size:12.5px}
-.tabs [role=tab][aria-selected=true]{background:var(--surface);color:var(--accent-ink)}
+.tabs [role=tab][aria-selected=true]{background:var(--pop);color:var(--pop-fg)}
 .doc{padding:8px 22px 18px;gap:9px}
 .you{background:var(--accent-bg);border-radius:14px;padding:9px 15px 11px}
-.who{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--accent-ink);letter-spacing:.08em}
 .fold{border-radius:var(--r);font-family:var(--mono);font-size:12px}
 .fold>summary{gap:8px;padding:5px 11px;color:var(--muted);border-radius:var(--r)}
 .fold>summary b{color:var(--fg);font-weight:600}
@@ -202,9 +191,9 @@ main{gap:var(--gap)}
 .md>*+*{margin-top:9px}
 .md h2{font-size:18px;font-weight:900;margin-top:6px}
 .md h3{font-size:14.5px;font-weight:900;margin-top:16px}
-.md h2>span{background:linear-gradient(transparent 64%,var(--accent-bg2) 64%);padding:0 5px 0 2px}
+.md h2>span{background:linear-gradient(transparent 64%,var(--pop-bg) 64%);padding:0 5px 0 2px}
 .md ul{margin-block:6px;padding-left:1.4em}.md li::marker{color:var(--accent)}
-.md a{color:var(--accent-ink);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px;text-decoration-color:var(--accent-bg2)}
+.md a{color:var(--accent-ink);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px;text-decoration-color:color-mix(in oklab,var(--accent) 40%,var(--surface))}
 .md code{font-size:12px;background:var(--surface2);border-radius:6px;padding:1.5px 6px}
 .md pre{background:var(--surface2);border-radius:var(--r);padding:10px 14px;font-size:12px;line-height:1.6}
 .md pre code{background:transparent;padding:0}
@@ -237,8 +226,8 @@ table.stats{line-height:1.4}
 .panel{padding:16px}
 .abar{width:40px;padding:5px;gap:4px;align-self:flex-start;border-radius:99px}
 .abar button{width:30px;height:30px;padding:0;background:transparent;color:var(--muted);font-size:14px}
-.abar button[aria-selected=true]{background:var(--accent-bg);color:var(--accent-ink)}
-.abar em{top:-3px;right:-3px;min-width:15px;height:15px;line-height:15px;border-radius:99px;background:var(--accent-ink);color:var(--surface);font-family:var(--mono);font-size:10px;font-weight:600}
+.abar button[aria-selected=true]{background:var(--surface);color:var(--fg)}
+.abar em{top:-3px;right:-3px;min-width:15px;height:15px;line-height:15px;border-radius:99px;background:var(--pop);color:var(--pop-fg);font-family:var(--mono);font-size:10px;font-weight:600}
 .fcard{gap:18px}
 .fcard header b{font-size:15px;font-weight:900}
 .fcard header small{font-family:var(--mono);font-size:11px;color:var(--muted)}
@@ -246,7 +235,7 @@ fieldset{gap:3px}
 legend{font-weight:700;margin-bottom:7px}
 .opt{gap:10px;padding:7px 12px;border-radius:var(--r);transition:background .12s}
 .opt:hover{background:var(--surface2)}
-.opt.rec{background:var(--accent-bg)}
+.opt.rec{background:var(--surface)}
 .opt:has(:checked){font-weight:700}
 .opt small{font-size:11.5px;color:var(--muted);font-weight:500}
 .opt input{appearance:none;width:15px;height:15px;margin:3px 0 0;border-radius:50%;background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--muted);transition:box-shadow .16s var(--spring)}
@@ -258,15 +247,13 @@ input[type=text]:focus{box-shadow:inset 0 0 0 1.5px var(--accent)}
 .panel#p-tasks{display:flex;flex-direction:column;gap:2px;padding:8px}
 .panel[hidden]{display:none!important}
 .task{gap:10px;padding:8px 10px;border-radius:var(--r)}
-.task.on{background:var(--accent-bg)}
+.task.on{background:var(--surface)}
 .tt{gap:2px}
 .tt b{font-weight:700}
 .tt small{font-family:var(--mono);font-size:11px;color:var(--muted)}
 .tt .meter{margin-top:5px}
-.ts{width:16px;margin-top:3px;color:var(--muted)}
-.task.err b,.task.err .ts,.task.err small{color:var(--accent-ink)}
+.task.err b,.task.err small{color:var(--accent-ink)}
 .task.fin b{color:var(--muted);font-weight:500}
-.spin{width:11px;height:11px;border-radius:50%;border:2px solid var(--accent);border-right-color:transparent}
 
 .mock input[type=range]{width:70px;accent-color:var(--accent);vertical-align:middle}
 .mock{left:18px;bottom:18px;border:0;border-radius:99px;background:var(--surface3);padding:3px 8px}
@@ -278,53 +265,36 @@ input[type=text]:focus{box-shadow:inset 0 0 0 1.5px var(--accent)}
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
 <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
-<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
-<symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.4v.2"/></symbol>
-<symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></symbol>
-<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
-<symbol id="i-broom" viewBox="0 0 24 24"><path d="M4 20h16M7 16l8-10 4 3-8 10z"/></symbol>
-<symbol id="i-tool" viewBox="0 0 24 24"><path d="M4 6l5 5-5 5M12 17h8"/></symbol>
-<symbol id="i-think" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h.2M12 12h.2M16 12h.2"/></symbol>
-<symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-6z"/></symbol>
 <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.2M4 12h.2M4 18h.2"/></symbol>
 <symbol id="i-form" viewBox="0 0 24 24"><path d="M4 5h16v11H10l-4 4v-4H4z"/><path d="M10 9.2c.4-1.6 4-1.6 4 .3 0 1.3-2 1.3-2 2.8M12 13.9v.2" transform="translate(0 -1.2)"/></symbol>
-<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
-<symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
-<symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7"/></symbol>
-<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></symbol>
 </defs></svg>
 
-<header class="bar">
-  <span class="mod brand"><span class="mark"></span><b>IOTI</b></span>
-  <span class="mod ws" aria-label="ボット"><i class="on" style="--c:var(--c1)"></i><i style="--c:var(--c2)"></i><i style="--c:var(--c5)"></i><i style="--c:var(--c3)"></i><i style="--c:var(--c4)"></i></span>
-  <span class="mod"><svg class="i"><use href="#i-bolt"/></svg>作業中<b>2</b></span>
-  <span class="mod"><svg class="i"><use href="#i-form"/></svg>返答待ち<b>1</b></span>
-  <div class="grow"></div>
-  <span class="mod"><span class="ql">5h</span><span class="meter"><span style="width:62%"></span><i style="left:48%"></i></span><b>62%</b><small>1時間52分</small></span>
-  <span class="mod"><span class="ql">週</span><span class="meter"><span style="width:38%"></span><i style="left:57%"></i></span><b>38%</b><small>3日4時間</small></span>
-  <span class="mod none"><span class="ql">画像</span><small>報告なし</small></span>
-</header>
 
 <div class="app">
 <nav class="side">
-  <div class="sec"><span>ボット</span><button class="ghost icon" aria-label="新しいボット"><svg class="i"><use href="#i-plus"/></svg></button></div>
-  <a class="bot on" style="--c:var(--c1)" data-n="01"><span class="av working">S<i><svg class="i"><use href="#i-bolt"/></svg></i></span><span class="bt"><b>Selfupgrade</b><small>デザインテーマの案を作る</small></span></a>
-  <a class="bot" style="--c:var(--c2)" data-n="02"><span class="av idle">秘</span><span class="bt"><b>秘書</b><small>待機中</small></span></a>
-  <a class="bot" style="--c:var(--c5)" data-n="03"><span class="av thinking">リ<i><svg class="i"><use href="#i-think"/></svg></i></span><span class="bt"><b>リサーチ</b><small>思考中</small></span></a>
-  <a class="bot" style="--c:var(--c3)" data-n="04"><span class="av waiting">経<i><svg class="i"><use href="#i-form"/></svg></i></span><span class="bt"><b>経理</b><small>返答待ち</small></span></a>
-  <a class="bot" style="--c:var(--c4)" data-n="05"><span class="av limited">翻<i><svg class="i"><use href="#i-clock"/></svg></i></span><span class="bt"><b>翻訳</b><small>制限待ち</small></span></a>
+  <a class="bot on" style="--c:var(--c1)" data-n="01"><span class="av working">S</span><span class="bt"><b>Selfupgrade</b><small>デザインテーマの案を作る</small></span></a>
+  <a class="bot" style="--c:var(--c2)" data-n="02"><span class="av idle">秘</span><span class="bt"><b>秘書</b></span></a>
+  <a class="bot" style="--c:var(--c5)" data-n="03"><span class="av thinking">リ</span><span class="bt"><b>リサーチ</b><small>思考中</small></span></a>
+  <a class="bot" style="--c:var(--c3)" data-n="04"><span class="av waiting">経</span><span class="bt"><b>経理</b><small>返答待ち</small></span></a>
+  <a class="bot" style="--c:var(--c4)" data-n="05"><span class="av limited">翻</span><span class="bt"><b>翻訳</b><small>制限待ち</small></span></a>
+  <button class="ghost icon add" aria-label="新しいボット"><svg class="i"><use href="#i-plus"/></svg></button>
   <div class="grow"></div>
-  <a class="nav"><svg class="i"><use href="#i-broom"/></svg>忘却</a>
-  <a class="nav"><svg class="i"><use href="#i-chart"/></svg>統計</a>
-  <a class="nav"><svg class="i"><use href="#i-gear"/></svg>設定</a>
+  <div class="quota" title="クリックで統計のプロバイダへ">
+    <div class="qp">Claude</div>
+    <div class="q"><span>5h</span><span class="meter"><span style="width:62%"></span><i style="left:48%"></i></span><span class="qv">62%</span><span class="qt">1時間52分</span></div>
+    <div class="q"><span>週</span><span class="meter"><span style="width:38%"></span><i style="left:57%"></i></span><span class="qv">38%</span><span class="qt">3日4時間</span></div>
+    <div class="qp">Codex</div>
+    <div class="q"><span>5h</span><span class="meter"><span style="width:12%"></span><i style="left:17%"></i></span><span class="qv">12%</span><span class="qt">4時間10分</span></div>
+    <div class="q"><span>週</span><span class="meter"><span style="width:71%"></span><i style="left:84%"></i></span><span class="qv">71%</span><span class="qt">1日2時間</span></div>
+  </div>
+  <div class="navs"><a class="nav">忘却</a><a class="nav">統計</a><a class="nav">設定</a></div>
 </nav>
 
 <main>
   <div class="sheet">
   <header class="head">
-    <span class="av working" style="--c:var(--c1)">S</span>
     <h1>Selfupgrade</h1>
-    <span class="tag">claude-opus-4</span><span class="tag">effort high</span>
+    <span class="tag">claude-opus-4　high</span>
     <div class="grow"></div>
     <div class="tabs" role="tablist">
       <button role="tab" aria-selected="true"><span>チャット</span></button>
@@ -336,10 +306,9 @@ input[type=text]:focus{box-shadow:inset 0 0 0 1.5px var(--accent)}
   </header>
 
   <div class="doc">
-    <section class="you"><div class="who">あなた</div>
-      <p>統計のプロジェクト別の表で、費用の列が右にそろっていないので直して。あわせて今週の使用量を表にまとめて。</p></section>
+    <section class="you"><p>統計のプロジェクト別の表で、費用の列が右にそろっていないので直して。あわせて今週の使用量を表にまとめて。</p></section>
 
-    <details class="fold think"><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-think"/></svg><span class="el">思考</span><span class="dur">4秒</span></summary></details>
+    <details class="fold think"><summary><svg class="i mk"><use href="#i-chev"/></svg><span class="el">思考</span><span class="dur">4秒</span></summary></details>
 
     <div class="md">
       <h2><span>調べた結果</span></h2>
@@ -347,15 +316,15 @@ input[type=text]:focus{box-shadow:inset 0 0 0 1.5px var(--accent)}
       <ul><li><code>src/App.css</code> の表のスタイル</li><li><code>src/views/Stats.tsx</code> のプロジェクト別の表（<a href="#">比較の節</a>）</li></ul>
     </div>
 
-    <details class="fold tool"><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-tool"/></svg><b>grep</b><code class="el">"text-align" src/views/Stats.tsx src/App.css</code><span class="dur">0.2秒</span></summary></details>
+    <details class="fold tool"><summary><svg class="i mk"><use href="#i-chev"/></svg><b>grep</b><code class="el">"text-align" src/views/Stats.tsx src/App.css</code><span class="dur">0.2秒</span></summary></details>
 
-    <details class="fold tool" open><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-tool"/></svg><b>edit</b><code class="el">src/App.css</code><span class="dur">0.3秒</span></summary>
+    <details class="fold tool" open><summary><svg class="i mk"><use href="#i-chev"/></svg><b>edit</b><code class="el">src/App.css</code><span class="dur">0.3秒</span></summary>
 <pre class="args">[src/App.css#3F2A]
 PUT 412.=412:
 +td.num { text-align: right; font-variant-numeric: tabular-nums; }</pre>
 <pre class="out diff"><span class="d-head">src/App.css</span><span class="d-ctx"> table { border-collapse: collapse; width: 100%; }</span><span class="d-del">-td.num { text-align: left; }</span><span class="d-add">+td.num { text-align: right; font-variant-numeric: tabular-nums; }</span><span class="d-ctx"> th { color: var(--muted); font-weight: 500; }</span></pre></details>
 
-    <details class="fold tool err"><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-alert"/></svg><b>bash</b><code class="el">bun run build</code><span class="dur">失敗　12.4秒</span></summary></details>
+    <details class="fold tool err"><summary><svg class="i mk"><use href="#i-chev"/></svg><b>bash</b><code class="el">bun run build</code><span class="dur">失敗　12.4秒</span></summary></details>
 
     <div class="md">
       <p>ビルドは型エラーで一度失敗したので、<code>Stats.tsx</code> の列定義を直してから通しました。</p>
@@ -378,20 +347,20 @@ PUT 412.=412:
     </div>
     <div class="meta">claude-opus-4　入力 48.2K　出力 3.1K　$0.42　14:32</div>
 
-    <details class="fold sys"><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-doc"/></svg><span class="el">タスク #92 の報告</span><span class="dur">14:35</span></summary></details>
+    <details class="fold sys"><summary><svg class="i mk"><use href="#i-chev"/></svg><span class="el">タスク #92 の報告</span><span class="dur">14:35</span></summary></details>
   </div>
 
   </div>
   <div class="composer"><div class="cbox">
-    <textarea rows="2" placeholder="Selfupgrade への指示 (Ctrl+Enter で送信)"></textarea>
-    <div class="cact"><span class="tag">文脈 31%</span><div class="grow"></div><button class="ghost"><svg class="i"><use href="#i-pause"/></svg>止める</button><button class="primary"><svg class="i"><use href="#i-send"/></svg>送信</button></div>
+    <textarea rows="2" placeholder="Ctrl+Enter で送信"></textarea>
+    <div class="cact"><span class="tag">文脈 31%</span><div class="grow"></div><button class="ghost">止める</button><button class="primary">送信</button></div>
   </div></div>
 </main>
 
 <aside class="tray">
   <div class="panel" id="p-forms">
     <form class="fcard" onsubmit="return false">
-      <header><b>デザインテーマの方向</b><small>タスク #92　未回答 2 件</small></header>
+      <header><b>デザインテーマの方向</b><small>タスク #92</small></header>
       <fieldset><legend>どの方向で進めますか</legend>
         <label class="opt rec"><input type="radio" name="q1" checked><span>ヘイロー<small>ライスしたデスクトップ</small></span></label>
         <label class="opt"><input type="radio" name="q1"><span>震電</span></label>
@@ -402,15 +371,15 @@ PUT 412.=412:
         <label class="opt rec"><input type="radio" name="q2"><span>はい<small>数 MB 増えます</small></span></label>
         <label class="opt"><input type="radio" name="q2"><span>いいえ<small>macOS のフォントで代用</small></span></label>
       </fieldset>
-      <footer><button class="ghost">後で</button><div class="grow"></div><button>すべておすすめで回答</button><button class="primary"><svg class="i"><use href="#i-check"/></svg>送信</button></footer>
+      <footer><button class="ghost">後で</button><div class="grow"></div><button>すべておすすめで回答</button><button class="primary">送信</button></footer>
     </form>
   </div>
   <div class="panel" id="p-tasks" hidden>
-    <a class="task on"><span class="ts"><span class="spin"></span></span><span class="tt"><b>#92　デザインテーマの案を作る</b><small>Selfupgrade　作業中　18分</small><span class="meter"><span style="width:31%"></span></span></span></a>
-    <a class="task"><span class="ts"><svg class="i"><use href="#i-clock"/></svg></span><span class="tt"><b>#93　履歴の書き換えの手順を確かめる</b><small>Selfupgrade　順番待ち</small></span></a>
-    <a class="task err"><span class="ts"><svg class="i"><use href="#i-alert"/></svg></span><span class="tt"><b>#90　請求書の PDF を読む</b><small>経理　失敗</small></span></a>
-    <a class="task fin"><span class="ts"><svg class="i"><use href="#i-check"/></svg></span><span class="tt"><b>#89　統計のプロジェクト別の表</b><small>Selfupgrade　完了　$1.82</small></span></a>
-    <a class="task fin"><span class="ts"><svg class="i"><use href="#i-check"/></svg></span><span class="tt"><b>#88　用語集の見直し</b><small>翻訳　完了　$0.36</small></span></a>
+    <a class="task on"><span class="tt"><b>#92　デザインテーマの案を作る</b><small>Selfupgrade　作業中　18分</small><span class="meter"><span style="width:31%"></span></span></span></a>
+    <a class="task"><span class="tt"><b>#93　履歴の書き換えの手順を確かめる</b><small>Selfupgrade　順番待ち</small></span></a>
+    <a class="task err"><span class="tt"><b>#90　請求書の PDF を読む</b><small>経理　失敗</small></span></a>
+    <a class="task fin"><span class="tt"><b>#89　統計のプロジェクト別の表</b><small>Selfupgrade　完了　$1.82</small></span></a>
+    <a class="task fin"><span class="tt"><b>#88　用語集の見直し</b><small>翻訳　完了　$0.36</small></span></a>
   </div>
   <div class="abar" role="tablist" aria-orientation="vertical">
     <button role="tab" aria-selected="false" data-p="p-tasks" title="タスク"><svg class="i"><use href="#i-list"/></svg></button>
@@ -422,8 +391,7 @@ PUT 412.=412:
 <div class="mock" role="tablist" aria-label="モックアップの表示">
   <button role="tab" data-t="light">ライト</button><button role="tab" data-t="dark">ダーク</button>
   <span class="hues"><button data-h="240" style="--bh:240" aria-label="アクセント 240"></button><button data-h="200" style="--bh:200" aria-label="アクセント 200"></button><button data-h="160" style="--bh:160" aria-label="アクセント 160"></button><button data-h="110" style="--bh:110" aria-label="アクセント 110"></button><button data-h="80" style="--bh:80" aria-label="アクセント 80"></button><button data-h="45" style="--bh:45" aria-label="アクセント 45"></button><button data-h="5" style="--bh:5" aria-label="アクセント 5"></button><button data-h="305" style="--bh:305" aria-label="アクセント 305"></button></span>
-  <button role="tab" data-b="sora">空</button><button role="tab" data-b="cat">Catppuccin</button><button role="tab" data-b="rose">Rosé Pine</button>
-  <button data-w aria-pressed="false">壁紙</button><input type="range" min="10" max="90" value="30" data-d aria-label="壁紙を薄める">
+  <button data-w aria-pressed="false">壁紙</button><input type="range" min="0" max="90" value="0" data-d aria-label="壁紙を薄める">
 </div>
 <script>
 const R=document.documentElement,h=location.hash;
@@ -433,13 +401,12 @@ if(h.includes('shot'))document.querySelector('.mock').hidden=true;
 if(h.includes('tasks'))show('p-tasks');
 document.querySelectorAll('.mock [data-t]').forEach(b=>b.onclick=()=>setT(b.dataset.t));
 document.querySelectorAll('.mock [data-h]').forEach(b=>b.onclick=()=>R.style.setProperty('--h',b.dataset.h));
-function setB(v){R.dataset.base=v;document.querySelectorAll('.mock [data-b]').forEach(b=>b.setAttribute('aria-selected',b.dataset.b===v));}
-setB(h.includes('cat')?'cat':h.includes('rose')?'rose':'sora');
-document.querySelectorAll('.mock [data-b]').forEach(b=>b.onclick=()=>setB(b.dataset.b));
 const W=document.querySelector('.mock [data-w]');
 function setW(v){if(v)R.dataset.wall='1';else delete R.dataset.wall;W.setAttribute('aria-pressed',!!v);}
 setW(!h.includes('nowall'));
 W.onclick=()=>setW(!R.dataset.wall);
+const pm=h.match(/pop(\d+)/);if(pm)R.style.setProperty('--p',pm[1]);
+const hm=h.match(/hue(\d+)/);if(hm)R.style.setProperty('--h',hm[1]);
 const dm=h.match(/dim(\d+)/);if(dm)R.style.setProperty('--dim',dm[1]+'%');
 document.querySelector('.mock [data-d]').oninput=e=>R.style.setProperty('--dim',e.target.value+'%');
 function show(id){document.querySelectorAll('.panel').forEach(p=>p.hidden=p.id!==id);document.querySelectorAll('.abar [role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.p===id));}
