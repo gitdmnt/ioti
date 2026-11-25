@@ -56,9 +56,7 @@ function ReportCard({ report: r, initiallyOpen, onOpenTask }: { report: Report; 
         {!isOpen && <span className="muted small">{r.status}</span>}
         <span className="muted small nowrap" title={isOpen ? "last updated" : r.status}>{fmtTime(isOpen ? r.updated_at : r.answered_at)}</span>
       </summary>
-      <div className="report-doc">
-        {r.sections.map((s) => <SectionView key={s.id} s={s} onOpenTask={onOpenTask} />)}
-      </div>
+      {r.sections.map((s) => <SectionView key={s.id} s={s} onOpenTask={onOpenTask} />)}
       {isOpen ? <ReportForm report={r} /> : <Answers items={r.items} />}
     </details>
   );
@@ -110,17 +108,16 @@ function ReportForm({ report: r }: { report: Report }) {
         }
       }}
     >
-      {r.items.length > 0 && <h4>Decisions</h4>}
       {r.items.map((it, n) => (
-        <fieldset key={it.id} className="report-item">
-          <legend>
+        <div key={it.id} className="report-item">
+          <div className="report-q">
             <span className="muted">{n + 1}.</span> {it.question}
             {it.required ? <span className="error" title="required"> *</span> : <span className="muted small"> (optional)</span>}
             {it.task_id != null && <span className="muted small"> · task #{it.task_id}</span>}
-          </legend>
+          </div>
           {it.context && <div className="muted small">{it.context}</div>}
           <ItemField item={it} value={values[it.id]} onChange={(v) => set(it.id, v)} />
-        </fieldset>
+        </div>
       ))}
       <div className="row">
         <span className="muted small">
@@ -152,7 +149,7 @@ function ItemField({ item: it, value, onChange }: { item: ReportItem; value: str
             onChange={(e) => onChange(multi ? (e.target.checked ? [...picked, o] : picked.filter((p) => p !== o)) : o)}
           />
           <span>{o}</span>
-          {it.recommended === o && <span className="tag recommended" title="recommended"><Icon name="star" /> recommended</span>}
+          {it.recommended === o && <span className="report-rec" title="recommended"><Icon name="star" /> recommended</span>}
         </label>
       ))}
     </div>
