@@ -7,7 +7,15 @@ IOTI の開発を引き継ぐエージェント向けの文書である。
 
 macOS 向けの Tauri v2 デスクトップアプリで、LLM の Bot を常駐させる。
 
-表示名は IOTI で、公開リポジトリは github.com/gitdmnt/ioti である。名前を変える前の内部の名前はそのまま残している。bundle identifier `com.naot.myharness` とアプリデータの置き場、crate と package の名前 (`my-harness`、`harness-core`、`core_lib`)、DB のファイル名、設定のキー、ローカルのリポジトリのディレクトリ名は変えない。変えると既存のデータやビルドが壊れる。コードの中の「harness」は、ハーネスという仕組みを指す語として使い続ける。
+表示名は IOTI で、公開リポジトリは github.com/gitdmnt/ioti である。bundle identifier は `net.udama.ioti`、実行ファイルは `ioti` である。アプリデータは `~/Library/Application Support/net.udama.ioti/` に、タスクの worktree は `~/Library/Caches/net.udama.ioti/wt/` に置く。crate と package の名前 (`my-harness`、`harness-core`、`core_lib`)、DB のファイル名、設定のキー、環境変数 `HARNESS_*`、ローカルのリポジトリのディレクトリ名は、名前を変える前のまま残している。変えると既存のデータやビルドが壊れる。
+
+以前の identifier は `com.naot.myharness` である。新しいデータディレクトリに `harness.db` も `relocated.json` もなく、古いほうに `harness.db` があれば、起動時に一度だけ古いデータを新しいほうへコピーする (`crates/core/src/relocate.rs`、呼び出しは `src-tauri/src/lib.rs` の `data_home`)。
+- 古いディレクトリには書き込まず、消しもしない。DB は SQLite の backup API で WAL ごと写し、ほかのファイルはコピーする。`harness.db*` という名前の手動バックアップは写さない。
+- 写した DB の中で、古いデータディレクトリの下を指す絶対パスを新しいパスに書き換える。`tasks.worktree` は書き換えない。既存のタスクの worktree は古い `~/Library/Caches/com.naot.myharness/wt/` に残り、新しいタスクだけが新しい置き場を使う。
+- Keychain の項目は新しい service にコピーし、古い項目は残す。WebKit のデータ (下書きなどの localStorage) もコピーする。
+- 途中で失敗したら新しいディレクトリは作らず、古いデータディレクトリを読み書きできる状態で使って起動し、通知とログで知らせる。次の起動でもう一度試す。
+- コピーの内容は新しいディレクトリの `relocated.json` に残る。
+- 実データで試すには `HARNESS_RELOCATE_FROM=<古いデータディレクトリ> cargo test -p harness-core -- --ignored --nocapture real_data` を使う。コピー元は読むだけで、コピー先は一時ディレクトリである。コードの中の「harness」は、ハーネスという仕組みを指す語として使い続ける。
 
 - **Bot**：名前、アバター、役割、モデルを持ち、永続スレッドを一本持つ。メインエージェントは人間との窓口とタスク管理だけを行い、実作業はサブエージェントのタスクに任せる (M9)。
 - **SOUL.md と USER.md**：Bot ごとの人格 (SOUL.md) と全 Bot 共通のユーザー像 (USER.md) をファイルで持ち、プロンプトに記憶と同じ単位で凍結して入れる (M13)。
@@ -68,7 +76,7 @@ CI (`.github/workflows/ci.yml`) も同じ内容を実行する。
 
 ### 秘密情報の保存先
 
-release ビルドでは Keychain の項目を一つ (service `com.naot.myharness`、account `credentials`) 使う。
+release ビルドでは Keychain の項目を一つ (service `net.udama.ioti`、account `credentials`) 使う。
 debug ビルドでは Keychain の許可ダイアログを避けるため、0600 の JSON ファイルに保存する。
 環境変数 `HARNESS_KEYCHAIN=1` または `0` で切り替えられる。
 
