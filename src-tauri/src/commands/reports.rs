@@ -25,14 +25,21 @@ pub fn reports_open_counts(state: State<'_, AppState>) -> Res<HashMap<i64, i64>>
     Ok(reports::open_counts(&state.core)?)
 }
 
-/// Async so delivery runs inside the tokio runtime (it may start a task's or bot's runner).
+/// `notes`: item id → the user's free text beside the options. Async so delivery runs inside the tokio runtime
+/// (it may start a task's or bot's runner).
 #[tauri::command]
 pub async fn report_submit(
     state: State<'_, AppState>,
     id: i64,
     answers: HashMap<String, Value>,
+    notes: Option<HashMap<String, String>>,
 ) -> Res<Report> {
-    Ok(reports::submit(&state.core, id, &answers)?)
+    Ok(reports::submit(
+        &state.core,
+        id,
+        &answers,
+        &notes.unwrap_or_default(),
+    )?)
 }
 
 #[tauri::command]
