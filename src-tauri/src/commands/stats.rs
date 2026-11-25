@@ -12,6 +12,16 @@ use tauri::{AppHandle, Manager, State};
 use super::Res;
 use crate::AppState;
 
+/// Activity intervals (tasks, main-thread sessions, issue workers) overlapping `[from, to)` unix ms.
+#[tauri::command]
+pub fn stats_calendar(
+    state: State<'_, AppState>,
+    from: i64,
+    to: i64,
+) -> Res<Vec<core_lib::calendar::Interval>> {
+    Ok(core_lib::calendar::calendar(&state.core, from, to)?)
+}
+
 #[tauri::command]
 pub fn stats_overview(state: State<'_, AppState>, filter: Filter) -> Res<Totals> {
     Ok(stats::overview(&state.core, &filter)?)
