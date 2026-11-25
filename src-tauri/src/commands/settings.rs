@@ -22,6 +22,8 @@ const KEYS: &[&str] = &[
     "memory_budget_ranked",
     "memory_budget_project",
     "memory_project_full",
+    // CoreBots invalidate_note judgment interval in minutes (0 = off), see invalidate::INTERVAL_KEY
+    "memory_invalidate_interval",
     // Forget
     "forget_model",
     // StatsNotify
@@ -67,5 +69,6 @@ mod tests {
         for k in core_lib::memory::BUDGET_KEYS {
             assert!(super::KEYS.contains(&k), "{k} missing from KEYS");
         }
+        assert!(super::KEYS.contains(&core_lib::invalidate::INTERVAL_KEY));
     }
 }
