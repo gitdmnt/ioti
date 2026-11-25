@@ -348,3 +348,31 @@ tr.clickable:hover { background: var(--panel2); }
 .toast { border-color: var(--accent); }
 .toast.error { border-color: var(--bad); }
 .banner-error { border-color: var(--bad); color: var(--bad); }
+
+/* stats: activity calendar (one lane per bot, local time left to right) */
+.cal { display: flex; flex-direction: column; gap: 10px; overflow-x: auto; }
+.cal-title { margin: 0 6px; }
+.cal-day { display: flex; flex-direction: column; min-width: 640px; }
+.cal-day-head { font-weight: 600; font-size: 12px; padding: 2px 0 4px; border-bottom: 1px solid var(--border); }
+.cal-row { display: grid; grid-template-columns: 120px 1fr; align-items: stretch; border-bottom: 1px solid var(--border); }
+.cal-row.cal-axis { border-bottom: 0; height: 18px; }
+.cal-lane-name { font-size: 12px; padding: 4px 8px 4px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-track { position: relative; min-height: 18px; }
+.cal-tick { position: absolute; top: 2px; font-size: 10px; color: var(--muted); transform: translateX(-50%); white-space: nowrap; }
+.cal-tick:first-child { transform: none; }
+.cal-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); opacity: 0.6; }
+.cal-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--bad); z-index: 2; }
+.cal-empty { padding: 6px 0; }
+.cal-block {
+  --cal-c: var(--muted);
+  position: absolute; height: 20px; min-width: 3px; padding: 0 5px; justify-content: flex-start; gap: 4px;
+  font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 4px;
+  color: var(--fg); background: color-mix(in srgb, var(--cal-c) 22%, var(--panel)); border: 1px solid var(--cal-c); z-index: 1;
+}
+.cal-block:hover:not(:disabled) { border-color: var(--cal-c); background: color-mix(in srgb, var(--cal-c) 38%, var(--panel)); }
+.cal-block.kind-main { border-style: dashed; }
+.cal-block.running { background-image: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--cal-c) 18%, transparent) 6px 12px); }
+.cal-block.selected { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 3; }
+.cal-block .fi { flex: none; }
+.legend i.fi { width: auto; height: auto; background: none; }
+.cal-detail h4 { margin: 0; }

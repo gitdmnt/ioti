@@ -91,7 +91,7 @@ function Shell() {
         {route.view === "board" && <Board key={route.projectId} projectId={route.projectId} bots={bots.data ?? []} onOpen={(issueId) => setRoute({ view: "issue", issueId })} onChanged={projects.reload} onDeleted={() => { projects.reload(); setRoute({ view: "home" }); }} />}
         {route.view === "issue" && <IssueDetail key={route.issueId} issueId={route.issueId} onBack={(projectId) => setRoute({ view: "board", projectId })} />}
         {route.view === "forget" && <ForgetView bots={bots.data ?? []} initialBotId={route.botId} />}
-        {route.view === "stats" && <StatsView bots={bots.data ?? []} projects={projects.data ?? []} />}
+        {route.view === "stats" && <StatsView bots={bots.data ?? []} projects={projects.data ?? []} onOpen={(kind, id) => setRoute(kind === "task" ? { view: "task", taskId: id } : kind === "issue" ? { view: "issue", issueId: id } : { view: "bot", botId: id })} />}
         {route.view === "settings" && <SettingsView />}
       </main>
       <TaskTray bots={bots.data ?? []} openTaskId={route.view === "task" ? route.taskId : null} onOpen={(taskId) => setRoute({ view: "task", taskId })} />

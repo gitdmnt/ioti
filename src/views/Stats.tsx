@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type Bot, type BreakdownBy, type Project, type RequestRow, type StatsFilter, type Totals } from "../api";
 import { Bars, Icon, LimitRow, LineChart, QuotaRow, Table, useToast, useUsageLimits } from "../components";
+import { Calendar, type OpenTarget } from "./Calendar";
 import { attempt, fmtMs, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useNow } from "../util";
 
 const RANGES: { label: string; ms: number | null }[] = [
@@ -10,10 +11,10 @@ const RANGES: { label: string; ms: number | null }[] = [
   { label: "90d", ms: 90 * 86_400_000 },
   { label: "all", ms: null },
 ];
-const TABS = ["overview", "issues", "cache", "context", "tools", "providers", "limits & budgets", "memory", "requests"] as const;
+const TABS = ["overview", "calendar", "issues", "cache", "context", "tools", "providers", "limits & budgets", "memory", "requests"] as const;
 type Tab = (typeof TABS)[number];
 
-export function StatsView({ bots, projects }: { bots: Bot[]; projects: Project[] }) {
+export function StatsView({ bots, projects, onOpen }: { bots: Bot[]; projects: Project[]; onOpen?: OpenTarget }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [range, setRange] = useState(1);
   const [f, setF] = useState<StatsFilter>({});
@@ -31,9 +32,9 @@ export function StatsView({ bots, projects }: { bots: Bot[]; projects: Project[]
     <div className="stats-view">
       <header className="view-head wrap">
         <h2>Stats</h2>
-        <div className="tabs" role="tablist">
+        {tab !== "calendar" && <div className="tabs" role="tablist">
           {RANGES.map((r, i) => <button key={r.label} role="tab" aria-selected={range === i} onClick={() => setRange(i)}>{r.label}</button>)}
-        </div>
+        </div>}
         <select value={f.project_id ?? ""} onChange={(e) => set({ project_id: e.target.value ? +e.target.value : null })}>
           <option value="">all projects</option>
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -57,6 +58,7 @@ export function StatsView({ bots, projects }: { bots: Bot[]; projects: Project[]
       </div>
       <div className="page">
         {tab === "overview" && <Overview filter={filter} fkey={key} span={span} />}
+        {tab === "calendar" && <Calendar f={f} onOpen={onOpen} />}
         {tab === "issues" && <Issues filter={filter} fkey={key} />}
         {tab === "cache" && <Cache filter={filter} fkey={key} />}
         {tab === "context" && <Context filter={filter} fkey={key} bots={bots} />}

@@ -260,6 +260,7 @@ export const api = {
   openLink: (url: string) => invoke<void>("open_link", { url }),
 
   statsOverview: (filter: StatsFilter) => invoke<Totals>("stats_overview", { filter }),
+  statsCalendar: (from: number, to: number) => invoke<CalendarInterval[]>("stats_calendar", { from, to }),
   statsTimeSeries: (filter: StatsFilter, bucketMs: number) => invoke<SeriesPoint[]>("stats_time_series", { filter, bucketMs }),
   statsBreakdown: (filter: StatsFilter, by: BreakdownBy) => invoke<BreakdownRow[]>("stats_breakdown", { filter, by }),
   statsTools: (filter: StatsFilter) => invoke<ToolStats[]>("stats_tools", { filter }),
@@ -281,6 +282,13 @@ export const api = {
 };
 
 // ---------- stats ----------
+/** Activity calendar block. start/end are clipped to the queried range; span_* are the real bounds (unix ms). */
+export interface CalendarInterval {
+  kind: "task" | "main" | "worker"; bot_id: number | null; bot_name: string | null; project_id: number | null; project_name: string | null;
+  task_id: number | null; issue_id: number | null; title: string; start: number; end: number; span_start: number; span_end: number;
+  status: string; running: boolean; model: string | null; role: string | null;
+  requests: number; input_tokens: number; output_tokens: number; cost: number;
+}
 export interface StatsFilter {
   from?: number | null; to?: number | null; project_id?: number | null; bot_id?: number | null;
   model?: string | null; provider?: string | null; thread_kind?: string | null;

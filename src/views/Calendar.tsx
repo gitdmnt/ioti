@@ -1,0 +1,229 @@
+import { useEffect, useState } from "react";
+import { api, type CalendarInterval, type StatsFilter } from "../api";
+import { Icon, Table } from "../components";
+import { fmtNum, fmtUsd, useAsync, useNow } from "../util";
+
+export type OpenTarget = (kind: "task" | "issue" | "bot", id: number) => void;
+
+const PALETTE = 6;
+const ROW_H = 24;
+
+/** Local midnight of `ms` plus `days` (Date arithmetic keeps DST days at 23 or 25 hours). */
+const dayStart = (ms: number, days = 0) => {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
+};
+/** Monday of the local week. */
+const weekStart = (ms: number) => dayStart(ms, -((new Date(ms).getDay() + 6) % 7));
+const fmtHM = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const fmtDay = (ms: number) => new Date(ms).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+const fmtDur = (ms: number) => {
+  const m = Math.round(ms / 60_000);
+  if (m < 1) return `${Math.max(0, Math.round(ms / 1000))}s`;
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+};
+const kindIcon = { task: "list-check", main: "comment-alt", worker: "tools" } as Record<string, string>;
+const laneKey = (iv: CalendarInterval) => iv.bot_id ?? -1;
+const laneName = (iv: CalendarInterval) => iv.bot_name ?? (iv.bot_id != null ? `bot #${iv.bot_id}` : "no bot");
+
+type ColorBy = "project" | "bot";
+function colorOf(iv: CalendarInterval, by: ColorBy) {
+  if (iv.kind === "main" && by === "project") return null;
+  const id = by === "project" ? (iv.project_id ?? iv.bot_id) : iv.bot_id;
+  return id == null ? null : `var(--c${(Math.abs(id) % PALETTE) + 1})`;
+}
+
+const H = 3_600_000;
+/** Visible hours [h0, h1) of a day: all activity in `ivs` (any day, by local time of day) padded by an hour,
+ *  at least 6 hours wide. Shared by the days of a week so their axes line up. */
+function fitHours(ivs: CalendarInterval[]): [number, number] {
+  if (ivs.length === 0) return [0, 24];
+  let lo = 24, hi = 0;
+  for (const iv of ivs) {
+    const d0 = dayStart(iv.start);
+    lo = Math.min(lo, Math.floor((iv.start - d0) / H));
+    // An interval reaching the next midnight (or beyond) fills the rest of the day.
+    hi = Math.max(hi, iv.end >= dayStart(iv.start, 1) ? 24 : Math.ceil((iv.end - d0) / H));
+  }
+  lo = Math.max(0, lo - 1);
+  hi = Math.min(24, Math.max(hi + 1, lo + 6));
+  return [Math.max(0, Math.min(lo, hi - 6)), hi];
+}
+
+/** Greedy row packing so overlapping blocks of one lane stack instead of covering each other. */
+function pack(ivs: CalendarInterval[]): [CalendarInterval, number][] {
+  const ends: number[] = [];
+  return [...ivs].sort((a, b) => a.start - b.start || b.end - a.end).map((iv) => {
+    let row = ends.findIndex((e) => e <= iv.start);
+    if (row < 0) row = ends.length;
+    ends[row] = Math.max(iv.end, iv.start + 1);
+    return [iv, row];
+  });
+}
+
+export function Calendar({ f, onOpen }: { f: StatsFilter; onOpen?: OpenTarget }) {
+  const [mode, setMode] = useState<"day" | "week">("day");
+  const [anchor, setAnchor] = useState(() => dayStart(Date.now()));
+  const [colorBy, setColorBy] = useState<ColorBy>("project");
+  const [fit, setFit] = useState(true);
+  const [sel, setSel] = useState<CalendarInterval | null>(null);
+  const now = useNow(60_000);
+  const from = mode === "day" ? anchor : weekStart(anchor);
+  const to = mode === "day" ? dayStart(from, 1) : dayStart(from, 7);
+  const live = now >= from && now < to;
+  const data = useAsync(() => api.statsCalendar(from, to), [from, to, live ? now : 0]);
+  useEffect(() => setSel(null), [from, to]);
+
+  const ivs = (data.data ?? []).filter(
+    (iv) => (f.bot_id == null || iv.bot_id === f.bot_id) && (f.project_id == null || iv.project_id === f.project_id),
+  );
+  const step = (n: number) => setAnchor(dayStart(anchor, n * (mode === "day" ? 1 : 7)));
+  const days = mode === "day" ? [from] : Array.from({ length: 7 }, (_, i) => dayStart(from, i));
+  const hours = fit ? fitHours(ivs) : ([0, 24] as [number, number]);
+  const projects = new Map<number, string>();
+  ivs.forEach((iv) => iv.project_id != null && projects.set(iv.project_id, iv.project_name ?? `#${iv.project_id}`));
+
+  return (
+    <>
+      <div className="row wrap">
+        <div className="tabs" role="tablist">
+          {(["day", "week"] as const).map((m) => <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)}>{m}</button>)}
+        </div>
+        <button className="ghost" aria-label="Previous" title="Previous" onClick={() => step(-1)}><Icon name="angle-left" /></button>
+        <button className="ghost" onClick={() => setAnchor(dayStart(Date.now()))}>today</button>
+        <button className="ghost" aria-label="Next" title="Next" onClick={() => step(1)}><Icon name="angle-right" /></button>
+        <h4 className="cal-title">{mode === "day" ? fmtDay(from) : `${fmtDay(from)} to ${fmtDay(dayStart(to, -1))}`}</h4>
+        <div className="spacer" />
+        <div className="tabs" role="tablist" aria-label="Hours">
+          <button role="tab" aria-selected={fit} title="Only the hours with activity" onClick={() => setFit(true)}>fit</button>
+          <button role="tab" aria-selected={!fit} onClick={() => setFit(false)}>24h</button>
+        </div>
+        <span className="muted small">colour by</span>
+        <div className="tabs" role="tablist">
+          {(["project", "bot"] as const).map((c) => <button key={c} role="tab" aria-selected={colorBy === c} onClick={() => setColorBy(c)}>{c}</button>)}
+        </div>
+      </div>
+      {data.error && <div className="error">{data.error}</div>}
+      <div className="card cal">
+        {days.map((d) => (
+          <DayLanes key={d} day={d} hours={hours} ivs={ivs} now={now} colorBy={colorBy} sel={sel} onSel={setSel} heading={mode === "week"} />
+        ))}
+        <div className="legend">
+          {colorBy === "project" && [...projects].map(([id, name]) => <span key={id}><i style={{ background: `var(--c${(id % PALETTE) + 1})` }} /> {name}</span>)}
+          <span><Icon name="list-check" /> task</span>
+          <span><Icon name="comment-alt" /> main thread</span>
+          <span><Icon name="tools" /> issue worker</span>
+          <span className="muted">local time</span>
+        </div>
+      </div>
+      {sel && <Detail iv={sel} onOpen={onOpen} onClose={() => setSel(null)} />}
+      <Table rows={ivs} onRow={setSel} cols={[
+        { h: "date", f: (r) => fmtDay(r.start) },
+        { h: "time", f: (r) => `${fmtHM(r.start)}–${r.running && r.end >= now - 60_000 ? "now" : fmtHM(r.end)}` },
+        { h: "bot", f: laneName },
+        { h: "project", f: (r) => r.project_name ?? "" },
+        { h: "kind", f: (r) => <span title={r.kind}><Icon name={kindIcon[r.kind] ?? "clock"} /> {r.kind}</span> },
+        { h: "title", f: (r) => r.title },
+        { h: "duration", f: (r) => fmtDur(r.end - r.start), num: true },
+        { h: "status", f: (r) => (r.running ? <span className="tag state-running">running</span> : r.status) },
+        { h: "cost", f: (r) => fmtUsd(r.cost), num: true },
+      ]} />
+    </>
+  );
+}
+
+function DayLanes({ day: d0, hours, ivs, now, colorBy, sel, onSel, heading }: {
+  day: number; hours: [number, number]; ivs: CalendarInterval[]; now: number; colorBy: ColorBy;
+  sel: CalendarInterval | null; onSel: (iv: CalendarInterval) => void; heading: boolean;
+}) {
+  const at = (h: number) => new Date(new Date(d0).setHours(h)).getTime();
+  const from = at(hours[0]);
+  const to = hours[1] === 24 ? dayStart(d0, 1) : at(hours[1]);
+  const span = to - from;
+  const pct = (t: number) => `${((t - from) / span) * 100}%`;
+  const day = ivs
+    .filter((iv) => iv.end > from && iv.start < to || (iv.start === iv.end && iv.start >= from && iv.start < to))
+    .map((iv) => ({ ...iv, start: Math.max(iv.start, from), end: Math.min(iv.end, to) }));
+  const lanes = new Map<number, CalendarInterval[]>();
+  day.forEach((iv) => lanes.set(laneKey(iv), [...(lanes.get(laneKey(iv)) ?? []), iv]));
+  const width = hours[1] - hours[0];
+  const every = width <= 8 ? 1 : width <= 16 ? 2 : 3;
+  const ticks = Array.from({ length: Math.ceil(width / every) }, (_, i) => at(hours[0] + i * every));
+  const isSel = (iv: CalendarInterval) => sel != null && sel.kind === iv.kind && sel.span_start === iv.span_start && sel.task_id === iv.task_id && sel.issue_id === iv.issue_id && sel.bot_id === iv.bot_id;
+
+  return (
+    <section className="cal-day">
+      {heading && <div className="cal-day-head">{fmtDay(d0)}</div>}
+      <div className="cal-row cal-axis">
+        <div className="cal-lane-name" />
+        <div className="cal-track">
+          {ticks.map((t) => <span key={t} className="cal-tick" style={{ left: pct(t) }}>{fmtHM(t)}</span>)}
+        </div>
+      </div>
+      {lanes.size === 0 && <div className="muted small cal-empty">No activity.</div>}
+      {[...lanes].map(([key, list]) => {
+        const packed = pack(list);
+        const rows = Math.max(1, ...packed.map(([, r]) => r + 1));
+        return (
+          <div key={key} className="cal-row">
+            <div className="cal-lane-name" title={laneName(list[0])}>{laneName(list[0])}</div>
+            <div className="cal-track lane" style={{ height: rows * ROW_H + 4 }}>
+              {ticks.map((t) => <span key={t} className="cal-grid" style={{ left: pct(t) }} />)}
+              {now >= from && now < to && <span className="cal-now" style={{ left: pct(now) }} />}
+              {packed.map(([iv, row], i) => {
+                const c = colorOf(iv, colorBy);
+                const label = [iv.title, iv.kind !== "main" ? iv.project_name : null].filter(Boolean).join("  ");
+                return (
+                  <button
+                    key={i}
+                    className={`cal-block kind-${iv.kind} ${iv.running ? "running" : ""} ${isSel(iv) ? "selected" : ""}`}
+                    style={{ left: pct(iv.start), width: `${((iv.end - iv.start) / span) * 100}%`, top: row * ROW_H + 2, ...(c ? { "--cal-c": c } : {}) } as React.CSSProperties}
+                    title={`${label}\n${fmtHM(iv.span_start)}–${iv.running ? "now" : fmtHM(iv.span_end)} (${fmtDur(iv.span_end - iv.span_start)})`}
+                    onClick={() => onSel(iv)}
+                  >
+                    <Icon name={kindIcon[iv.kind] ?? "clock"} /> {iv.title}
+                    {iv.kind !== "main" && iv.project_name && <span className="muted"> {iv.project_name}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function Detail({ iv, onOpen, onClose }: { iv: CalendarInterval; onOpen?: OpenTarget; onClose: () => void }) {
+  const sameDay = dayStart(iv.span_start) === dayStart(iv.span_end);
+  const range = `${fmtDay(iv.span_start)} ${fmtHM(iv.span_start)} – ${iv.running ? "now" : `${sameDay ? "" : `${fmtDay(iv.span_end)} `}${fmtHM(iv.span_end)}`}`;
+  const link: [string, "task" | "issue" | "bot", number] | null =
+    iv.task_id != null ? ["Open task", "task", iv.task_id]
+    : iv.issue_id != null ? ["Open issue", "issue", iv.issue_id]
+    : iv.bot_id != null && iv.bot_name != null ? ["Open bot thread", "bot", iv.bot_id] : null;
+  const rows: [string, string][] = [
+    ["kind", iv.kind === "main" ? "main thread session" : iv.kind === "worker" ? "issue worker" : "task"],
+    ["time", range],
+    ["duration", fmtDur(iv.span_end - iv.span_start)],
+    ["bot", laneName(iv)],
+    ["project", iv.project_name ?? "—"],
+    ["status", iv.running ? `running (${iv.status || "active"})` : iv.status || "—"],
+    ["model", [iv.model, iv.role && `role ${iv.role}`].filter(Boolean).join(", ") || "—"],
+    ["requests", fmtNum(iv.requests)],
+    ["tokens in / out", `${fmtNum(iv.input_tokens)} / ${fmtNum(iv.output_tokens)}`],
+    ["cost", fmtUsd(iv.cost)],
+  ];
+  return (
+    <div className="card cal-detail">
+      <div className="row">
+        <Icon name={kindIcon[iv.kind] ?? "clock"} />
+        <h4>{iv.title}</h4>
+        <div className="spacer" />
+        {link && onOpen && <button onClick={() => onOpen(link[1], link[2])}><Icon name="arrow-right" /> {link[0]}</button>}
+        <button className="ghost" aria-label="Close" title="Close" onClick={onClose}><Icon name="cross" /></button>
+      </div>
+      <dl className="kv">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {iv.kind === "task" && <div className="muted small">Task tokens and cost cover the whole task, not only this day.</div>}
+    </div>
+  );
+}
