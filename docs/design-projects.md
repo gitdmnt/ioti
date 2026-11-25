@@ -2,7 +2,7 @@
 
 task #58 の成果物である。コードは変えていない。
 `docs/roadmap.md` の M3 (プロジェクトと issue の自動消化)、M9 (サブエージェントのタスク)、M12 (報告のキュー) を読んだ前提で書く。
-第 2 版である。第 1 版の判断事項 D1 から D18 へのユーザーの回答 (キュー #22) を反映した。回答の一覧は 11.1、そこから新しく生じた判断事項は 11.2 にある。
+第 3 版である。第 1 版の判断事項 D1 から D18 への回答 (キュー #22) と、第 2 版の N1 から N6 への回答 (キュー #29) を反映した。回答の一覧は 11.1 と 11.2、そこから新しく生じた判断事項は 11.3 にある。
 案を並べた表は、選ばなかった案も経緯として残してある。
 
 ## 1. 要約
@@ -167,12 +167,13 @@ CREATE TABLE projects (
 | `isolation` | TEXT、既定 `worktree` | `worktree` か `none`。`none` は project のチェックアウトをそのまま読む (読むだけのタスク向け) |
 | `worktree` | TEXT | worktree の絶対パス。まだ作っていないか、片付けたあとは NULL |
 | `branch` | TEXT | `harness/task-<id>`。片付けたあとも、未取り込みの commit があれば残る |
-| `base_sha` | TEXT | 最後に rebase した既定ブランチの commit |
-| `merge_state` | TEXT、既定 `none` | `none` (取り込むものがない)、`pending` (未取り込みの commit がある)、`merged`、`held` (サブエージェントが保留)、`conflict` (衝突を解けなかった)、`hook_failed` (`pre_merge` のフックを通せなかった)、`blocked` (メインのチェックアウトの都合で取り込めない)、`pr_open` (PR を出してマージを待っている)、`pr_closed` (PR がマージされずに閉じられた) |
+| `base_sha` | TEXT | 最後に rebase したときの基点の commit。次の rebase は `git rebase --onto <基点の今の先頭> <base_sha>` で行う (8.3) |
+| `base_ref` | TEXT | 基点にするブランチ。NULL なら既定の基点 (`local` は既定ブランチ、`pr` は `<remote>/<default_branch>`)。PR を待っている依存先の上に積んだタスクでは `harness/task-<依存先>` が入る (8.3) |
+| `merge_state` | TEXT、既定 `none` | `none` (取り込むものがない)、`pending` (未取り込みの commit がある)、`merged`、`held` (サブエージェントが保留)、`conflict` (衝突を解けなかった)、`hook_failed` (`pre_merge` のフックを通せなかった)、`blocked` (メインのチェックアウトの都合で取り込めない)、`pr_open` (PR を出してマージを待っている)、`stacked` (PR を待つ依存先の上に積んであり、依存先のマージを待っている。8.3)、`pr_closed` (PR がマージされずに閉じられた) |
 | `merged_sha` | TEXT | 最後に取り込んだときの既定ブランチの先頭 |
 | `integrate` | TEXT | このタスクだけの取り込み方 (`local` か `pr`)。NULL なら project の既定 |
 | `pr_number`、`pr_url` | INTEGER、TEXT | 出した PR |
-| `github_issue` | INTEGER | ひも付けた GitHub の issue の番号 (8.3) |
+| `github_issue` | INTEGER | ひも付けた GitHub の issue の番号 (8.4) |
 | `hold` | INTEGER、既定 0 | 1 なら `task_start` を呼ぶまで始めない (3.4) |
 
 状態 (`status`) には `waiting` を一つ足して七つにする。`waiting` は「まだ始めていない」で、`hold` が 1 か、`after` の依存先が終わっていないタスクである。`queued` (実行の枠が空くのを待っている) とは分ける。
@@ -229,8 +230,9 @@ CREATE TABLE project_hooks (
 
 - `task_create` に `start: false` を足す。`hold` が 1、状態が `waiting` のタスクができる。指示文は保存されるが、スレッドのターンは始まらない。`task_start` で始める。
 - `task_create` に `after: [task_id, ...]` を足す。`task_deps` に行が入り、状態は `waiting` になる。`start: false` と併用できる (その場合は、依存が解けても `task_start` を待つ)。
-- 依存が解けたとみなす条件は、依存先の `status` が `done` で、`merge_state` が `merged` か `none` であること。project を持たないタスクは `done` だけでよい。つまり「終わって、既定ブランチに入った」である。依存先が `held`、`pr_open` などで止まっている間は待ち続ける。
-- 判定するのは、依存先の取り込みが終わったとき、project のないタスクが `done` になったとき、PR のマージを検出したとき、`task_start` が呼ばれたとき、起動時、である。全部の依存が解けていて `hold` が 0 なら、状態を `queued` にして今のキューに入れる。ここから先は普通のタスクと同じで、worktree は依存先の取り込みを含む既定ブランチから作られる。
+- 依存が解けたとみなす条件は、依存先の `status` が `done` で、`merge_state` が `merged` か `none` であること。project を持たないタスクは `done` だけでよい。つまり「終わって、既定ブランチに入った」である。依存先が `held` などで止まっている間は待ち続ける。
+- 例外が一つある。依存先が PR を出してマージを待っている (`pr_open`) ときは、マージを待たずに始め、依存先のブランチの上に積む (N3 の回答。8.3)。
+- 判定するのは、依存先の取り込みが終わったとき、project のないタスクが `done` になったとき、依存先が PR を出したとき、PR のマージを検出したとき、`task_start` が呼ばれたとき、起動時、である。全部の依存が解けていて `hold` が 0 なら、状態を `queued` にして今のキューに入れる。ここから先は普通のタスクと同じで、worktree は依存先の取り込みを含む既定ブランチから作られる。
 - 始めるとき、最初の指示の前に、依存先ごとの 1 行 (`#61 <題>: <報告の outcome の先頭>`) をハーネスが足す。依存先が何をしたかを、メインエージェントが指示文に書き写さずに済む。
 - 依存先が `failed` か `cancelled` になったら、待っているタスクは始めず、メインエージェントに system input で 1 回知らせる (`Task #63 waits for #61, which failed.`)。メインエージェントは、依存先を直して再開するか、`task_start` の `ignore_after` で始めるか、取り消すかを決める。依存先が `conflict`、`hook_failed`、`pr_closed` のときは、その知らせが別に届くので、待ちの側からは重ねて知らせない。
 - 依存を付けられるのは作るときだけにする。相手は既にあるタスクなので、循環はできない。付け替えたいときは、取り消して作り直す (まだ始まっていないので失うものがない)。
@@ -255,7 +257,7 @@ CREATE TABLE project_hooks (
 | `task_start` | `id`、`ignore_after` (省略可) | `waiting` のタスクの `hold` を外す。依存が残っていれば待ち続ける。`ignore_after: true` なら依存を消して始める |
 | `task_move` | `id`、`project` (`null` で Bot の作業ディレクトリへ) | タスクの作業場所を変える (4.2) |
 | `task_get` | 既存 | 返す JSON に `project`、`branch`、`worktree`、`merge_state`、`after`、PR の URL、既定ブランチとの commit 数の差、差分の要約 (`git diff --stat`) を足す |
-| `task_merge` | `id`、`integrate` (省略可) | `held`、`conflict`、`hook_failed`、`blocked`、`pr_closed` のタスクの取り込みをやり直す。`integrate` を渡すと、そのタスクの取り込み方を変えてからやり直す。`pr_open` のタスクに呼ぶと、PR をマージする (8.2) |
+| `task_merge` | `id`、`integrate` (省略可) | `held`、`conflict`、`hook_failed`、`blocked`、`pr_closed` のタスクの取り込みをやり直す。`integrate` を渡すと、そのタスクの取り込み方を変えてからやり直す。`pr_open` のタスクに呼ぶと、自動マージの依頼をやり直す (8.2)。`pr_closed` の依存先に積んだタスクに呼ぶと、既定の基点へ付け替える (8.3) |
 
 `task_create` の `project_id` は `project` に置き換える。Bot が id を調べる一手間をなくし、「リポジトリのパスを指示文に書く」今の癖から「`project` に渡す」へ移しやすくするためである。
 メインエージェントのプロンプト (`prefix.rs`) には、「リポジトリでの作業は指示文にパスを書かず `project` で渡す。そうするとタスクは専用の worktree で動く」と書く。あわせて、登録済みの project の名前とパスの一覧をプレフィックスに入れる (件数が少ないので全件)。
@@ -343,7 +345,7 @@ init の手順は次のとおりにする。
 6. cwd を worktree にしてターンを始める。
 
 再開するターンでは、worktree が残っていればそれを使う。片付け済みなら、ブランチが残っていればそこから、なければ既定ブランチから作り直す。
-ターンの最初に、worktree がきれいで既定ブランチが `base_sha` より進んでいれば、`git rebase <default_branch>` で追いつかせる。衝突したら中止して、そのまま始める (取り込みのときに改めて扱う)。
+ターンの最初に、worktree がきれいで基点が `base_sha` より進んでいれば、`git rebase --onto <基点> <base_sha>` で追いつかせる。衝突したら中止して、そのまま始める (取り込みのときに改めて扱う)。
 
 `isolation` が `none` のタスクは、project のチェックアウトを cwd にする。worktree もブランチも作らない。プロンプトには「このチェックアウトは他のタスクと共有している。ファイルを変えない」と書く。調査や設計だけのタスク向けである (D13 の回答)。
 
@@ -387,7 +389,7 @@ git の管理情報を書き換える短い操作 (worktree の作成と削除�
 2. worktree に未コミットの変更があれば、取り込みは commit 済みの分だけで進め、引き渡しの文面に「未コミットの変更が worktree に残っている」と足す。ハーネスが勝手に commit することはしない。
 3. ブランチが基点より進んでいなければ `none` で終わる。
 4. 取り込みのロックを取る。
-5. worktree で `git rebase <基点>` を行う。衝突したら 5.5 へ。
+5. worktree で `git rebase --onto <基点> <base_sha>` を行う。衝突したら 5.5 へ。`--onto` と `base_sha` を使うのは、基点の側が rebase や squash で書き換わっていても、自分の commit だけを載せ替えるためである。
 6. `pre_merge` のフックを、worktree で順番に走らせる。失敗したら 5.5 へ。
 7. 取り込み方が `pr` なら、ここから 8.1 の手順 (push と PR) に進む。
 8. リポジトリごとのロックの中で、本体のチェックアウトに対して `git merge --ff-only harness/task-<id>` を行う。その前に、本体が既定ブランチをチェックアウトしていることを確かめる。
@@ -446,7 +448,7 @@ rebase が衝突したら、ハーネスは `git rebase --abort` で戻し、同
 worktree を消す (`git worktree remove --force` と `git worktree prune`) のは次のときである。
 
 - タスクが `done` で、`merge_state` が `merged` か `none` で、そのタスクの未解決のキュー (`queued` か `taken`) がないとき。取り込みの直後か、最後の 1 件が解決されたときに消す。ブランチも消す (D12 の回答)。
-- タスクが `done` で `merge_state` が `pr_open` で、未解決のキューがないとき。PR は何日も開いたままになりうるので、worktree だけ消してブランチは残す。再開されたらブランチから作り直す。
+- タスクが `done` で `merge_state` が `pr_open` か `stacked` で、未解決のキューがないとき。PR は開いたままになりうるので、worktree だけ消してブランチは残す。再開や積み直しのときは、ブランチから作り直す。
 - タスクが `cancelled` か `failed` になってから 24 時間たったとき。未取り込みの commit があればブランチは残し、なければ消す。
 - `task_move` で別の project に移したとき。
 - 起動時に、どのタスクにも結び付いていない worktree が置き場にあれば消す。
@@ -540,7 +542,7 @@ project の記憶は、今の記憶ビューの対象の切り替えに project 
 右のトレイのタブ (タスク、判断待ち) は #48 のままにする。足すのは次だけである。
 
 - タスクの行のメタ情報 (id、経過時間の並び) に project の名前を文字で足す。色の付いたチップにはしない。
-- `merge_state` が `conflict`、`hook_failed`、`blocked`、`held`、`pr_open`、`pr_closed` のときだけ、同じメタ情報の並びにその語を出す。`merged` と `none` は何も出さない。色に意味を持たせず、語で示す。
+- `merge_state` が `conflict`、`hook_failed`、`blocked`、`held`、`pr_open`、`stacked`、`pr_closed` のときだけ、同じメタ情報の並びにその語を出す。`merged` と `none` は何も出さない。色に意味を持たせず、語で示す。
 - `waiting` のタスクは、タスクのタブの中で、動いているタスクの下にまとめて並べる。行の形はほかのタスクと同じで、メタ情報に `#61 #62 の後` (依存があるとき) か `未開始` (`start: false` のとき) を出す。専用の画面やボードは作らない。
 - `waiting` のタスクを開くと、タスクの画面に保存された指示が出る。ヘッダーに「開始」を一つ置く (`task_start` と同じ。依存が残っていれば、依存を無視して始めるかをその場で確かめる)。入力欄からの送信は指示への追記になる。
 - タスクの画面 (`TaskView`) のヘッダーのメタ情報に、project、ブランチ、取り込みの状態、PR へのリンクを足す。
@@ -585,26 +587,74 @@ GitHub とのやり取りは、今と同じく `gh` コマンドで行う。ト�
 
 1. `git push --force-with-lease <remote> harness/task-<id>`。ターンごとに rebase するので、2 回目からは強制の push になる。
 2. PR がまだなければ `gh pr create --head harness/task-<id> --base <default_branch>` で作る。題はタスクの題、本文は報告の outcome と `Task #<id>`、ひも付いた issue があれば `Closes #<n>` である。既にあれば push だけで PR は更新される。
-3. `merge_state` を `pr_open` にし、`pr_number` と `pr_url` を書く。引き渡しの文面に `Opened PR <url>.` か `Updated PR <url>.` を足す。
-4. push か PR の作成に失敗したら `blocked` にして、`gh` の出力を文面に足す。
+3. `merge_state` を `pr_open` にし、`pr_number` と `pr_url` を書く。
+4. PR の base が既定ブランチなら、自動マージを頼む (8.2)。
+5. 引き渡しの文面に `Opened PR <url>.` か `Updated PR <url>.` と、自動マージの結果 (`merged`、`auto-merge enabled`、できなかった理由) を足す。
+6. push か PR の作成に失敗したら `blocked` にして、`gh` の出力を文面に足す。
 
 `pre_merge` のフックは push の前に走る。`post_merge` は、マージを検出して本体を進めたあとに走る。
 
 ### 8.2 PR のマージと検出
 
-ハーネスは PR を自分からはマージしない (判断事項 N1)。マージは GitHub の側で行うか、メインエージェントが `pr_open` のタスクに `task_merge` を呼ぶ (`gh pr merge <n> --rebase --delete-branch` を行う)。
+`pre_merge` が通って PR を出したら、ハーネスがそのまま自動マージを頼む (N1 の回答)。
 
-`pr_open` のタスクがある間だけ、5 分ごと (設定 `github_poll_secs`、既定 300) に `gh pr view <n> --json state,mergedAt,mergeCommit,reviewDecision` を読む。`task_merge` の直後と、そのタスクの画面を開いたときにも読む。
+- 呼ぶのは `gh pr merge <n> --auto <方式>` である。GitHub の側に必須のチェックやレビューがあれば、それが済んだ時点で GitHub がマージする。なければ、その場でマージされる。
+- 方式は、リポジトリが許しているものから rebase、squash、merge の順に選ぶ (`gh repo view --json rebaseMergeAllowed,squashMergeAllowed,mergeCommitAllowed`。結果は project ごとに覚えておく)。履歴を一直線に保つためである。
+- リポジトリが自動マージを許していない、または「必須の条件がないので自動マージにできない」と断られたら、`--auto` を外して直接マージする。それも断られたら (レビューが要る、衝突している)、`pr_open` のままにして、理由をメインエージェントへの文面に足す。
+- `--delete-branch` は付けない。リモートのブランチは、上に積んだタスクの付け替え (8.3) が済んでからハーネスが消す。
+- つまり、人の目を通したいリポジトリでは、GitHub の branch protection で必須のレビューかチェックを設定する。設定がなければ、`pr` は「GitHub を経由する `local`」として動く。
+- `hold_merge` が true のターンでは、push も PR も行わない。
+- `pr_open` のタスクへの `task_merge` は、この自動マージの依頼をやり直す。
 
-- マージされていたら、`git fetch` し、本体が既定ブランチにいて fast-forward できるなら `git merge --ff-only <remote>/<default_branch>` で本体を進める。できなければ (ローカルにだけある commit がある、未コミットの変更が重なる)、本体は触らず、その旨を文面に足す。`merge_state` を `merged` にし、`post_merge` を走らせ、ローカルのブランチを消し (`-D`。squash でマージされると未マージに見えるため)、待っているタスクを判定し、メインエージェントに `PR <url> was merged.` を system input で渡す。
+`pr_open` のタスクがある間だけ、5 分ごと (設定 `github_poll_secs`、既定 300) に `gh pr view <n> --json state,mergedAt,mergeCommit,reviewDecision,statusCheckRollup` を読む。自動マージを頼んだ直後、`task_merge` の直後、そのタスクの画面を開いたときにも読む。
+
+- マージされていたら、`git fetch` し、本体が既定ブランチにいて fast-forward できるなら `git merge --ff-only <remote>/<default_branch>` で本体を進める。できなければ (ローカルにだけある commit がある、未コミットの変更が重なる)、本体は触らず、その旨を文面に足す。`merge_state` を `merged` にし、`post_merge` を走らせ、上に積んだタスクの基点を付け替え (8.3)、ローカルとリモートのブランチを消し (ローカルは `-D`。squash でマージされると未マージに見えるため)、待っているタスクを判定し、メインエージェントに `PR <url> was merged.` を system input で渡す。その場でマージされたときは、この知らせを引き渡しの文面にまとめる。
 - マージされずに閉じられていたら、`pr_closed` にしてメインエージェントに知らせる。ブランチは残す。
-- レビューで変更を求められたら (`reviewDecision` が `CHANGES_REQUESTED` に変わったら)、メインエージェントに 1 回知らせる。タスクへの指示はメインエージェントが `task_message` で行う (判断事項 N2)。指示を受けたタスクがターンを終えると、同じ PR に push される。
+- レビューで変更を求められたら (`reviewDecision` が `CHANGES_REQUESTED` に変わったら)、または必須のチェックが失敗したら、メインエージェントに 1 回知らせる。タスクへの指示はメインエージェントが `task_message` で行う (N2 の回答)。指示を受けたタスクがターンを終えると、同じ PR に push され、自動マージの依頼はそのまま生きている。
 
-`after` で `pr` のタスクを待っているタスクは、PR がマージされるまで始まらない (判断事項 N3)。
+### 8.3 PR を待つ依存先の上に積む
 
-### 8.3 GitHub Issues
+`after` の依存先が PR を出してマージを待っている間に、待つ側のタスクを始める (N3 の回答)。必須のレビューがあるリポジトリでは PR が何時間も開くので、その間も後続の作業を進めるためである。
 
-issue という入れ物はハーネスからなくしたので、GitHub Issues の鏡を持つことはしない。タスクに番号をひも付けるだけにする (判断事項 N4)。
+始める条件:
+
+- 依存先のうち、まだ既定ブランチに入っていないものが 1 件だけで、それが `pr_open` であること。ほかの依存先は 3.4 の条件 (`done` で `merged` か `none`) を満たしていること。
+- `pr_open` の依存先が 2 件以上あるときは、1 件に減るまで待つ。二つのブランチの上に同時には積めないからである。
+- 判定の点に「依存先が PR を出したとき」を足す。
+
+積み方:
+
+- 待つ側のタスクの `base_ref` に `harness/task-<依存先>` を入れ、worktree をそのブランチの先頭から作る。`base_sha` はその先頭である。
+- サブエージェントのプロンプトには、「このブランチは、まだマージされていない task #<依存先> の PR の上に積んである。依存先の commit は自分の変更ではない」と足す。
+- ターンの終わりの取り込みは 5.4 と同じ手順で、基点が依存先のブランチになる。rebase と `pre_merge` のあとは、取り込み方で分かれる。
+  - `pr` のタスク: push し、PR を `--base harness/task-<依存先>` で作る (積んだ PR)。GitHub では自分の commit だけが差分に出る。自動マージは頼まない (頼むと依存先のブランチにマージされてしまう)。`merge_state` は `pr_open` になる。
+  - `local` のタスク: 既定ブランチには入れない (依存先の未マージの commit まで入ってしまう)。`merge_state` を `stacked` にして、依存先のマージを待つ。
+- 積んだタスクの上に、さらに別のタスクを積める。条件は同じである。
+
+依存先が直されたとき (積み直し):
+
+- 依存先のタスクが再開され、ターンの終わりにブランチが書き換わって push されたら、ハーネスはその上に積んだタスクを順に積み直す。
+- 積み直しは `git rebase --onto <依存先の新しい先頭> <base_sha>` である。`base_sha` (前に積んだときの依存先の先頭) を使うので、依存先が rebase で commit を作り直していても、自分の commit だけが載せ替わる。
+- 積んだタスクのターンが走っている間は触らない。そのターンの終わりの取り込みが同じ rebase を行う。
+- 走っていなければ、ハーネスがその場で行う (worktree が片付け済みならブランチから作り直す)。きれいに載ったら `pre_merge` を走らせ、`pr` なら push する。ターンは回さない。メインエージェントへは、依存先の引き渡しの文面に `Restacked #63 on #61.` を 1 行足すだけにする。
+- 衝突したか `pre_merge` が失敗したら、5.5 と同じく、積んだタスクに system input を送ってターンを回す。回数の数え方も同じである。
+- 連鎖 (A の上に B、B の上に C) では、B の積み直しが終わって B のブランチが変わった時点で C を積み直す。
+
+依存先がマージされたとき (基点の付け替え):
+
+1. 8.2 のマージの検出の中で、依存先のリモートのブランチを消す前に行う。
+2. 積んだタスクの `base_ref` を NULL に戻す。基点は既定の基点 (`pr` なら fetch した `<remote>/<default_branch>`、`local` なら進めたあとの既定ブランチ) になる。
+3. `git rebase --onto <新しい基点> <base_sha>` で載せ替える。依存先が squash でマージされていても、`base_sha` より前の commit は載せないので、依存先の変更が二重にならない。
+4. `pre_merge` を走らせる。
+5. `pr` のタスクは、push してから `gh pr edit <n> --base <default_branch>` で PR の base を付け替え、ここで自動マージを頼む。`local` のタスクは、5.4 の手順 8 から先 (fast-forward) へ進み、`stacked` から `merged` になる。
+6. 積んだタスクのターンが走っている間は、`base_ref` だけを戻しておき、残りはそのターンの終わりの取り込みに任せる。
+7. 衝突と `pre_merge` の失敗は、積み直しと同じく、そのタスクに戻す。
+
+依存先の PR がマージされずに閉じられた (`pr_closed`) ときは、積んだタスクは動かさない。メインエージェントへの知らせに、上に積んでいるタスクの番号を足す。メインエージェントは、依存先を直して出し直すか、積んだタスクを取り消すか、`task_merge` で既定の基点に付け替えるか (`base_sha` より後の自分の commit だけを載せる) を決める。
+
+### 8.4 GitHub Issues
+
+issue という入れ物はハーネスからなくしたので、GitHub Issues の鏡を持つことはしない。タスクに番号をひも付けるだけにする (N4 の回答)。
 
 - `task_create` の `github_issue: <n>` で、タスクに issue の番号を持たせる (`tasks.github_issue`)。project に `github_repo` が要る。
 - 同じ project で、同じ番号を持つ取り消されていないタスクが既にあれば、新しく作らずにそのタスクを返す。取り込みを何度走らせても重ならない。
@@ -620,7 +670,7 @@ issue という入れ物はハーネスからなくしたので、GitHub Issues 
 1. `projects` を新しい列で作り直す (0 件なので DROP して CREATE でよい。念のため、行があれば `name`、`path`、`default_branch`、`bot_id`、`created_at` だけを写す)。
 2. `threads` を `issue_id` なしで作り直し、行を写す。
 3. `issues`、`issue_deps`、`issue_comments`、`issue_transitions` を DROP する。
-4. `tasks` に `isolation`、`worktree`、`branch`、`base_sha`、`merge_state`、`merged_sha`、`integrate`、`pr_number`、`pr_url`、`github_issue`、`hold` を足す (`ADDED_COLUMNS`)。
+4. `tasks` に `isolation`、`worktree`、`branch`、`base_sha`、`base_ref`、`merge_state`、`merged_sha`、`integrate`、`pr_number`、`pr_url`、`github_issue`、`hold` を足す (`ADDED_COLUMNS`)。
 5. `task_deps` と `project_hooks` を作る。
 6. 統計の `issue_id` の列と索引を消す。
 7. `memory_triggers` の `issue` の行を片付ける。
@@ -693,14 +743,15 @@ role は Bot のロール表の名前である。`slow` は強くて深いモデ
 | 2 | P1 | 登録の検証 (4.1) と `git init` (4.3)、`project_list`、`project_create`、`project_update` のツール、登録の通知 | `projects.rs` (検証)、`tools/projects.rs`、`tools/mod.rs`、`notify.rs`、`i18n.rs` | R1。W1 と並行できる | default |
 | 2 | T1 | `task_create` の `project` と `worktree`、`task_move`、`task_merge`、`task_get` の拡張、メインのプロンプトと project の一覧 | `tools/tasks.rs`、`prefix.rs`、`tasks.rs` (小さく) | W1、P1 | default |
 | 2 | G1 | 関門: `reload rust` で反映し、my-harness を project として登録する。二つのタスクを同時に動かして、取り込み、衝突、`blocked`、片付けを確かめる | なし | T1 | メインエージェント |
-| 3 | A1 | `waiting`、`start: false`、`after`、`task_start`、依存の判定と知らせ、最初の入力への依存先の 1 行 | `tasks.rs`、`tools/tasks.rs`、`commands/tasks.rs` | G1 | slow |
+| 3 | A1 | `waiting`、`start: false`、`after`、`task_start`、依存の判定と知らせ、最初の入力への依存先の 1 行。判定は「依存先ごとの状態から、始めるか、どの基点で始めるかを返す」一つの関数にまとめ、GH2 が `pr_open` の枝を足せるようにする | `tasks.rs`、`tools/tasks.rs`、`commands/tasks.rs` | G1 | slow |
 | 3 | A2 | UI: トレイの待ちのタスクの並び、タスクの画面の「開始」。タスクの行とヘッダーのメタ情報、差分のタブ、`task_diff` | `views/TaskView.tsx`、`api.ts`、`i18n/*`、`commands/tasks.rs` | G1 (A1 とは 9.1 が契約) | default |
 | 3 | H1 | フック: `hooks.rs` (CRUD と実行)、取り込みと worktree の作成への差し込み、`project_hook_*` のツール、コマンド、サブのプロンプトへの一覧、設定の project の節のフックの欄 | `hooks.rs`、`worktree.rs`、`tasks.rs`、`tools/projects.rs`、`prefix.rs`、`commands/projects.rs`、`views/Settings.tsx` | G1 | slow |
 | 3 | S1 | worktree の数と容量の表示、個別の削除、残りブランチの削除 (コアと UI)。最初に `ATTR_CMNEXT_PRIVATESIZE` で容量が取れるかを確かめる | `worktree.rs` (一覧と容量)、`commands/projects.rs`、`views/Settings.tsx` | G1 | default |
 | 3 | M1 | 記憶: サブのプレフィックスに project の記憶、並べ順、トリガーの `merged` | `memory.rs`、`prefix.rs` | G1 | default |
 | 3 | D1 | 文書: roadmap の M16、handoff の更新。my-harness の project の記憶 (検査、reload、`cargo clean` の決まり) を書く | `docs/` | G1 | smol |
-| 3 | GH1 | GitHub: 新しい `github.rs` (push、PR、状態の読み取り、マージ、ポーリング)、`integrate` と `github_issue`、`task_merge` の PR の枝、`pr` の基点、PR と issue のリンクの表示 | `github.rs`、`worktree.rs`、`tasks.rs`、`tools/tasks.rs`、`tools/projects.rs`、`lib.rs` (ポーリングの起動)、`views/TaskView.tsx` | H1 (フックの差し込みと同じ場所を触る)、A1 (待ちの判定を呼ぶ) | slow |
-| 4 | G2 | 実環境の確認: フックを my-harness に置いて試す。捨ててよい GitHub のリポジトリで PR の一巡 (作成、更新、マージの検出、閉じられたとき) を試す。`after` の連鎖を試す | なし | 段階 3 の全部 | メインエージェントと default |
+| 3 | GH1 | GitHub: 新しい `github.rs` (push、PR の作成と更新、自動マージの依頼と方式の選択と直接マージへの切り替え、状態の読み取り、ポーリング、マージの検出と本体の fast-forward、ブランチの削除)、`integrate` と `github_issue`、`task_merge` の PR の枝、`pr` の基点、PR と issue のリンクの表示 | `github.rs`、`worktree.rs`、`tasks.rs`、`tools/tasks.rs`、`tools/projects.rs`、`lib.rs` (ポーリングの起動)、`views/TaskView.tsx` | H1 (フックの差し込みと同じ場所を触る) | slow |
+| 3 | GH2 | 積み上げ (8.3): `pr_open` の依存先での開始と `base_ref`、積んだ PR (`--base`、自動マージなし)、`local` の `stacked`、依存先が直されたときの積み直し、マージされたときの基点の付け替えと `gh pr edit --base`、連鎖、`pr_closed` の知らせ、サブのプロンプトの 1 行 | `worktree.rs`、`github.rs`、`tasks.rs`、`prefix.rs` | GH1、A1 | slow |
+| 4 | G2 | 実環境の確認: フックを my-harness に置いて試す。捨ててよい GitHub のリポジトリで PR の一巡を試す (作成、更新、必須の条件がないときのその場のマージ、branch protection があるときの自動マージ、自動マージを許していないリポジトリ、閉じられたとき)。積み上げを試す (2 段の連鎖、依存先の修正での積み直し、squash でのマージのあとの付け替え)。`after` の連鎖を試す | なし | 段階 3 の全部 | メインエージェントと default |
 | 5 | C1 | `target` のハッシュが増え続ける原因の調査 (メインエージェントが起こす)。動いているタスクがなくなったときの、最後の `reload rust` のタスクでの `cargo clean` | なし | いつでも | default |
 | 後 | | フックの「既定ブランチが動いたときだけ」の条件、二つ目の dev (データディレクトリの差し替え)、PR のレビューコメントをタスクへ自動で戻すこと | | | |
 
@@ -708,17 +759,18 @@ role は Bot のロール表の名前である。`slow` は強くて深いモデ
 
 - 段階 0 と 1: V0、R1、U1 の三つを同時に動かせる。R1 と U1 は 9.1 のコマンドの形を契約にして、互いを待たない。U1 が先に入っても、コマンドがない間は project の節が空になるだけである。
 - 段階 2: W1 と P1 を同時に動かせる (`projects.rs` は P1 だけ、`tasks.rs` と `prefix.rs` は W1 だけが触る)。T1 はその二つのあとに 1 本で行う。
-- 段階 3: A1、A2、H1、S1、M1、D1 を同時に動かせる。全員が worktree で動くので、`tasks.rs`、`worktree.rs`、`Settings.tsx` の重なりは rebase で解く。GH1 だけは H1 と A1 のあとにする。取り込みの手順の同じ場所に枝を足すので、並べると衝突が意味の上でも起きやすいからである。
+- 段階 3: A1、A2、H1、S1、M1、D1 を同時に動かせる。全員が worktree で動くので、`tasks.rs`、`worktree.rs`、`Settings.tsx` の重なりは rebase で解く。GH1 は H1 のあとにする。取り込みの手順の同じ場所に枝を足すので、並べると衝突が意味の上でも起きやすいからである。GH2 は GH1 と A1 のあとに 1 本で行う。
 - 同時に動かす数は `max_concurrent_tasks` (今 4) に収まる。段階 3 の 6 本は、4 本と 2 本に分かれて流れる。
 
 テストは、`worker.rs` と `projects.rs` にある一時リポジトリのテスト用の関数 (`temp_repo`) を `worktree.rs` に移して使う。
 最低限、次を自動テストにする。
 
-- W1: 二つのタスクが別のファイルを変えて両方取り込まれる。同じ行を変えて、後のタスクに衝突の system input が届く。本体に重なる未コミットの変更があると `blocked` になる。`hold_merge` で取り込まれない。片付けの条件。
+- W1: 二つのタスクが別のファイルを変えて両方取り込まれる。同じ行を変えて、後のタスクに衝突の system input が届く。本体に重なる未コミットの変更があると `blocked` になる。`hold_merge` で取り込まれない。片付けの条件。基点の側が書き換わっても (`base_sha` より前の commit が別のハッシュになっても)、`--onto` の rebase で自分の commit だけが載る。
 - P1: 検証 4.1 の各項目。4.3 の各項目 (物置の名前、子孫の `.git`、大きさ、大きいファイル)。`git init` のあとに worktree が作れる。失敗したら元に戻る。
 - A1: 依存先が取り込まれたら始まる。依存先が失敗したら始まらず、知らせが 1 回届く。`start: false` は `task_start` まで始まらない。
 - H1: `pre_merge` の失敗で取り込まれず、タスクに戻る。2 回で `hook_failed` になる。制限時間。`post_merge` の失敗で取り込みが戻らない。
-- GH1: `gh` を偽のコマンドに差し替えて、PR の作成、更新、マージの検出、閉じられたときの状態の遷移を確かめる。ローカルの bare リポジトリをリモートにして push を確かめる。
+- GH1: `gh` を偽のコマンドに差し替えて、PR の作成、更新、自動マージの依頼、断られたときの直接マージへの切り替え、マージの検出、閉じられたときの状態の遷移を確かめる。ローカルの bare リポジトリをリモートにして push を確かめる。
+- GH2: 依存先が `pr_open` になったら始まり、依存先のブランチから worktree ができる。`pr_open` の依存先が 2 件なら始まらない。依存先のブランチを書き換えると積み直される。衝突したらタスクに戻る。依存先を squash でマージした形にして付け替えると、依存先の変更が二重にならない。`local` のタスクが `stacked` から `merged` になる。
 
 ## 11. 判断事項
 
@@ -745,18 +797,27 @@ role は Bot のロール表の名前である。`slow` は強くて深いモデ
 | D17 | my-harness の `reload` | タスクは呼ばない。取り込みのあとにメインエージェントが行う | 5.8 |
 | D18 | `target` の古い成果物 | 原因の調査は別タスク。削除は、動いているタスクがなくなったときの最後の `reload rust` のタスクで `cargo clean` | 5.8、10 章の C1 |
 
-### 11.2 新しく生じた判断事項
+### 11.2 決まったこと (キュー #29 の回答)
 
-回答を設計に落とす中で、ユーザーに決めてもらう点が新しく出た。どれも、おすすめのまま実装を始められる。
+| id | 問い | 決まったこと | 反映した場所 |
+|---|---|---|---|
+| N1 | PR を誰がマージするか | b: `pre_merge` が通ったら自動でマージする (`gh pr merge --auto`) | 8.1、8.2 |
+| N2 | PR のレビューで変更を求められたとき | a: メインエージェントに知らせるだけ | 8.2 |
+| N3 | `after` の依存先が PR を待っているとき | b: PR を出した時点で始め、依存先のブランチの上に積む。積み直しと基点の付け替えを行う | 3.4、8.3 |
+| N4 | GitHub Issues との同期の形 | a: 番号のひも付けだけ | 8.4 |
+| N5 | `git init` の最初の commit | a: `.gitignore` で外したもの以外を全部。しきい値は 5,000 ファイル、200 MB、1 ファイル 50 MB | 4.3 |
+| N6 | 取り込みの直列化 | a: project ごとに 1 件ずつ | 5.4 |
+
+### 11.3 新しく生じた判断事項
+
+N1 と N3 を設計に落とす中で出た点である。どれも、おすすめのまま実装を始められる。
 
 | id | 問い | 選択肢 | おすすめ |
 |---|---|---|---|
-| N1 | PR を誰がマージするか | a: ハーネスは自分からはマージしない。GitHub の側か、メインエージェントの `task_merge` で行い、ハーネスは検出する / b: `pre_merge` が通ったら自動でマージする (`gh pr merge --auto`) / c: GitHub の側だけ (`task_merge` でもマージしない) | a。PR を選ぶのは人の目を通したいときなので、自動でマージすると `local` と変わらなくなる |
-| N2 | PR のレビューで変更を求められたとき | a: メインエージェントに知らせるだけ。指示はメインエージェントが出す / b: レビューのコメントをタスクに自動で戻してターンを回す / c: 何もしない | a。コメントの読み取りと重複の管理が要る b は、使ってみてから足す |
-| N3 | `after` の依存先が PR を待っているとき | a: PR がマージされるまで待つ / b: PR を出した時点で始め、依存先のブランチの上に積む | a。b は基点の付け替えが要り、依存先が直されるたびに積み直しになる |
-| N4 | GitHub Issues との同期の形 | a: タスクに番号をひも付けるだけ。取り込みは Bot が `gh issue list` を読んで `start: false` のタスクを作る。PR に `Closes` を入れる / b: ハーネスが定期的に、ラベルの付いた issue を待ちのタスクとして取り込む / c: 作らない | a。issue の鏡を持たないので、二つ目の窓口にならない |
-| N5 | `git init` の最初の commit に何を入れるか | a: `.gitignore` で外したもの以外を全部 / b: 空の commit だけにして、ファイルは追跡しない | a。b だと worktree にファイルが現れず、タスクが作業できない。大きさのしきい値 (5,000 ファイル、200 MB、1 ファイル 50 MB) を変えたいときもここで言ってもらう |
-| N6 | 取り込みを project ごとに 1 件ずつにするか | a: 1 件ずつ (フックの間、ほかの取り込みは待つ) / b: 並べて走らせ、既定ブランチが動いていたら rebase とフックをやり直す | a。検査した組み合わせがそのまま入る。重いフックを置くと引き渡しが順番待ちになるが、作業のターンは止まらない |
+| M1 | 自動マージの方式 | a: リポジトリが許すものから rebase、squash、merge の順に選ぶ / b: 常に squash / c: project ごとに設定する | a。`local` と同じ一直線の履歴になり、設定が増えない |
+| M2 | 必須の条件がなく `--auto` が使えないリポジトリ | a: その場で直接マージする / b: PR を開いたままにして、マージは人か `task_merge` に任せる | a。N1 の回答 (通ったらマージ) に沿う。人の目を通したいリポジトリは branch protection で止める |
+| M3 | `pr_open` の依存先が 2 件以上あるタスク | a: 1 件に減るまで待つ / b: 依存先のブランチを合わせた一時のブランチを作って積む | a。b は付け替えの手順が依存先の数だけ複雑になる |
+| M4 | 依存先が直されたときの積み直しを誰が行うか | a: ハーネスが自動で行い、衝突かフックの失敗のときだけタスクに戻す / b: 毎回タスクのターンを回して確かめさせる | a。きれいに載る場合にトークンを使わない |
 
 ## 12. 未確認の点とリスク
 
@@ -774,3 +835,7 @@ role は Bot のロール表の名前である。`slow` は強くて深いモデ
 - `bash` の本体パスの拒否は文字列の一致で、すり抜けも誤検出もありうる。
 - R1 は消す範囲が広い (約 30 ファイルに参照がある)。データが 0 件なので実害は出にくいが、統計とカレンダーの表示は目で確かめる。
 - worktree が動き出すまでの段階 1 と 2 は、今と同じ干渉の中で作業することになる。
+- 自動マージの `gh pr merge --auto` が、必須の条件のないリポジトリでその場でマージするか、エラーを返すかは、`gh` と GitHub の設定による。どちらでも動くように直接マージへの切り替えを入れたが、実際の振る舞いは G2 で確かめる。
+- 必須の条件のないリポジトリでは、`pr` はすぐにマージされる。人の目を通すかどうかは、ハーネスではなく GitHub の branch protection が決める。
+- 積み上げは、手順が多い (積み直し、付け替え、連鎖、走っているターンとの兼ね合い)。GH2 が一番壊れやすいので、自動テストを厚くし、G2 で本物の GitHub でも確かめる。
+- 積んだ PR の base を付け替える前に依存先のリモートのブランチが消えると (GitHub の「マージ後にブランチを消す」設定)、GitHub が積んだ PR を自動で付け替えるか、閉じる。閉じられたら `pr_closed` になるので、`task_merge` で出し直す。
