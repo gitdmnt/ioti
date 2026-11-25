@@ -96,6 +96,18 @@ export interface Memory {
   source: string; created_at: number; updated_at: number; expires_at: number | null; last_used_at: number | null;
   hit_count: number; invalidate_note: string; stale: boolean;
 }
+/** Structured trigger: when target_kind:target_id emits `event`, `action` applies once (expire → search, review → stale). */
+export interface MemoryTrigger { id: number; memory_id: number; target_kind: "task" | "issue" | "memory"; target_id: number; event: string; action: "expire" | "review" }
+export const TRIGGER_EVENTS: Record<MemoryTrigger["target_kind"], string[]> = {
+  task: ["done", "failed", "ended"],
+  issue: ["closed", "merged", "done"],
+  memory: ["changed", "removed"],
+};
+/** Estimated tokens: rendered, budget, and what showing every memory of the section would take. */
+export interface MemoryMeter { used: number; budget: number; wanted: number }
+export interface MemoryUsage { total: MemoryMeter; pinned: MemoryMeter; ranked: MemoryMeter; index: MemoryMeter; project: MemoryMeter; hidden: number }
+export interface ConsolidateReport { merged: number; rewritten: number; retitled: number; demoted: number; promoted: number; rejected: number; log_id: number }
+export interface MemoryPatch { text?: string; visibility?: MemoryVisibility; title?: string; invalidate_note?: string; expires_at?: number | null }
 export interface Routine { id: number; bot_id: number; cron: string; prompt: string; enabled: boolean; last_run_at: number | null }
 export interface RoutineInput { bot_id: number; cron: string; prompt: string; enabled: boolean }
 
@@ -180,8 +192,18 @@ export const api = {
   memoryAdd: (scope: Scope, visibility: MemoryVisibility, text: string, title?: string | null, expiresAt?: number | null) =>
     invoke<number>("memory_add", { scope, visibility, text, title: title || null, expiresAt: expiresAt ?? null }),
   /** Omitted fields stay as they are. */
-  memoryUpdate: (id: number, patch: { text?: string; visibility?: MemoryVisibility; title?: string }) =>
-    invoke<void>("memory_update", { id, text: patch.text ?? null, visibility: patch.visibility ?? null, title: patch.title ?? null }),
+  /** Any update clears `stale`; `{}` marks a memory reviewed. `expires_at: null` clears the expiry. */
+  memoryUpdate: (id: number, patch: MemoryPatch) =>
+    invoke<void>("memory_update", {
+      id, text: patch.text ?? null, visibility: patch.visibility ?? null, title: patch.title ?? null,
+      invalidateNote: patch.invalidate_note ?? null, setExpiry: "expires_at" in patch, expiresAt: patch.expires_at ?? null,
+    }),
+  memoryUsage: (scope: Scope) => invoke<MemoryUsage>("memory_usage", { scope }),
+  memoryTriggers: (scope: Scope) => invoke<MemoryTrigger[]>("memory_triggers", { scope }),
+  memoryTriggerAdd: (memoryId: number, target: string, event: string, action: MemoryTrigger["action"]) =>
+    invoke<void>("memory_trigger_add", { memoryId, target, event, action }),
+  memoryTriggerDelete: (id: number) => invoke<void>("memory_trigger_delete", { id }),
+  memoryConsolidate: (botId: number) => invoke<ConsolidateReport>("memory_consolidate", { botId }),
   memoryDelete: (id: number) => invoke<void>("memory_delete", { id }),
   memorySearch: (scope: Scope, query: string, visibility?: MemoryVisibility | null) =>
     invoke<Memory[]>("memory_search", { scope, query, visibility: visibility ?? null, limit: 100 }),
