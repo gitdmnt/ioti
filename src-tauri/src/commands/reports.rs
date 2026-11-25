@@ -57,7 +57,14 @@ pub async fn form_explain(state: State<'_, AppState>, id: i64, asks: Vec<Ask>) -
     Ok(forms::explain(&state.core, id, &asks)?)
 }
 
+/// One form (any status): the tray reads a form that closed while it was shown.
+#[tauri::command]
+pub fn form_get(state: State<'_, AppState>, id: i64) -> Res<Form> {
+    Ok(forms::get(&state.core, id)?)
+}
+
+/// The user's 「破棄」: withdraws an open form without an answer. Its queue entry stays as it is.
 #[tauri::command]
 pub async fn form_dismiss(state: State<'_, AppState>, id: i64) -> Res<Form> {
-    Ok(forms::dismiss(&state.core, id)?)
+    Ok(forms::withdraw(&state.core, None, id)?)
 }
