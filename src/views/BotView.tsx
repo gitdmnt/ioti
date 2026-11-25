@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, BUILTIN_ROLES, type Bot, type BotInput, type Effort, type ModelRoles, type Routine, type RoutineInput } from "../api";
+import { api, BUILTIN_ROLES, EFFORTS, type Bot, type BotInput, type Effort, type ModelRoles, type Routine, type RoutineInput } from "../api";
 import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useToast } from "../components";
 import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
 import { MemoryView } from "./Memory";
@@ -226,6 +226,28 @@ const ROLE_HINT: Record<string, string> = {
 };
 const isBuiltin = (n: string) => (BUILTIN_ROLES as readonly string[]).includes(n);
 
+/** Effort picker for one role: only the levels its model serves (every level while that is unknown). A
+ * stored level the model does not serve stays listed; the router steps it down to a served one. */
+function EffortSelect({ modelRef, value, label, unset, onChange }: {
+  modelRef: string; value: Effort | null; label: string; unset: string; onChange: (e: Effort | null) => void;
+}) {
+  const { data } = useAsync(() => (modelRef ? api.catalogGet(modelRef) : Promise.resolve(null)), [modelRef]);
+  const served: readonly Effort[] = data ? data.efforts : EFFORTS;
+  const shown = EFFORTS.filter((e) => served.includes(e) || e === value);
+  const none = data != null && data.efforts.length === 0;
+  return (
+    <select
+      value={value ?? ""}
+      aria-label={label}
+      title={none ? "This model takes no reasoning effort" : undefined}
+      onChange={(e) => onChange((e.target.value || null) as Effort | null)}
+    >
+      <option value="">{unset}</option>
+      {shown.map((e) => <option key={e} value={e}>{served.includes(e) ? e : `${e} (not served, stepped down)`}</option>)}
+    </select>
+  );
+}
+
 /** The bot's role → model table. The `default` row's model is the bot's model itself (`onModel`). */
 function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles: ModelRoles; onModel: (m: string) => void; onRoles: (r: ModelRoles) => void }) {
   const [name, setName] = useState("");
@@ -247,7 +269,7 @@ function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles:
       <div className="muted small">
         Model roles. The bot picks a role when it creates a task; the role sets the task's model and reasoning effort. Unset fields fall back to
         <code> default</code>, whose model is this bot's model. Effort maps to Anthropic thinking, OpenAI/Codex reasoning effort and Gemini
-        thinking; models without reasoning ignore it.
+        thinking; each list shows the levels the role's model serves, and models without reasoning ignore it.
       </div>
       {names.map((n) => {
         const spec = roles[n] ?? {};
@@ -270,12 +292,13 @@ function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles:
             {!isDefault && spec.model && <button type="button" className="ghost small" title={isImage ? "Clear the image model" : "Use the default role's model"} onClick={() => update(n, { model: null })}><Icon name="undo" /> reset</button>}
             {!isImage && <label className="row">
               <Icon name="brain" />
-              <select value={spec.effort ?? ""} aria-label={`${n} reasoning effort`} onChange={(e) => update(n, { effort: (e.target.value || null) as Effort | null })}>
-                <option value="">{isDefault ? "unset (no reasoning request)" : "same as default"}</option>
-                <option value="low">low</option>
-                <option value="medium">medium</option>
-                <option value="high">high</option>
-              </select>
+              <EffortSelect
+                modelRef={isDefault ? model : (spec.model ?? model)}
+                value={spec.effort ?? null}
+                label={`${n} reasoning effort`}
+                unset={isDefault ? "unset (no reasoning request)" : "same as default"}
+                onChange={(effort) => update(n, { effort })}
+              />
             </label>}
             {!isBuiltin(n) && <button type="button" className="ghost danger small" aria-label={`Remove role ${n}`} title="Remove" onClick={() => remove(n)}><Icon name="trash" /></button>}
           </div>

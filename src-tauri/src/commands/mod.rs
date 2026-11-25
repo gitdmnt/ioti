@@ -34,6 +34,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
     let inner: Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + Sync> =
         Box::new(tauri::generate_handler![
             router::catalog_search,
+            router::catalog_get,
             router::catalog_providers,
             router::custom_models,
             router::custom_model_save,

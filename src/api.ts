@@ -10,7 +10,8 @@ export interface Model {
   /** Unset = chat; "image" = image generation model (only for the `image` role). */
   kind?: string | null;
 }
-export interface ModelInfo extends Model { ref: string; custom: boolean }
+/** `efforts`: reasoning efforts the model serves, least to most intensive (empty: none to pick). */
+export interface ModelInfo extends Model { ref: string; custom: boolean; efforts: Effort[] }
 export interface ModelQuery {
   text?: string; provider?: string | null; reasoning?: boolean | null; image?: boolean | null;
   min_context?: number | null; max_input_cost?: number | null; limit?: number | null;
@@ -154,7 +155,9 @@ export type ReportAnswers = Record<string, string | string[]>;
 export type ReportNotes = Record<string, string>;
 
 /** A bot's `model_roles`: role name → model and reasoning effort (unset fields fall back to `default`, whose model is the bot's model). */
-export type Effort = "low" | "medium" | "high";
+/** Least to most intensive; a model serves a subset (the router steps an unserved one down). */
+export const EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
 export interface RoleSpec { model?: string; effort?: Effort }
 export type ModelRoles = Record<string, RoleSpec>;
 export const BUILTIN_ROLES = ["default", "slow", "smol", "image"] as const;
@@ -196,6 +199,7 @@ export interface PreviewItem {
 // ---------- commands ----------
 export const api = {
   catalogSearch: (query: ModelQuery) => invoke<ModelInfo[]>("catalog_search", { query }),
+  catalogGet: (modelRef: string) => invoke<ModelInfo | null>("catalog_get", { modelRef }),
   catalogProviders: (configured = false, kind: "image" | null = null) => invoke<string[]>("catalog_providers", { configured, kind }),
   customModels: () => invoke<Model[]>("custom_models"),
   customModelSave: (model: Model) => invoke<void>("custom_model_save", { model }),

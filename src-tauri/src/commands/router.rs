@@ -1,7 +1,7 @@
 //! Catalog and credential commands.
 
 use router::auth::{CredentialStatus, OAUTH_PROVIDERS, OAuthProviderInfo};
-use router::{Model, model_ref};
+use router::{Effort, Model, model_ref};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
@@ -16,6 +16,18 @@ pub struct ModelInfo {
     #[serde(rename = "ref")]
     pub model_ref: String,
     pub custom: bool,
+    /// Reasoning efforts the model serves, least to most intensive (empty: none to pick).
+    pub efforts: Vec<Effort>,
+}
+
+fn info(state: &AppState, model: Model) -> ModelInfo {
+    let model_ref = model_ref(&model);
+    ModelInfo {
+        custom: state.catalog.is_custom(&model_ref),
+        efforts: state.catalog.efforts(&model),
+        model,
+        model_ref,
+    }
 }
 
 /// All filters are optional; `text` matches every whitespace-separated term against provider/id/name.
@@ -67,16 +79,14 @@ pub fn catalog_search(state: State<'_, AppState>, query: ModelQuery) -> Vec<Mode
         .filter(|m| matches(m, &query, &terms))
         .filter(|m| query.configured != Some(true) || usable(&state, m))
         .take(query.limit.unwrap_or(usize::MAX))
-        .map(|model| {
-            let model_ref = model_ref(&model);
-            let custom = state.catalog.is_custom(&model_ref);
-            ModelInfo {
-                model,
-                model_ref,
-                custom,
-            }
-        })
+        .map(|model| info(&state, model))
         .collect()
+}
+
+/// One model by `provider/id` (None when the catalog has no such model).
+#[tauri::command]
+pub fn catalog_get(state: State<'_, AppState>, model_ref: String) -> Option<ModelInfo> {
+    state.catalog.get(&model_ref).map(|m| info(&state, m))
 }
 
 fn usable(state: &AppState, m: &Model) -> bool {
