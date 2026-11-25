@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IOTI デザインテーマ案　ヘイロー</title>
 <!-- 静的なモックアップ。ビルド不要。提案フォントだけ Google Fonts から読み、オフラインでは macOS のフォントで代用する。
-     URL の末尾に #dark / #light で配色、#tasks で右のタスク一覧、#shot で左下の切り替えを隠す。 -->
+     URL の末尾に #dark / #light で配色、#cat / #rose で地の配色、#wall で壁紙、#tasks で右のタスク一覧、#shot で左下の切り替えを隠す。 -->
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=M+PLUS+1+Code:wght@400;600&display=swap">
 <style>
@@ -91,149 +91,185 @@ legend{padding:0}
   --h:240; /* 利用者が選ぶアクセントは色相だけ。明るさと彩度はテーマが決める */
   --ui:"Zen Maru Gothic","Tsukushi A Round Gothic","Hiragino Maru Gothic ProN",sans-serif;
   --mono:"M PLUS 1 Code","SF Mono",Menlo,monospace;
-  --fs:13.5px; --measure:800px; --isw:2.2; --icap:round;
-  --bg:#f5f8fc; --surface:#ffffff; --surface2:#edf2f8; --line:#d3dcea; --ink-line:#2b3a5c;
-  --fg:#22304f; --muted:#6c7a96;
-  --accent:oklch(.68 .15 var(--h)); --accent-ink:oklch(.47 .15 var(--h));
-  --accent-bg:color-mix(in oklch,var(--accent) 14%,var(--surface)); --accent-bg2:color-mix(in oklch,var(--accent) 30%,var(--surface));
-  --add-bg:#e4f4e1; --add-fg:#1c5a23; --del-bg:#fbe5e8; --del-fg:#8e1b2e;
-  --c1:#2f7fe0; --c2:#3f9a3a; --c3:#c98a00; --c4:#e0486a; --c5:#8a5bd6; --c6:#0e9db5;
+  --fs:13.5px; --measure:780px; --isw:2.2; --icap:round;
+  --gap:10px; --r-panel:16px; --r:10px;
+  /* 地の配色: 空 (既定) */
+  --wall:#dde4f0; --surface:#f6f8fc; --surface2:#e9eef6; --surface3:#d5deeb; --fg:#36405c; --muted:#586380;
+  --accent:oklch(.62 .14 var(--h)); --accent-ink:oklch(.45 .14 var(--h));
+  --accent-bg:color-mix(in oklab,var(--accent) 15%,var(--surface)); --accent-bg2:color-mix(in oklab,var(--accent) 30%,var(--surface));
+  --add-bg:#dcefdc; --add-fg:#2a6a35; --del-bg:#f8dfe4; --del-fg:#a03450;
+  --c1:#1e66f5; --c2:#40a02b; --c3:#df8e1d; --c4:#ea76cb; --c5:#8839ef; --c6:#179299;
+  --w1:#f2cdcd; --w2:#b7d5f5; --w3:#d9c8f3;
   --spring:cubic-bezier(.34,1.56,.64,1);
+  --bg:var(--wall); --line:var(--surface3);
   color-scheme:light;
 }
 :root[data-theme=dark]{
-  --bg:#161b2b; --surface:#1d2438; --surface2:#262e46; --line:#353f5c; --ink-line:#aebbd8;
-  --fg:#e7ecf8; --muted:#8f9bb8;
-  --accent:oklch(.78 .13 var(--h)); --accent-ink:oklch(.84 .11 var(--h));
-  --accent-bg:color-mix(in oklch,var(--accent) 16%,var(--surface)); --accent-bg2:color-mix(in oklch,var(--accent) 34%,var(--surface));
-  --add-bg:#1f3326; --add-fg:#b9e3a5; --del-bg:#3a2026; --del-fg:#f5b3bf;
-  --c1:#6fb0ff; --c2:#9ad672; --c3:#ecc06a; --c4:#ff8aa3; --c5:#c3a2ff; --c6:#4fd3e6;
+  --wall:#11131c; --surface:#1b1e2c; --surface2:#262a3c; --surface3:#363b54; --fg:#d3daf0; --muted:#98a2c0;
+  --accent:oklch(.80 .10 var(--h)); --accent-ink:oklch(.85 .09 var(--h));
+  --accent-bg:color-mix(in oklab,var(--accent) 16%,var(--surface)); --accent-bg2:color-mix(in oklab,var(--accent) 32%,var(--surface));
+  --add-bg:#22372c; --add-fg:#a6e3a1; --del-bg:#3d2531; --del-fg:#f5a8bd;
+  --c1:#89b4fa; --c2:#a6e3a1; --c3:#f9e2af; --c4:#f5c2e7; --c5:#cba6f7; --c6:#94e2d5;
+  --w1:#2a2233; --w2:#1a2540; --w3:#241f3d;
   color-scheme:dark;
 }
-body{font-weight:500;letter-spacing:.01em}
-b,h1,h2,h3{font-weight:700}
-small{font-size:11px;color:var(--muted)}
-/* 点線の縫い目: 区切りはすべて丸い点線 */
-.side{background:var(--surface);border-right:2px dotted var(--line);padding:10px 8px;gap:2px}
-.brand{display:flex;align-items:center;gap:8px;padding:4px 8px 8px;font-size:17px;letter-spacing:.12em}
-.brand b{font-weight:900}
-/* ヘイロー: 二重の輪。ブランドとアバターで同じ形を使う */
-.mark{width:16px;height:16px;border-radius:50%;border:2.5px solid var(--accent);box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--accent-bg2)}
-.sec{padding:10px 8px 4px;font-size:11px;color:var(--muted);font-weight:700;letter-spacing:.14em}
-.bot{gap:11px;padding:6px 9px;border-radius:14px;border:1.5px solid transparent;transition:transform .16s var(--spring),background .12s}
-.bot:hover{background:var(--surface2)}
-.bot:active{transform:scale(.97)}
-.bot.on{background:var(--accent-bg);border-color:var(--accent)}
-.bt b{font-size:13.5px}
-.av{width:28px;height:28px;border-radius:50%;background:var(--c);color:#fff;font-weight:700;font-size:13px;box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--c)}
-.bot.on .av{box-shadow:0 0 0 2px var(--accent-bg),0 0 0 3.5px var(--c)}
-.av.idle,.av.limited{box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--line)}
-.av.working::after,.av.thinking::after{content:"";position:absolute;inset:-7px;border-radius:50%;border:1.5px dashed var(--c);animation:spin 8s linear infinite}
-.av.thinking::after{border-style:dotted;border-width:2px;animation-duration:3s}
-.av.waiting::after{content:"";position:absolute;inset:-7px;border-radius:50%;border:1.5px solid var(--c)}
-.av>i{right:-7px;bottom:-6px;width:15px;height:15px;border-radius:50%;background:var(--surface);border:1.5px solid var(--ink-line);font-size:9px;color:var(--fg);z-index:1}
-.quota{display:flex;flex-direction:column;gap:5px;padding:10px 8px;margin-top:6px;border-top:2px dotted var(--line);font-size:11px}
-.ql{color:var(--muted);font-weight:700}.qt{color:var(--muted)}
-.meter{width:96px;height:8px;border-radius:99px;background:var(--surface2);overflow:hidden}
-.meter>span{background:var(--accent);border-radius:99px}
-.meter>i{top:1.5px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 1.5px var(--surface)}
-.meter.none{height:16px;background:transparent;border:1.5px dotted var(--line);overflow:visible}
-.meter.none>b{font-size:10px;font-weight:500;color:var(--muted)}
-.nav{gap:9px;padding:6px 10px;border-radius:14px;color:var(--muted);font-weight:700}
-.nav:hover{background:var(--surface2);color:var(--fg)}
+/* 地の配色: Catppuccin (Latte と Mocha) */
+:root[data-base=cat]{--wall:#dce0e8; --surface:#eff1f5; --surface2:#e6e9ef; --surface3:#ccd0da; --fg:#4c4f69; --muted:#5c5f77}
+:root[data-base=cat][data-theme=dark]{--wall:#11111b; --surface:#1e1e2e; --surface2:#2a2b3c; --surface3:#45475a; --fg:#cdd6f4; --muted:#a6adc8}
+/* 地の配色: Rosé Pine (Dawn と main) */
+:root[data-base=rose]{--wall:#f2e9e1; --surface:#fffaf3; --surface2:#f4ede8; --surface3:#dfdad9; --fg:#575279; --muted:#656080}
+:root[data-base=rose][data-theme=dark]{--wall:#191724; --surface:#1f1d2e; --surface2:#2a273f; --surface3:#403d52; --fg:#e0def4; --muted:#a29eba}
+/* 壁紙: すき間からのぞく平らな円。ぼかしもグラデーションもなし */
+:root[data-wall="1"] body{background-image:
+  radial-gradient(circle at 12% 18%,var(--w1) 0 220px,transparent 221px),
+  radial-gradient(circle at 58% 4%,var(--w2) 0 300px,transparent 301px),
+  radial-gradient(circle at 88% 70%,var(--w3) 0 340px,transparent 341px),
+  radial-gradient(circle at 30% 100%,var(--w2) 0 260px,transparent 261px)}
 
-.head{gap:10px;padding:9px 18px 9px 22px;background:var(--surface);border-bottom:2px dotted var(--line)}
-.head h1{font-size:16px}
-.tag{display:inline-block;padding:0 9px;border-radius:99px;border:1.5px solid var(--line);font-size:11px;color:var(--muted);font-family:var(--mono);white-space:nowrap}
-/* タブは平行四辺形。選ばれたものだけ薄いアクセントで塗る */
-.tabs{gap:3px}
-.tabs [role=tab]{border:1.5px solid transparent;background:transparent;padding:4px 14px;border-radius:5px;transform:skewX(-14deg);color:var(--muted);font-weight:700;transition:transform .16s var(--spring),background .12s}
-.tabs [role=tab]>span{display:block;transform:skewX(14deg)}
-.tabs [role=tab]:hover{background:var(--surface2);color:var(--fg)}
-.tabs [role=tab]:active{transform:skewX(-14deg) scale(.95)}
-.tabs [role=tab][aria-selected=true]{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-ink)}
-
-.doc{padding:22px 26px;gap:11px;line-height:1.75}
-.you{background:var(--accent-bg);border:1.5px solid var(--accent-bg2);border-radius:14px;padding:8px 14px 10px}
-.who{font-size:11px;font-weight:700;color:var(--accent-ink);letter-spacing:.1em}
-.fold{border:1.5px solid var(--line);border-radius:12px;background:var(--surface);font-size:12px;line-height:1.5;overflow:hidden}
-.fold>summary{gap:7px;padding:5px 11px;color:var(--muted)}
-.fold>summary:hover{background:var(--surface2)}
-.fold .mk{font-size:10px;transition:transform .18s var(--spring)}
-.fold>summary b{color:var(--fg)}
-.fold>summary code{font-size:11.5px}
-.dur{font-size:11px;font-family:var(--mono)}
-.fold.think,.fold.sys{border-style:dotted;border-width:2px;background:transparent}
-.fold.err{border-color:var(--accent);background:var(--accent-bg)}
-.fold.err>summary,.fold.err>summary b{color:var(--accent-ink);font-weight:700}
-.args,.out{padding:8px 13px;border-top:2px dotted var(--line);font-size:11.5px;line-height:1.6}
-.out{background:var(--surface2)}
-.d-head{color:var(--accent-ink);font-weight:600}
-.diff span{margin:0 -13px;padding:0 13px}
-.md{display:flow-root}
-.md p,.md ul,.md pre,.md table,.md blockquote{margin:.55em 0}
-.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
-.md ul{padding-left:1.5em}.md li::marker{color:var(--accent)}
-.md h2,.md h3{width:fit-content;line-height:1.35;margin:1em 0 .45em}
-.md h2{font-size:17px;font-weight:900}.md h3{font-size:14.5px}
-/* 見出しは蛍光ペンの下線 (ぼかしなしの帯) */
-.md h2>span,.md h3>span{background:linear-gradient(transparent 62%,var(--accent-bg2) 62%);padding:0 5px 0 2px}
-.md a{color:var(--accent-ink);text-decoration:underline dotted;text-underline-offset:3px}
-.md code{font-size:12px;background:var(--surface2);border-radius:6px;padding:1px 6px}
-.md pre{background:var(--surface);border:1.5px solid var(--line);border-radius:12px;padding:9px 13px;line-height:1.6}
-.md pre code{background:none;padding:0}
-table{font-size:12.5px}
-th{font-size:11px;color:var(--muted);font-weight:700;text-align:left;padding:4px 10px;background:var(--surface2)}
-th.num{text-align:right}
-th:first-child{border-radius:99px 0 0 99px;padding-left:14px}th:last-child{border-radius:0 99px 99px 0}
-td{padding:5px 10px;border-bottom:2px dotted var(--line)}
-td:first-child{padding-left:14px}
-td.num{font-family:var(--mono)}
-tfoot td{border-bottom:0;font-weight:700}
-.sw{border-radius:50%}
-.pct{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
-.md blockquote{margin-inline:0;padding:6px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface);color:var(--muted);font-size:12.5px}
-.meta{font-size:11px;color:var(--muted);opacity:.7;font-family:var(--mono)}
-
-.composer{padding:0 26px 14px}
-.cbox{background:var(--surface);border:1.5px solid var(--ink-line);border-radius:16px;padding:9px 10px 8px 14px}
-button{border:1.5px solid var(--line);background:var(--surface);border-radius:99px;padding:3px 13px;font-weight:700;transition:transform .16s var(--spring),border-color .12s}
-button:hover{border-color:var(--ink-line)}
+body{font-weight:500;letter-spacing:.01em;display:flex;flex-direction:column;padding:var(--gap);gap:var(--gap)}
+button{border:0;background:var(--surface2);border-radius:99px;padding:5px 13px;font-weight:700;transition:transform .16s var(--spring),background .12s}
 button:active{transform:scale(.95)}
-button.ghost{border-color:transparent;background:transparent;color:var(--muted)}
-button.icon{padding:3px 6px}
-button.primary{background:var(--accent-bg2);border-color:var(--accent);color:var(--accent-ink)}
-:root[data-theme=dark] button.primary{color:var(--fg)}
+button.ghost{background:transparent;color:var(--muted)}
+button.icon{padding:4px;width:24px;height:24px}
+button.primary{background:var(--accent-bg2);color:var(--accent-ink)}
+.tag{font-family:var(--mono);font-size:11px;color:var(--muted);background:var(--surface2);border-radius:99px;padding:2px 9px;white-space:nowrap}
 
-.tray{background:var(--surface);border-left:2px dotted var(--line)}
-.panel{padding:14px 14px}
-.abar{width:44px;padding:8px 5px;gap:5px;border-left:2px dotted var(--line)}
-.abar button{width:34px;height:34px;padding:0;font-size:15px;border-color:transparent;background:transparent;color:var(--muted)}
-.abar button[aria-selected=true]{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-ink)}
-.abar em{top:-5px;right:-5px;min-width:16px;height:16px;line-height:13px;border-radius:99px;background:var(--accent);color:var(--surface);font-size:10px;font-weight:700;border:1.5px solid var(--surface)}
-.fcard{gap:16px}
-.fcard header b{font-size:14.5px}
-fieldset{gap:5px}
-legend{font-weight:700;padding-bottom:6px}
-.opt{column-gap:9px;padding:6px 11px;border-radius:12px;border:1.5px solid var(--line);transition:transform .16s var(--spring)}
-.opt:active{transform:scale(.98)}
-.opt.rec{background:var(--accent-bg);border-color:var(--accent-bg2)}
-.opt:has(:checked){border-color:var(--accent)}
-.opt input{appearance:none;width:14px;height:14px;margin:3.5px 0 0;border-radius:50%;border:1.5px solid var(--ink-line);background:var(--surface);transition:box-shadow .16s var(--spring)}
-.opt input:checked{border-color:var(--accent);box-shadow:inset 0 0 0 3px var(--surface);background:var(--accent)}
-input[type=text]{border:1.5px solid var(--line);border-radius:12px;background:var(--surface);padding:5px 11px;outline:0}
-input[type=text]:focus{border-color:var(--accent)}
-.fcard footer{padding-top:2px;gap:4px}
-.fcard footer button{padding:3px 10px}
-.task{gap:9px;padding:7px 9px;border-radius:12px;border:1.5px solid transparent}
-.task+.task{margin-top:2px}
-.task.on{background:var(--accent-bg);border-color:var(--accent)}
-.task.fin{opacity:.55}
-.task.err{border-color:var(--accent-bg2)}.task.err b,.task.err .ts{color:var(--accent-ink)}
-.tt b{font-size:12.5px}.tt .meter{height:5px;margin-top:4px}
-.ts{width:16px;margin-top:3px}
+/* バー: waybar のような丸い部品を地の上に並べる */
+.bar{display:flex;align-items:center;gap:6px;flex-shrink:0;height:28px}
+.mod{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px;background:var(--surface);border-radius:99px;font-family:var(--mono);font-size:11.5px;color:var(--muted);white-space:nowrap}
+.mod b{color:var(--fg);font-weight:600}
+.mod small{font-size:11px}
+.mod .meter{width:54px}
+.mod.brand{font-family:var(--ui);gap:8px}
+.mod.brand b{font-weight:900;font-size:13px;letter-spacing:.14em}
+.mark{width:13px;height:13px;border-radius:50%;border:2.5px solid var(--accent)}
+.ws{gap:6px}
+.ws i{width:7px;height:7px;border-radius:99px;background:var(--surface3)}
+.ws i.on{width:20px;background:var(--accent)}
+.ql{color:var(--fg);font-weight:600}
+
+.app{flex:1;min-height:0;height:auto;gap:var(--gap)}
+.side,.sheet,.composer,.panel,.abar{background:var(--surface);border-radius:var(--r-panel)}
+
+/* サイドバー */
+.side{width:224px;padding:8px}
+.sec{padding:6px 4px 6px 10px;font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:.08em}
+.bot{gap:10px;padding:7px 10px;border-radius:var(--r);transition:background .12s}
+.bot:hover{background:var(--surface2)}
+.bot.on{background:var(--accent-bg)}
+.bt b{font-weight:700}
+.bt small{font-size:11.5px;color:var(--muted)}
+.av{width:30px;height:30px;border-radius:50%;font-weight:900;font-size:13px;background:color-mix(in oklab,var(--c) 28%,var(--surface));color:color-mix(in oklab,var(--c) 55%,var(--fg))}
+.av>i{right:-4px;bottom:-4px;width:15px;height:15px;border-radius:50%;background:var(--surface);color:var(--muted);font-size:9.5px}
+.bot.on .av>i{background:var(--accent-bg);color:var(--accent-ink)}
+/* 輪 (ヘイロー) は動いているボットだけに付ける */
+.av.working::after,.av.thinking::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1.5px dashed var(--c);opacity:.7;animation:spin 8s linear infinite}
+.av.thinking::after{border-style:dotted;animation-duration:3s}
+:root[data-theme=dark] .av{background:color-mix(in oklab,var(--c) 82%,var(--surface));color:var(--wall)}
+.av.idle,.av.limited{opacity:.7}
+.nav{gap:9px;padding:6px 10px;border-radius:var(--r);color:var(--muted);font-weight:700}
+.nav:hover{background:var(--surface2)}
+
+/* 中央 */
+main{gap:var(--gap)}
+.sheet{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.head{gap:9px;padding:12px 18px 8px}
+.head .av{width:26px;height:26px;font-size:12px}
+.head .av::after{display:none}
+.head h1{font-size:15.5px;font-weight:900;margin-right:4px}
+.tabs{gap:2px;background:var(--surface2);border-radius:99px;padding:3px}
+.tabs [role=tab]{background:transparent;color:var(--muted);padding:3px 13px;font-size:12.5px}
+.tabs [role=tab][aria-selected=true]{background:var(--surface);color:var(--accent-ink)}
+.doc{padding:8px 22px 18px;gap:9px}
+.you{background:var(--accent-bg);border-radius:14px;padding:9px 15px 11px}
+.who{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--accent-ink);letter-spacing:.08em}
+.fold{border-radius:var(--r);font-family:var(--mono);font-size:12px}
+.fold>summary{gap:8px;padding:5px 11px;color:var(--muted);border-radius:var(--r)}
+.fold>summary b{color:var(--fg);font-weight:600}
+.fold .mk{font-size:10px;transition:transform .16s var(--spring)}
+.fold.tool{background:var(--surface2)}
+.fold.think>summary,.fold.sys>summary{padding-block:1px}
+.fold.err{background:var(--accent-bg);box-shadow:inset 0 0 0 1.5px var(--accent)}
+.fold.err>summary,.fold.err>summary b,.fold.err .dur{color:var(--accent-ink);font-weight:600}
+.dur{font-size:11px}
+.fold pre{padding:4px 12px 10px 31px;font-size:12px;line-height:1.6}
+.fold pre.out{padding:8px 0;margin-top:2px;border-top:2px solid var(--surface)}
+.diff span{padding:0 12px 0 31px}
+.d-head{color:var(--muted);font-weight:600}
+
+.md{line-height:1.75}
+.md>*+*{margin-top:9px}
+.md h2{font-size:18px;font-weight:900;margin-top:6px}
+.md h3{font-size:14.5px;font-weight:900;margin-top:16px}
+.md h2>span{background:linear-gradient(transparent 64%,var(--accent-bg2) 64%);padding:0 5px 0 2px}
+.md ul{margin-block:6px;padding-left:1.4em}.md li::marker{color:var(--accent)}
+.md a{color:var(--accent-ink);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px;text-decoration-color:var(--accent-bg2)}
+.md code{font-size:12px;background:var(--surface2);border-radius:6px;padding:1.5px 6px}
+.md pre{background:var(--surface2);border-radius:var(--r);padding:10px 14px;font-size:12px;line-height:1.6}
+.md pre code{background:transparent;padding:0}
+.md blockquote{margin:0;background:var(--surface2);border-radius:var(--r);padding:7px 14px;color:var(--muted);font-size:12.5px}
+/* 表: 罫線なし。見出しの行だけ地の色を変え、合計は太字 */
+table.stats{line-height:1.4}
+.stats th{font-family:var(--mono);font-size:11px;font-weight:400;color:var(--muted);text-align:left;padding:5px 12px;letter-spacing:.06em;background:var(--surface2)}
+.stats th:first-child{border-radius:99px 0 0 99px}.stats th:last-child{border-radius:0 99px 99px 0}
+.stats tbody tr:first-child td{padding-top:9px}
+.stats th.num{text-align:right}
+.stats td{padding:6px 12px}
+.stats .num,.pct{font-family:var(--mono);font-size:12px}
+.stats tfoot td{font-weight:700;padding-top:9px}
+.sw{border-radius:50%}
+.pct{color:var(--muted)}
+.stats .meter{width:96px}
+.meter{height:6px;border-radius:99px;background:var(--surface3)}
+.meter>span{background:var(--accent);border-radius:99px}
+.meter>i{top:50%;width:2px;height:10px;margin:-5px 0 0 -1px;border-radius:1px;background:var(--fg)}
+.none{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.meta{font-family:var(--mono);font-size:11px;color:var(--muted)}
+
+.composer{padding:10px 12px 10px 18px}
+.cbox{max-width:none;gap:4px}
+.cbox textarea{padding:2px 0;line-height:1.6}
+.cbox textarea::placeholder{color:var(--muted)}
+
+/* 右のトレイ */
+.tray{gap:var(--gap)}
+.panel{padding:16px}
+.abar{width:40px;padding:5px;gap:4px;align-self:flex-start;border-radius:99px}
+.abar button{width:30px;height:30px;padding:0;background:transparent;color:var(--muted);font-size:14px}
+.abar button[aria-selected=true]{background:var(--accent-bg);color:var(--accent-ink)}
+.abar em{top:-3px;right:-3px;min-width:15px;height:15px;line-height:15px;border-radius:99px;background:var(--accent-ink);color:var(--surface);font-family:var(--mono);font-size:10px;font-weight:600}
+.fcard{gap:18px}
+.fcard header b{font-size:15px;font-weight:900}
+.fcard header small{font-family:var(--mono);font-size:11px;color:var(--muted)}
+fieldset{gap:3px}
+legend{font-weight:700;margin-bottom:7px}
+.opt{gap:10px;padding:7px 12px;border-radius:var(--r);transition:background .12s}
+.opt:hover{background:var(--surface2)}
+.opt.rec{background:var(--accent-bg)}
+.opt:has(:checked){font-weight:700}
+.opt small{font-size:11.5px;color:var(--muted);font-weight:500}
+.opt input{appearance:none;width:15px;height:15px;margin:3px 0 0;border-radius:50%;background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--muted);transition:box-shadow .16s var(--spring)}
+.opt input:checked{box-shadow:inset 0 0 0 4.5px var(--accent-ink)}
+input[type=text]{margin-top:4px;border:0;outline:0;background:var(--surface2);border-radius:var(--r);padding:8px 12px}
+input[type=text]::placeholder{color:var(--muted)}
+input[type=text]:focus{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.fcard footer{margin-top:2px}
+.panel#p-tasks{display:flex;flex-direction:column;gap:2px;padding:8px}
+.panel[hidden]{display:none!important}
+.task{gap:10px;padding:8px 10px;border-radius:var(--r)}
+.task.on{background:var(--accent-bg)}
+.tt{gap:2px}
+.tt b{font-weight:700}
+.tt small{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.tt .meter{margin-top:5px}
+.ts{width:16px;margin-top:3px;color:var(--muted)}
+.task.err b,.task.err .ts,.task.err small{color:var(--accent-ink)}
+.task.fin b{color:var(--muted);font-weight:500}
 .spin{width:11px;height:11px;border-radius:50%;border:2px solid var(--accent);border-right-color:transparent}
-.mock{border-radius:99px}
+
+.mock{left:18px;bottom:18px;border:0;border-radius:99px;background:var(--surface3);padding:3px 8px}
+.mock button{background:transparent}
+.mock button[aria-pressed=true]{color:var(--accent-ink)}
 </style>
 </head>
 <body>
@@ -256,9 +292,19 @@ input[type=text]:focus{border-color:var(--accent)}
 <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></symbol>
 </defs></svg>
 
+<header class="bar">
+  <span class="mod brand"><span class="mark"></span><b>IOTI</b></span>
+  <span class="mod ws" aria-label="ボット"><i class="on" style="--c:var(--c1)"></i><i style="--c:var(--c2)"></i><i style="--c:var(--c5)"></i><i style="--c:var(--c3)"></i><i style="--c:var(--c4)"></i></span>
+  <span class="mod"><svg class="i"><use href="#i-bolt"/></svg>作業中<b>2</b></span>
+  <span class="mod"><svg class="i"><use href="#i-form"/></svg>返答待ち<b>1</b></span>
+  <div class="grow"></div>
+  <span class="mod"><span class="ql">5h</span><span class="meter"><span style="width:62%"></span><i style="left:48%"></i></span><b>62%</b><small>1時間52分</small></span>
+  <span class="mod"><span class="ql">週</span><span class="meter"><span style="width:38%"></span><i style="left:57%"></i></span><b>38%</b><small>3日4時間</small></span>
+  <span class="mod none"><span class="ql">画像</span><small>報告なし</small></span>
+</header>
+
 <div class="app">
 <nav class="side">
-  <div class="brand"><span class="mark"></span><b>IOTI</b></div>
   <div class="sec"><span>ボット</span><button class="ghost icon" aria-label="新しいボット"><svg class="i"><use href="#i-plus"/></svg></button></div>
   <a class="bot on" style="--c:var(--c1)" data-n="01"><span class="av working">S<i><svg class="i"><use href="#i-bolt"/></svg></i></span><span class="bt"><b>Selfupgrade</b><small>デザインテーマの案を作る</small></span></a>
   <a class="bot" style="--c:var(--c2)" data-n="02"><span class="av idle">秘</span><span class="bt"><b>秘書</b><small>待機中</small></span></a>
@@ -266,17 +312,13 @@ input[type=text]:focus{border-color:var(--accent)}
   <a class="bot" style="--c:var(--c3)" data-n="04"><span class="av waiting">経<i><svg class="i"><use href="#i-form"/></svg></i></span><span class="bt"><b>経理</b><small>返答待ち</small></span></a>
   <a class="bot" style="--c:var(--c4)" data-n="05"><span class="av limited">翻<i><svg class="i"><use href="#i-clock"/></svg></i></span><span class="bt"><b>翻訳</b><small>制限待ち</small></span></a>
   <div class="grow"></div>
-  <div class="quota">
-    <div class="q"><span class="ql">5h</span><span class="meter"><span style="width:62%"></span><i style="left:48%"></i></span><span class="qv">62%</span><span class="qt">1時間52分</span></div>
-    <div class="q"><span class="ql">週</span><span class="meter"><span style="width:38%"></span><i style="left:57%"></i></span><span class="qv">38%</span><span class="qt">3日4時間</span></div>
-    <div class="q"><span class="ql">画像</span><span class="meter none"><b>報告なし</b></span><span class="qv"></span><span class="qt"></span></div>
-  </div>
   <a class="nav"><svg class="i"><use href="#i-broom"/></svg>忘却</a>
   <a class="nav"><svg class="i"><use href="#i-chart"/></svg>統計</a>
   <a class="nav"><svg class="i"><use href="#i-gear"/></svg>設定</a>
 </nav>
 
 <main>
+  <div class="sheet">
   <header class="head">
     <span class="av working" style="--c:var(--c1)">S</span>
     <h1>Selfupgrade</h1>
@@ -322,7 +364,7 @@ PUT 412.=412:
           <tr><td><span class="sw" style="--c:var(--c1)"></span>Selfupgrade</td><td class="num">14</td><td class="num">4.5M</td><td class="num">$18.40</td><td><span class="meter"><span style="width:62%"></span></span><span class="pct">62%</span></td></tr>
           <tr><td><span class="sw" style="--c:var(--c5)"></span>リサーチ</td><td class="num">9</td><td class="num">2.8M</td><td class="num">$9.75</td><td><span class="meter"><span style="width:44%"></span></span><span class="pct">44%</span></td></tr>
           <tr><td><span class="sw" style="--c:var(--c2)"></span>秘書</td><td class="num">6</td><td class="num">1.2M</td><td class="num">$3.10</td><td><span class="meter"><span style="width:21%"></span></span><span class="pct">21%</span></td></tr>
-          <tr><td><span class="sw" style="--c:var(--c4)"></span>翻訳</td><td class="num">0</td><td class="num">0</td><td class="num">$0.00</td><td><span class="meter none"><b>報告なし</b></span></td></tr>
+          <tr><td><span class="sw" style="--c:var(--c4)"></span>翻訳</td><td class="num">0</td><td class="num">0</td><td class="num">$0.00</td><td><span class="none">報告なし</span></td></tr>
         </tbody>
         <tfoot><tr><td>合計</td><td class="num">29</td><td class="num">8.5M</td><td class="num">$31.25</td><td></td></tr></tfoot>
       </table>
@@ -337,6 +379,7 @@ PUT 412.=412:
     <details class="fold sys"><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-doc"/></svg><span class="el">タスク #92 の報告</span><span class="dur">14:35</span></summary></details>
   </div>
 
+  </div>
   <div class="composer"><div class="cbox">
     <textarea rows="2" placeholder="Selfupgrade への指示 (Ctrl+Enter で送信)"></textarea>
     <div class="cact"><span class="tag">文脈 31%</span><div class="grow"></div><button class="ghost"><svg class="i"><use href="#i-pause"/></svg>止める</button><button class="primary"><svg class="i"><use href="#i-send"/></svg>送信</button></div>
@@ -348,7 +391,7 @@ PUT 412.=412:
     <form class="fcard" onsubmit="return false">
       <header><b>デザインテーマの方向</b><small>タスク #92　未回答 2 件</small></header>
       <fieldset><legend>どの方向で進めますか</legend>
-        <label class="opt rec"><input type="radio" name="q1" checked><span>ヘイロー<small>明るく軽い</small></span></label>
+        <label class="opt rec"><input type="radio" name="q1" checked><span>ヘイロー<small>ライスしたデスクトップ</small></span></label>
         <label class="opt"><input type="radio" name="q1"><span>震電</span></label>
         <label class="opt"><input type="radio" name="q1"><span>帳</span></label>
         <input type="text" placeholder="その他 (自由記述)">
@@ -376,7 +419,9 @@ PUT 412.=412:
 
 <div class="mock" role="tablist" aria-label="モックアップの表示">
   <button role="tab" data-t="light">ライト</button><button role="tab" data-t="dark">ダーク</button>
-  <span class="hues"><button data-h="240" style="--bh:240" aria-label="アクセント 240"></button><button data-h="150" style="--bh:150" aria-label="アクセント 150"></button><button data-h="30" style="--bh:30" aria-label="アクセント 30"></button><button data-h="350" style="--bh:350" aria-label="アクセント 350"></button><button data-h="300" style="--bh:300" aria-label="アクセント 300"></button><button data-h="85" style="--bh:85" aria-label="アクセント 85"></button></span>
+  <span class="hues"><button data-h="240" style="--bh:240" aria-label="アクセント 240"></button><button data-h="200" style="--bh:200" aria-label="アクセント 200"></button><button data-h="160" style="--bh:160" aria-label="アクセント 160"></button><button data-h="110" style="--bh:110" aria-label="アクセント 110"></button><button data-h="80" style="--bh:80" aria-label="アクセント 80"></button><button data-h="45" style="--bh:45" aria-label="アクセント 45"></button><button data-h="5" style="--bh:5" aria-label="アクセント 5"></button><button data-h="305" style="--bh:305" aria-label="アクセント 305"></button></span>
+  <button role="tab" data-b="sora">空</button><button role="tab" data-b="cat">Catppuccin</button><button role="tab" data-b="rose">Rosé Pine</button>
+  <button data-w aria-pressed="false">壁紙</button>
 </div>
 <script>
 const R=document.documentElement,h=location.hash;
@@ -386,6 +431,11 @@ if(h.includes('shot'))document.querySelector('.mock').hidden=true;
 if(h.includes('tasks'))show('p-tasks');
 document.querySelectorAll('.mock [data-t]').forEach(b=>b.onclick=()=>setT(b.dataset.t));
 document.querySelectorAll('.mock [data-h]').forEach(b=>b.onclick=()=>R.style.setProperty('--h',b.dataset.h));
+function setB(v){R.dataset.base=v;document.querySelectorAll('.mock [data-b]').forEach(b=>b.setAttribute('aria-selected',b.dataset.b===v));}
+setB(h.includes('cat')?'cat':h.includes('rose')?'rose':'sora');
+document.querySelectorAll('.mock [data-b]').forEach(b=>b.onclick=()=>setB(b.dataset.b));
+if(h.includes('wall'))R.dataset.wall='1';
+document.querySelector('.mock [data-w]').onclick=()=>{R.dataset.wall=R.dataset.wall?'':'1'};
 function show(id){document.querySelectorAll('.panel').forEach(p=>p.hidden=p.id!==id);document.querySelectorAll('.abar [role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.p===id));}
 document.querySelectorAll('.abar [role=tab]').forEach(b=>b.onclick=()=>show(b.dataset.p));
 </script>
