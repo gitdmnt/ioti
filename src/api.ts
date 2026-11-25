@@ -192,6 +192,8 @@ export interface ProjectCheck { status: "ok" | "init" | "refused"; reason: strin
 /** Fields `project_update` changes; omitted ones stay. `archived` sets or clears `archived_at`. */
 export interface ProjectPatch { name?: string; default_branch?: string; integrate?: Integrate; carry?: string[]; archived?: boolean }
 export interface ProjectCreated { project: Project; initialized: boolean }
+/** `worktree_sizes`: bytes per task worktree and the free space of the volume they live on. */
+export interface WorktreeSizes { tasks: { task_id: number; bytes: number }[]; free_bytes: number | null }
 
 /** Tauri's rejection for a command the core does not register (yet). */
 export const isMissingCommand = (e: unknown) => /command \S+ not found/i.test(String(e));
@@ -207,14 +209,14 @@ export function toProjectRow(r: Record<string, unknown>): ProjectRow {
     running_tasks: num(r.running_tasks), waiting_tasks: num(r.waiting_tasks), worktrees: num(r.worktrees), branches: num(r.branches),
   };
 }
-function toCheck(r: Record<string, unknown>): ProjectCheck {
+export function toCheck(r: Record<string, unknown>): ProjectCheck {
   // Also reads the boolean form `{ ok, needs_init, reason }`.
   const status = r.status === "ok" || r.status === "init" || r.status === "refused" ? r.status
     : r.ok === false ? "refused" : r.needs_init || r.init ? "init" : r.ok === true ? "ok" : "refused";
   return { status, reason: str(r.reason), path: str(r.path), name: str(r.name) };
 }
 /** `project_create` returns `{ project, initialized }`; a flat project with `initialized` is read too. */
-function toCreated(r: Record<string, unknown>): ProjectCreated {
+export function toCreated(r: Record<string, unknown>): ProjectCreated {
   const p = (r.project && typeof r.project === "object" ? r.project : r) as Record<string, unknown>;
   return { project: toProjectRow(p), initialized: Boolean(r.initialized ?? p.initialized) };
 }
@@ -309,10 +311,15 @@ export const api = {
   /** Empty while the core has no `projects_list` (U1 can land before R1). */
   projectsList: () =>
     invoke<Record<string, unknown>[]>("projects_list").then((rs) => rs.map(toProjectRow), (e) => (isMissingCommand(e) ? [] : Promise.reject(e))),
-  projectCheck: (path: string) => invoke<Record<string, unknown>>("project_check", { path }).then(toCheck),
+  /** null while the core lacks the command; `project_create` still validates. */
+  projectCheck: (path: string) =>
+    invoke<Record<string, unknown>>("project_check", { path }).then(toCheck, (e) => (isMissingCommand(e) ? null : Promise.reject(e))),
   projectCreate: (path: string, name?: string | null) => invoke<Record<string, unknown>>("project_create", { path, name: name || null }).then(toCreated),
   projectUpdate: (id: number, patch: ProjectPatch) => invoke<Record<string, unknown>>("project_update", { id, patch }).then(toProjectRow),
   projectDelete: (id: number) => invoke<void>("project_delete", { id }),
+  /** Slow (walks the worktrees). null while the core lacks the command (S1 adds it). */
+  worktreeSizes: (projectId: number) =>
+    invoke<WorktreeSizes>("worktree_sizes", { projectId }).catch((e) => (isMissingCommand(e) ? null : Promise.reject(e))),
 
   forgetStart: (botId: number | null, target: string) => invoke<number>("forget_start", { botId, target }),
   forgetList: () => invoke<ForgetJob[]>("forget_list"),

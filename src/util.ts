@@ -16,6 +16,15 @@ export const fmtMs = (v: number | null | undefined) =>
   v == null ? "—" : v >= 3_600_000 ? unit(v / 3_600_000, "hour", 1) : v >= 60_000 ? unit(v / 60_000, "minute", 1) : v >= 1000 ? unit(v / 1000, "second", 1) : unit(Math.round(v), "millisecond", 0);
 export const fmtTime = (ms: number | null | undefined) => (ms == null ? "—" : new Date(ms).toLocaleString(locale));
 export const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(locale);
+/** Sizes in steps of 1024 (B, KB, MB, GB, TB). */
+export const fmtBytes = (v: number | null | undefined) => {
+  if (v == null) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  let n = v;
+  while (n >= 1024 && i < units.length - 1) (n /= 1024), i++;
+  return `${nf({ maximumFractionDigits: i === 0 || n >= 100 ? 0 : 1 }).format(n)} ${units[i]}`;
+};
 export const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e));
 /** Keeps the Enter that commits an IME conversion away from every handler (send, pick, implicit form submit).
  *  WebKit (the macOS Tauri webview) fires `compositionend` before that keydown, with `isComposing` false and

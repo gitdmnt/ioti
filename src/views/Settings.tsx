@@ -4,20 +4,23 @@ import { Icon, ModelPicker, Table, useToast } from "../components";
 import { LANG_KEY, LANGS, langPref, setLangPref, t, type LangPref } from "../i18n";
 import { attempt, fmtTime, fmtUsd, setThemePref, themePref, useAsync, type ThemePref } from "../util";
 import { UserMdEditor } from "./Persona";
+import { ProjectsSettings } from "./Projects";
 
-const TABS = ["providers", "custom models", "user", "notifications", "budgets & tasks", "telemetry", "appearance"] as const;
+const TABS = ["providers", "custom models", "user", "notifications", "projects", "budgets & tasks", "telemetry", "appearance"] as const;
 const TAB_ICON: Record<(typeof TABS)[number], string> = {
   providers: "key",
   user: "user",
   "custom models": "cube",
   notifications: "bell",
+  projects: "folder",
   "budgets & tasks": "coins",
   telemetry: "chart-line-up",
   appearance: "palette",
 };
 type Tab = (typeof TABS)[number];
 
-export function SettingsView() {
+/** `onProjectsChanged`: a project was added, edited or deleted here (the shell's project list reloads). */
+export function SettingsView({ onProjectsChanged }: { onProjectsChanged?: () => void }) {
   const [tab, setTab] = useState<Tab>("providers");
   return (
     <div className="settings-view">
@@ -30,6 +33,7 @@ export function SettingsView() {
         {tab === "custom models" && <CustomModels />}
         {tab === "user" && <UserProfile />}
         {tab === "notifications" && <Notifications />}
+        {tab === "projects" && <ProjectsSettings onChanged={onProjectsChanged} />}
         {tab === "budgets & tasks" && <BudgetsTasks />}
         {tab === "telemetry" && <Telemetry />}
         {tab === "appearance" && <Appearance />}
