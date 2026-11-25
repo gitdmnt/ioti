@@ -90,7 +90,7 @@ M10 (記憶 v2) は P1 (可視性、トリガー、予算)、P2 (統合、`conso
 M11 (モデルのロール、`roles.rs`) は実装済みで、タスクは `role` でモデルと reasoning effort を選ぶ。
 ロールは Bot ごとに持ち (`bots.model_roles`、Bot の編集画面で設定する)、`default` ロールのモデルは Bot のモデルそのものである。Bot 自身のターンは `default`、裏で走る記憶の呼び出しは `smol` のモデルと effort を使う。
 統計の calendar タブ (`calendar.rs`) は、tasks、requests、issue_transitions から稼働区間をその場で組み立てる。メインスレッドは、間隔が 5 分未満のリクエストを一つのセッションにまとめる。
-M12 (ユーザーへのレポート、`reports.rs`) は実装済みである。Bot とタスクは `report_to_user` で話題ごとのレポートを作るか追記し、ユーザーは Bot の reports タブで判断項目に答える。回答は尋ねたスレッドへ返り、終わったタスクは再開する。
+M12 (ユーザーへのレポート、`reports.rs`) は実装済みである。Bot とタスクは `report_to_user` で話題ごとのレポートを作るか追記し、ユーザーは Bot の reports タブで判断項目に答える。選択肢の項目には自由記述欄があり、自由記述だけの回答はその他として、選択肢との併用は補足として届く (列は `report_items.answer_note`)。回答は尋ねたスレッドへ返り、終わったタスクは再開する。
 M13 (SOUL.md と USER.md、`persona.rs`) は実装済みである。SOUL.md は `bots/<id>/SOUL.md`、USER.md はアプリデータ直下にあり、エポックのプレフィックスを描くときに読む。ユーザー像は更新パスと統合パスが USER.md に書き (上限は `user_md_max_chars`)、記憶には出来事と作業の知識を残す。USER.md の初版は各 Bot の pinned の記憶から手で作った。元の記憶の整理は各 Bot に任せている。
 M8 (画像生成) は、カタログの画像モデル、router の `generate_image`、Bot のツール `image_generate` を実装した。アバター生成の UI と参照画像 (編集) はまだない。
 
