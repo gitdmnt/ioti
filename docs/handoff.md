@@ -101,6 +101,7 @@ M0 から M7 と M9 は実装済みである。
 M10 (記憶 v2) は P1 (可視性、トリガー、予算)、P2 (統合、`consolidate.rs`)、P3 (`invalidate_note` の判定、`invalidate.rs`、記憶ビューの拡充) を実装した。
 M11 (モデルのロール、`roles.rs`) は実装済みで、タスクは `role` でモデルと reasoning effort を選ぶ。
 ロールは Bot ごとに持ち (`bots.model_roles`、Bot の編集画面で設定する)、`default` ロールのモデルは Bot のモデルそのものである。Bot 自身のターンは `default`、裏で走る記憶の呼び出しは `smol` のモデルと effort を使う。
+統計の calendar タブ (`calendar.rs`) は、tasks、requests、issue_transitions から稼働区間をその場で組み立てる。メインスレッドは、間隔が 5 分未満のリクエストを一つのセッションにまとめる。
 M8 (画像生成) は、カタログの画像モデル、router の `generate_image`、Bot のツール `image_generate` を実装した。アバター生成の UI と参照画像 (編集) はまだない。
 
 ### 実環境で確認していないこと
@@ -120,6 +121,7 @@ M8 (画像生成) は、カタログの画像モデル、router の `generate_im
 - `max_concurrent_tasks` は起動時に一度だけ読むので、変更は再起動後に反映される。
 - チャット欄の rate limit 表示で、quota の provider id とカタログの provider 名が食い違う場合がある (例：`openai-codex` と `openai`)。
 - OpenRouter の `reasoning_details` と Responses の暗号化された reasoning は、`Content::Thinking.signature` に JSON で入れている (pi-ai と同じ方式)。専用のフィールドにするかは保留している。
+- カレンダーでは、後からの指示で再開したタスクを、ターンの間の待ち時間も含めて一つの区間で表示する。実行中のリクエストは終わるまで記録されないので、メインスレッドの区間は最後に終わったリクエストまでになる。
 - `gemini_cli.rs` はストリームの解析を `wire/google.rs` と共有しておらず、約100行が重複している。
 - ルートの `README.md` は Tauri のテンプレートのままで、書き直すか消すかをユーザーに確認していない。
 
