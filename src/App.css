@@ -373,6 +373,7 @@ table.projects tr.open, table.projects tr.project-detail > td { background: var(
 table.projects tr.project-detail > td { white-space: normal; padding: 8px 12px 12px; }
 table.projects .tag { margin-left: 6px; }
 .project-facts { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); column-gap: 16px; }
+.project-memory { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; }
 .add-project { padding-top: 4px; }
 .add-project .check-status { flex-basis: 100%; }
 .field { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }

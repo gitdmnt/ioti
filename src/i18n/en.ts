@@ -272,6 +272,7 @@ export const en = {
       leadBot: "lead bot",
       waiting: "waiting tasks",
       registered: "registered",
+      memory: "Project memory",
       unset: "none",
       archive: "Archive",
       unarchive: "Unarchive",

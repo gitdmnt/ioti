@@ -1,9 +1,10 @@
 // Settings › projects (docs/design-projects.md 6.2): one row per project, the row opens in place to edit it,
-// and one line at the bottom registers a path by hand. Hooks (H1) and the worktree list (S1) join the open row later.
+// with the project's memory under it (every project, led or not), and one line at the bottom registers a path by hand. Hooks (H1) and the worktree list (S1) join the open row later.
 import { Fragment, useEffect, useState } from "react";
 import { api, type Bot, type Integrate, type ProjectCheck, type ProjectPatch, type ProjectRow, type WorktreeSizes } from "../api";
 import { Icon, useToast } from "../components";
 import { t } from "../i18n";
+import { MemoryView } from "./Memory";
 import { attempt, errText, fmtBytes, fmtTime, useAsync, useCoreEvent } from "../util";
 
 const INTEGRATE: Integrate[] = ["local", "pr"];
@@ -74,6 +75,10 @@ export function ProjectsSettings({ onChanged }: { onChanged?: () => void }) {
                     <tr className="project-detail">
                       <td colSpan={7}>
                         <ProjectDetail key={r.id} project={r} bots={bots.data ?? []} onSaved={changed} onDeleted={() => { setOpen(null); changed(); }} />
+                        <section className="project-memory">
+                          <h4><Icon name="brain" /> {p.memory}</h4>
+                          <MemoryView key={r.id} scope={{ kind: "project", id: r.id }} />
+                        </section>
                       </td>
                     </tr>
                   )}

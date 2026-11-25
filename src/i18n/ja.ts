@@ -270,6 +270,7 @@ export const ja: Messages = {
       leadBot: "主担当のボット",
       waiting: "待ちのタスク",
       registered: "登録",
+      memory: "プロジェクトの記憶",
       unset: "なし",
       archive: "アーカイブ",
       unarchive: "アーカイブから戻す",

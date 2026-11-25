@@ -70,11 +70,11 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
 }
 
 // ---------- memory ----------
-/** The bot's memory, and beside it the memory of each project it leads (projects nobody leads show under every bot). */
+/** The bot's memory, and beside it the memory of each project it leads. Every project's memory, led or not, is in Settings › projects. */
 function BotMemory({ bot }: { bot: Bot }) {
   const projects = useAsync(api.projectsList, []);
   const [scope, setScope] = useState<Scope>({ kind: "bot", id: bot.id });
-  const led = (projects.data ?? []).filter((p) => p.archived_at == null && (p.bot_id === bot.id || p.bot_id == null));
+  const led = (projects.data ?? []).filter((p) => p.archived_at == null && p.bot_id === bot.id);
   const targets: [Scope, string, string][] = [[{ kind: "bot", id: bot.id }, bot.name, "robot"], ...led.map((p): [Scope, string, string] => [{ kind: "project", id: p.id }, p.name, "folder"])];
   return (
     <>
