@@ -169,12 +169,16 @@ export interface FormAnswer { id: string; selected: string[]; other: string }
 export interface UserForm {
   id: number; bot_id: number; entry_id: number | null; task_id: number | null; task_title: string | null; status: "open" | "answered" | "dismissed";
   title: string; questions: FormQuestion[]; answers: FormAnswer[]; created_at: number; closed_at: number | null;
+  /** Where an answered form was answered: `discord` (the bot recorded the user's Discord reply); null = in the app. */
+  via: "discord" | null;
 }
 /** Why a form refused the user's late answer: it was withdrawn (discarded, by the bot, an answer to another
- * form of its entry, the entry closing or put back) or already answered (the first answer wins). */
-export type FormClosedWhy = "withdrawn" | "answered";
-export function formClosedWhy(form: Pick<UserForm, "status">): FormClosedWhy {
-  return form.status === "answered" ? "answered" : "withdrawn";
+ * form of its entry, the entry closing or put back) or already answered (the first answer wins), in the app or
+ * from Discord. */
+export type FormClosedWhy = "withdrawn" | "answered" | "discord";
+export function formClosedWhy(form: Pick<UserForm, "status" | "via">): FormClosedWhy {
+  if (form.status !== "answered") return "withdrawn";
+  return form.via === "discord" ? "discord" : "answered";
 }
 
 /** A bot's `model_roles`: role name → model and reasoning effort (unset fields fall back to `default`, whose model is the bot's model). */

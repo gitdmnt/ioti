@@ -1,7 +1,8 @@
 // Answer forms (`forms.rs`): decisions a bot puts to the user with `ask_user`. They sit in the task tray until
 // the user submits, discards or puts them off; the submission goes to the bot's main thread and starts a turn.
-// A form that closes while it is shown just leaves the list; only a late answer of the user's that was refused
-// leaves a closed card that says so, until the user removes it.
+// A form that closes while it is shown just leaves the list; a late answer of the user's that was refused, or a
+// form answered from Discord (the bot recorded the user's reply there), leaves a closed card that says so, until
+// the user removes it.
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { api, formClosedWhy, type Bot, type FormAnswer, type FormClosedWhy, type UserForm } from "../api";
 import { enterAction, unanswered, type Draft } from "../forms";
@@ -16,8 +17,9 @@ const drafts = new Map<number, Draft>();
 type Asks = Record<string, string>;
 const asking = new Map<number, Asks>();
 
-/** A form that refused the user's submission because it had closed meanwhile (first close wins). */
-export interface ClosedForm { form: UserForm; bot: Bot; why: FormClosedWhy }
+/** A form that refused the user's submission because it had closed meanwhile (first close wins, `refused`), or
+ * one that was answered from Discord while it was shown here. */
+export interface ClosedForm { form: UserForm; bot: Bot; why: FormClosedWhy; refused: boolean }
 // Kept like drafts: in memory until the user removes them or the webview reloads.
 const closedForms = new Map<number, ClosedForm>();
 
@@ -40,8 +42,18 @@ export function useOpenForms(bots: Bot[], onNew: () => void) {
   };
   useCoreEvent((e) => {
     if (e.type !== "form_changed") return;
+    const shown = open.find(({ form }) => form.id === e.form_id);
     list.reload();
     if (e.status === "open") onNew();
+    // Answered from Discord while shown here: say so instead of just dropping the card.
+    if (e.status === "answered" && shown) {
+      void api.formGet(e.form_id).then((form) => {
+        if (form.via !== "discord" || closedForms.has(form.id)) return;
+        drafts.delete(form.id);
+        asking.delete(form.id);
+        keep({ form, bot: shown.bot, why: "discord", refused: false });
+      }, () => {});
+    }
   });
   const closed = [...closedForms.values()].filter((c) => !open.some(({ form }) => form.id === c.form.id));
   return { open, closed, keep, hide };
@@ -77,7 +89,7 @@ export function ClosedCard({ closed, onHide }: { closed: ClosedForm; onHide: () 
         <button type="button" className="ghost small" title={t.forms.hide} aria-label={t.forms.hide} onClick={onHide}><Icon name="cross-small" /></button>
       </header>
       <p className="muted small">
-        {t.forms.closedNote[why]} {t.forms.refused}
+        {t.forms.closedNote[why]}{closed.refused && <> {t.forms.refused}</>}
       </p>
     </section>
   );
@@ -108,7 +120,7 @@ function FormCard({ form, bot, now, canPutBack, onOpenTask, onClosed, onOpenBot,
     const cur = await api.formGet(form.id).catch(() => null);
     if (cur && cur.status !== "open") {
       forget();
-      onKeep({ form: cur, bot, why: formClosedWhy(cur) });
+      onKeep({ form: cur, bot, why: formClosedWhy(cur), refused: true });
     } else ui.error(errText(err));
   };
   const send = async (d: Draft) => {

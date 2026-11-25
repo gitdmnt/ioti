@@ -42,7 +42,8 @@ describe("project shapes (design-projects 9.1)", () => {
 
 describe("closed answer forms", () => {
   test("a refused answer says whether the form was answered or withdrawn", () => {
-    expect(formClosedWhy({ status: "answered" })).toBe("answered");
-    expect(formClosedWhy({ status: "dismissed" })).toBe("withdrawn");
+    expect(formClosedWhy({ status: "answered", via: null })).toBe("answered");
+    expect(formClosedWhy({ status: "answered", via: "discord" })).toBe("discord");
+    expect(formClosedWhy({ status: "dismissed", via: null })).toBe("withdrawn");
   });
 });

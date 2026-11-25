@@ -463,10 +463,11 @@ export const ja: Messages = {
     discardHint: "回答せずにこのフォームを閉じる。件は今の状態のまま",
     confirmDiscard: "このフォームを回答せずに破棄しますか？ボットには知らせません。",
     confirmDiscardEntry: "このフォームを回答せずに破棄しますか？件は今の状態のまま残ります (後に回すなら「後で」)。ボットには知らせません。",
-    closedTag: { withdrawn: "取り下げ済み", answered: "回答済み" },
+    closedTag: { withdrawn: "取り下げ済み", answered: "回答済み", discord: "Discord から回答済み" },
     closedNote: {
       withdrawn: "このフォームは回答なしで閉じられていました (破棄、ボットの取り下げ、同じ件の別のフォームへの回答、件が閉じたか判断待ちに戻ったため)。回答はもう送られません。",
       answered: "このフォームはすでに回答済みです。",
+      discord: "Discord での返事をボットがこのフォームの回答として記録しました。",
     },
     refused: "今回の回答は送っていません。届くのは最初の回答だけです。",
     hide: "一覧から外す",

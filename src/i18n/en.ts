@@ -465,10 +465,11 @@ export const en = {
     discardHint: "Close this form without answering; its queue entry stays as it is",
     confirmDiscard: "Discard this form without answering? The bot is not told.",
     confirmDiscardEntry: "Discard this form without answering? Its queue entry stays as it is (to set it aside for later, use \"Later\"); the bot is not told.",
-    closedTag: { withdrawn: "withdrawn", answered: "answered" } as Record<string, string>,
+    closedTag: { withdrawn: "withdrawn", answered: "answered", discord: "answered from Discord" } as Record<string, string>,
     closedNote: {
       withdrawn: "This form was closed without an answer (discarded, withdrawn by the bot, answered in another form for the same entry, or its entry was closed or put back). Answers are no longer sent.",
       answered: "This form was already answered.",
+      discord: "You answered this form by replying in Discord; the bot recorded your reply as the answer.",
     } as Record<string, string>,
     refused: "Your answer was not sent: only the first answer counts.",
     hide: "Remove from the list",
