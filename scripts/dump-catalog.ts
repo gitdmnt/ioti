@@ -82,6 +82,10 @@ for (const provider of getBundledProviders()) {
 		if (m.compat?.supportsSamplingParams === false) compat.no_sampling = true;
 		// GPT-5.6 Pro: the base model with `reasoning.mode` "pro" (pi-ai openai-responses).
 		if (m.reasoningMode) compat.reasoning_mode = m.reasoningMode;
+		// Claude 5 lines whose signed thinking is bound to the conversation prefix, on routes that take the
+		// binding controls: omp sends `thinking.block_binding` with drop_block (pi-ai anthropic-messages and
+		// bedrock-converse-stream).
+		if (m.thinking?.prefixBinding && m.compat?.supportsThinkingBindingControls) compat.prefix_binding = true;
 		if (m.api === "openai-completions" || m.api === "openrouter") {
 			const c = m.compat ?? {};
 			if (c.maxTokensField) compat.max_tokens_field = c.maxTokensField;
