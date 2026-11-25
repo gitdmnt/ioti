@@ -52,6 +52,9 @@ for (const provider of getBundledProviders()) {
 		const compat: Record<string, unknown> = {};
 		if (m.requestModelId && m.requestModelId !== m.id) compat.request_model_id = m.requestModelId;
 		if (m.omitMaxOutputTokens) compat.omit_max_tokens = true;
+		// omp drops sampling parameters for such rows on every wire (pi-ai `withSupportedSamplingParams`):
+		// Opus 4.7+, Fable/Mythos 5, GPT-5 class.
+		if (m.compat?.supportsSamplingParams === false) compat.no_sampling = true;
 		if (m.api === "openai-completions" || m.api === "openrouter") {
 			const c = m.compat ?? {};
 			if (c.maxTokensField) compat.max_tokens_field = c.maxTokensField;
@@ -62,7 +65,6 @@ for (const provider of getBundledProviders()) {
 			}
 			// Flags whose absence makes the host reject the request.
 			if (c.supportsMultipleSystemMessages) compat.multi_system = true;
-			if (c.supportsSamplingParams === false) compat.no_sampling = true;
 			if (c.requiresToolResultName) compat.tool_result_name = true;
 			if (c.requiresMistralToolIds) compat.mistral_tool_ids = true;
 			if (c.requiresAssistantAfterToolResult) compat.assistant_after_tool_result = true;
