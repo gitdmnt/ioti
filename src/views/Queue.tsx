@@ -16,29 +16,31 @@ export function useQueued(botId: number) {
   return counts.data?.[botId] ?? 0;
 }
 
-/** Sidebar stack: every bot's unresolved entries, kept in view until resolved (the reminder).
- * A queued row hands the entry to its bot and opens the bot; a taken row just opens the bot. */
-export function QueueStack({ bots, onOpenBot }: { bots: Bot[]; onOpenBot: (botId: number) => void }) {
-  const toast = useToast();
+/** Every bot's unresolved entries (queued and taken), live. Entries of deleted bots are left out. */
+export function useOpenEntries(bots: Bot[]) {
   const list = useAsync(() => api.reportsList(null, 0), []);
-  const now = useNow(30_000);
   useCoreEvent((e) => {
     if (e.type === "report_changed") list.reload();
   });
-  const rows = (list.data ?? []).flatMap((e) => {
+  return (list.data ?? []).flatMap((e) => {
     const bot = bots.find((b) => b.id === e.bot_id);
     return bot ? [{ e, bot }] : [];
   });
-  if (rows.length === 0) return null;
+}
+
+/** Task tray rows of unresolved entries: they stay until resolved (the reminder).
+ * A queued row hands the entry to its bot and opens the bot; a taken row just opens the bot. */
+export function QueueRows({ rows, onOpenBot }: { rows: ReturnType<typeof useOpenEntries>; onOpenBot: (botId: number) => void }) {
+  const toast = useToast();
+  const now = useNow(30_000);
   const open = (e: QueueEntry) => {
     if (e.status === "queued") attempt(() => api.reportHandOver(e.bot_id, e.id), toast.error);
     onOpenBot(e.bot_id);
   };
   return (
-    <div className="queue-stack">
-      <div className="section"><span><Icon name="interrogation" /> {t.queue.waiting}</span><span className="tab-badge">{rows.length}</span></div>
+    <>
       {rows.map(({ e, bot }) => (
-        <div key={e.id} className={`task-row ${e.status}`} role="button" tabIndex={0} title={e.status === "queued" ? t.queue.hand(bot.name) : t.queue.openBot(bot.name)}
+        <div key={e.id} className={`task-row queue-row ${e.status}`} role="button" tabIndex={0} title={e.status === "queued" ? t.queue.hand(bot.name) : t.queue.openBot(bot.name)}
           onClick={() => open(e)} onKeyDown={(ev) => ev.key === "Enter" && open(e)}>
           <Avatar avatar={bot.avatar} name={bot.name} size={22} />
           <div className="task-body">
@@ -52,7 +54,8 @@ export function QueueStack({ bots, onOpenBot }: { bots: Bot[]; onOpenBot: (botId
           </div>
         </div>
       ))}
-    </div>
+      {rows.length === 0 && <div className="muted small pad">{t.queue.noneWaiting}</div>}
+    </>
   );
 }
 

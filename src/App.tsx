@@ -8,7 +8,6 @@ import { IssueDetail } from "./views/IssueDetail";
 import { ForgetView } from "./views/Forget";
 import { StatsView, type StatsTab } from "./views/Stats";
 import { SettingsView } from "./views/Settings";
-import { QueueStack } from "./views/Queue";
 import { TaskTray, TaskView } from "./views/TaskView";
 import { LANG_KEY, langPref, setLangPref, t, useLang, type LangPref } from "./i18n";
 import "./App.css";
@@ -82,7 +81,6 @@ function Shell() {
         ))}
         {projects.error && <div className="error small">{projects.error}</div>}
         <div className="spacer" />
-        <QueueStack bots={bots.data ?? []} onOpenBot={(botId) => setRoute({ view: "bot", botId })} />
         <QuotaMeters onOpen={() => setRoute({ view: "stats", tab: "limits & budgets" })} />
         <div className={`nav-item ${route.view === "forget" ? "active" : ""}`} onClick={() => setRoute({ view: "forget" })}><Icon name="broom" /> {t.app.forget}</div>
         <div className={`nav-item ${route.view === "stats" ? "active" : ""}`} onClick={() => setRoute({ view: "stats" })}><Icon name="chart-histogram" /> {t.app.stats}</div>
@@ -98,7 +96,7 @@ function Shell() {
         {route.view === "stats" && <StatsView key={route.tab ?? ""} initialTab={route.tab} bots={bots.data ?? []} projects={projects.data ?? []} onOpen={(kind, id) => setRoute(kind === "task" ? { view: "task", taskId: id } : kind === "issue" ? { view: "issue", issueId: id } : { view: "bot", botId: id })} />}
         {route.view === "settings" && <SettingsView />}
       </main>
-      <TaskTray bots={bots.data ?? []} openTaskId={route.view === "task" ? route.taskId : null} onOpen={(taskId) => setRoute({ view: "task", taskId })} />
+      <TaskTray bots={bots.data ?? []} openTaskId={route.view === "task" ? route.taskId : null} onOpen={(taskId) => setRoute({ view: "task", taskId })} onOpenBot={(botId) => setRoute({ view: "bot", botId })} />
       {newBot && (
         <Modal title={t.app.newBot} onClose={() => setNewBot(false)}>
           <BotEditor onSaved={(b) => { setNewBot(false); bots.reload(); setRoute({ view: "bot", botId: b.id }); }} />

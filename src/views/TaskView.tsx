@@ -4,7 +4,7 @@ import { api, isTaskActive, type Bot, type Project, type Task, type TaskStatus }
 import { Avatar, Icon, useToast } from "../components";
 import { t } from "../i18n";
 import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
-import { ReportQueue } from "./Queue";
+import { QueueRows, ReportQueue, useOpenEntries } from "./Queue";
 import { Composer, ThreadLog } from "./Transcript";
 
 const STATUS_ICON: Record<TaskStatus, string> = {
@@ -17,6 +17,8 @@ const STATUS_ICON: Record<TaskStatus, string> = {
 };
 const RECENT_MS = 10 * 60_000;
 const COLLAPSED_KEY = "taskTrayCollapsed";
+const TAB_KEY = "taskTrayTab";
+type TrayTab = "tasks" | "queue";
 
 function StatusIcon({ status }: { status: TaskStatus }) {
   return (
@@ -76,10 +78,14 @@ function TaskRow({ task, bot, now, selected, onOpen }: { task: Task; bot?: Bot; 
   );
 }
 
-/** Top-right tray with every bot's active tasks plus those finished in the last 10 minutes. */
-export function TaskTray({ bots, openTaskId, onOpen }: { bots: Bot[]; openTaskId: number | null; onOpen: (taskId: number) => void }) {
+/** Right tray, two tabs: every bot's active tasks (plus those finished in the last 10 minutes), and the report
+ * queue entries waiting for the user. */
+export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[]; openTaskId: number | null; onOpen: (taskId: number) => void; onOpenBot: (botId: number) => void }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
+  const [tab, setTab] = useState<TrayTab>(() => (localStorage.getItem(TAB_KEY) === "queue" ? "queue" : "tasks"));
   const tasks = useTasks(null);
+  const entries = useOpenEntries(bots);
+  const queued = entries.filter(({ e }) => e.status === "queued").length;
   const now = useNow();
   const botOf = (tk: Task) => bots.find((b) => b.id === tk.bot_id);
   // Rows of deleted bots are hidden until the next reload drops them.
@@ -89,26 +95,50 @@ export function TaskTray({ bots, openTaskId, onOpen }: { bots: Bot[]; openTaskId
     localStorage.setItem(COLLAPSED_KEY, collapsed ? "0" : "1");
     setCollapsed(!collapsed);
   };
+  const pick = (k: TrayTab) => {
+    localStorage.setItem(TAB_KEY, k);
+    setTab(k);
+  };
+  const expandTo = (k: TrayTab) => {
+    pick(k);
+    toggle();
+  };
 
   if (collapsed)
     return (
       <aside className="task-tray collapsed">
-        <button className={`task-pill ${activeCount ? "busy" : ""}`} onClick={toggle} title={t.task.showTasks}>
+        <button className={`task-pill ${activeCount ? "busy" : ""}`} onClick={() => expandTo("tasks")} title={t.task.showTasks}>
           {activeCount ? <span className="spinner" /> : <Icon name="list-check" />} {activeCount}
         </button>
+        {queued > 0 && (
+          <button className="task-pill busy" onClick={() => expandTo("queue")} title={t.queue.waiting}>
+            <Icon name="interrogation" /> {queued}
+          </button>
+        )}
       </aside>
     );
   return (
     <aside className="task-tray">
       <div className="task-tray-head">
-        <Icon name="list-check" /> <b>{t.task.tasks}</b> <span className="muted small">{t.task.active(activeCount)}</span>
+        <div className="tabs" role="tablist">
+          <button role="tab" aria-selected={tab === "tasks"} onClick={() => pick("tasks")} title={t.task.active(activeCount)}>
+            <Icon name="list-check" /> {t.task.tasks}
+          </button>
+          <button role="tab" aria-selected={tab === "queue"} onClick={() => pick("queue")}>
+            <Icon name="interrogation" /> {t.queue.waiting}{queued > 0 && <span className="tab-badge">{queued}</span>}
+          </button>
+        </div>
         <div className="spacer" />
         <button className="ghost small" onClick={toggle} title={t.task.collapse} aria-label={t.task.collapseTasks}><Icon name="angle-double-right" /></button>
       </div>
       <div className="task-tray-list">
-        {tasks.error && <div className="error small">{tasks.error}</div>}
-        {shown.map((tk) => <TaskRow key={tk.id} task={tk} bot={botOf(tk)} now={now} selected={tk.id === openTaskId} onOpen={() => onOpen(tk.id)} />)}
-        {shown.length === 0 && <div className="muted small pad">{t.task.noneNow}</div>}
+        {tab === "tasks" ? (
+          <>
+            {tasks.error && <div className="error small">{tasks.error}</div>}
+            {shown.map((tk) => <TaskRow key={tk.id} task={tk} bot={botOf(tk)} now={now} selected={tk.id === openTaskId} onOpen={() => onOpen(tk.id)} />)}
+            {shown.length === 0 && <div className="muted small pad">{t.task.noneNow}</div>}
+          </>
+        ) : <QueueRows rows={entries} onOpenBot={onOpenBot} />}
       </div>
     </aside>
   );
