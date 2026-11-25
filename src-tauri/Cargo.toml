@@ -6,8 +6,14 @@ authors = ["you"]
 edition = "2024"
 license.workspace = true
 repository.workspace = true
+default-run = "ioti"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+# The executable is `ioti`; the package keeps its name.
+[[bin]]
+name = "ioti"
+path = "src/main.rs"
 
 [lib]
 # The `_lib` suffix may seem redundant but it is necessary

@@ -13,16 +13,101 @@ pub struct AppState {
     pub auth: Arc<AuthStore>,
     /// Why the persistent credential store could not be opened; `auth` is in-memory when set.
     pub auth_error: Option<String>,
+    /// Why the data of the old identifier could not be copied; the app then runs on the old data dir.
+    pub data_error: Option<String>,
     pub catalog: Arc<Catalog>,
     pub prompts: login::Prompts,
 }
 
+/// The identifier before the app became IOTI. Its data dir, Keychain service and WebKit data are copied
+/// to the current identifier's on the first start (see `core_lib::relocate`); the originals stay.
+const OLD_IDENTIFIER: &str = "com.naot.myharness";
+/// The identifier that took it over. A build run under any other identifier (a test instance started
+/// with `--config`) starts on its own data and copies nothing.
+const IDENTIFIER: &str = "net.udama.ioti";
+/// Binary name of that time: unbundled (dev) builds key their WebKit data by it.
+const OLD_BINARY: &str = "my-harness";
+
+/// The data dir and Keychain service to run on. Normally the current identifier's, after copying the
+/// old identifier's data there once. When that copy fails the app keeps running on the old data
+/// (read-write) and tries again on the next start; the error is returned to be shown.
+fn data_home(
+    app: &tauri::AppHandle,
+) -> anyhow::Result<(std::path::PathBuf, String, Option<String>)> {
+    let new = app.path().app_data_dir()?;
+    let id = app.config().identifier.clone();
+    if id != IDENTIFIER {
+        return Ok((new, id, None));
+    }
+    let old = new.with_file_name(OLD_IDENTIFIER);
+    let keychain = || {
+        let copied = AuthStore::copy_keychain(&old.join("auth.json"), OLD_IDENTIFIER, &id)?;
+        Ok(copied
+            .into_iter()
+            .map(|a| format!("keychain item {a}"))
+            .collect())
+    };
+    Ok(match core_lib::relocate::run(&old, &new, keychain) {
+        Ok(None) => (new, id, None),
+        Ok(Some(s)) => {
+            tracing::info!(
+                "app data copied from {} to {}: {} files, {} bytes; left behind: {:?}; paths rewritten: {:?}; {:?}",
+                s.from.display(),
+                s.to.display(),
+                s.files,
+                s.bytes,
+                s.skipped,
+                s.rewritten,
+                s.extra
+            );
+            (new, id, None)
+        }
+        Err(e) => {
+            let msg = format!(
+                "Could not copy the app data to {}: {e:#}. Still using {}; the copy is tried again on the next start.",
+                new.display(),
+                old.display()
+            );
+            tracing::error!("{msg}");
+            (old, OLD_IDENTIFIER.into(), Some(msg))
+        }
+    })
+}
+
+/// WebKit keeps the webview's local storage (drafts, UI state) per identifier, or per binary name in an
+/// unbundled build. Copies the old one when the new one does not exist yet; must run before the webview exists.
+fn carry_webview_data(identifier: &str) {
+    let Some(home) = std::env::var_os("HOME").filter(|_| cfg!(target_os = "macos")) else {
+        return;
+    };
+    let webkit = std::path::Path::new(&home).join("Library/WebKit");
+    let exe = std::env::current_exe().ok();
+    let binary = exe.as_deref().and_then(|p| p.file_name()?.to_str());
+    if identifier != IDENTIFIER {
+        return;
+    }
+    for (old, new) in [(OLD_IDENTIFIER, Some(identifier)), (OLD_BINARY, binary)] {
+        let Some(new) = new else { continue };
+        let (old, new) = (webkit.join(old), webkit.join(new));
+        if old.is_dir() && !new.exists() {
+            match core_lib::relocate::copy_tree(&old, &new) {
+                Ok(_) => tracing::info!(
+                    "webview data copied from {} to {}",
+                    old.display(),
+                    new.display()
+                ),
+                Err(e) => tracing::warn!("copying webview data from {}: {e:#}", old.display()),
+            }
+        }
+    }
+}
+
 fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
-    let dir = app.path().app_data_dir()?;
+    let (dir, keychain_service, data_error) = data_home(app)?;
     std::fs::create_dir_all(&dir)?;
     router::auth::codex_version::init(&dir);
     // A denied Keychain must not stop the app: run with an in-memory store and tell the user.
-    let (auth, auth_error) = match AuthStore::open(&dir.join("auth.json")) {
+    let (auth, auth_error) = match AuthStore::open(&dir.join("auth.json"), &keychain_service) {
         Ok(store) => (store, None),
         Err(e) => {
             tracing::error!("credential store unavailable, using in-memory store: {e:#}");
@@ -37,6 +122,7 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
         core,
         auth,
         auth_error,
+        data_error,
         catalog,
         prompts: Default::default(),
     })
@@ -62,6 +148,8 @@ pub fn run() {
         )
         .init();
 
+    let context = tauri::generate_context!();
+    carry_webview_data(&context.config().identifier);
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
@@ -70,6 +158,15 @@ pub fn run() {
             let handle = app.handle().clone();
             let state = open_state(&handle).map_err(|e| format!("{e:#}"))?;
             let core = state.core.clone();
+            if let Some(msg) = &state.data_error {
+                use tauri_plugin_notification::NotificationExt;
+                let _ = handle
+                    .notification()
+                    .builder()
+                    .title("IOTI")
+                    .body(msg)
+                    .show();
+            }
             app.manage(state);
             shell::setup_tray(&handle)?;
             shell::forward_events(handle.clone(), core.clone());
@@ -85,7 +182,7 @@ pub fn run() {
         })
         .on_window_event(shell::on_window_event)
         .invoke_handler(commands::handler())
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application");
 
     app.run(|app, event| {
