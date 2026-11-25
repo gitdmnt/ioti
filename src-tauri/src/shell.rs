@@ -84,7 +84,7 @@ pub fn refresh_tray(app: &AppHandle) {
     }
 }
 
-/// Closing the main window hides it; the app keeps consuming issues in the tray.
+/// Closing the main window hides it; the app keeps working in the tray.
 pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     if window.label() != MAIN {
         return;
@@ -99,7 +99,7 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     }
 }
 
-/// `harness://issue/<id>`, `harness://bot/<id>`, `harness://task/<id>`, `harness://stats`.
+/// `harness://bot/<id>`, `harness://task/<id>`, `harness://stats`.
 pub fn parse_link(url: &str) -> Option<Navigate> {
     let rest = url.strip_prefix("harness://")?.trim_end_matches('/');
     if rest == "stats" {
@@ -109,7 +109,7 @@ pub fn parse_link(url: &str) -> Option<Navigate> {
         });
     }
     let (kind, id) = rest.split_once('/')?;
-    if !matches!(kind, "issue" | "bot" | "task") {
+    if !matches!(kind, "bot" | "task") {
         return None;
     }
     Some(Navigate {
@@ -219,7 +219,6 @@ pub fn selftest(app: AppHandle, core: Arc<Core>) {
             title: "my-harness selftest".into(),
             body: "OS notification + Dock badge check".into(),
             link: Some("harness://stats".into()),
-            issue_id: None,
             bot_id: None,
         }));
         core.emit(CoreEvent::Badge { count: 3 });
@@ -249,15 +248,14 @@ mod tests {
 
     #[test]
     fn parses_deep_links() {
-        let n = parse_link("harness://issue/12").unwrap();
-        assert_eq!((n.kind.as_str(), n.id), ("issue", Some(12)));
         let n = parse_link("harness://bot/3/").unwrap();
         assert_eq!((n.kind.as_str(), n.id), ("bot", Some(3)));
         let n = parse_link("harness://task/7").unwrap();
         assert_eq!((n.kind.as_str(), n.id), ("task", Some(7)));
         assert_eq!(parse_link("harness://stats").unwrap().id, None);
         assert!(parse_link("harness://foo/1").is_none());
-        assert!(parse_link("https://issue/1").is_none());
-        assert!(parse_link("harness://issue/x").is_none());
+        assert!(parse_link("harness://issue/12").is_none());
+        assert!(parse_link("https://task/1").is_none());
+        assert!(parse_link("harness://task/x").is_none());
     }
 }

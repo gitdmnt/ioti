@@ -3,7 +3,7 @@
 mod bots;
 mod forget;
 mod images;
-mod issues;
+mod projects;
 mod reports;
 mod router;
 mod settings;
@@ -87,26 +87,11 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             reports::form_answer,
             reports::form_explain,
             reports::form_dismiss,
-            issues::projects_list,
-            issues::project_get,
-            issues::project_create,
-            issues::project_update,
-            issues::project_delete,
-            issues::issues_list,
-            issues::issue_get,
-            issues::issue_create,
-            issues::issue_update,
-            issues::issue_delete,
-            issues::issue_queue,
-            issues::issue_retry,
-            issues::issue_comments,
-            issues::issue_add_comment,
-            issues::issue_answer,
-            issues::issue_approve,
-            issues::issue_cancel,
-            issues::issue_diff,
-            issues::issue_threads,
-            issues::import_roadmap,
+            projects::projects_list,
+            projects::project_check,
+            projects::project_create,
+            projects::project_update,
+            projects::project_delete,
             forget::forget_start,
             forget::forget_list,
             forget::forget_get,
@@ -121,8 +106,6 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             stats::stats_time_series,
             stats::stats_breakdown,
             stats::stats_tools,
-            stats::stats_issues,
-            stats::stats_leaderboard,
             stats::stats_cache,
             stats::stats_context,
             stats::stats_provider_health,

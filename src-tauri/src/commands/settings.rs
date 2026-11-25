@@ -9,10 +9,6 @@ use crate::AppState;
 
 /// Keys read by core modules (owner in comments). The UI may not touch anything else.
 const KEYS: &[&str] = &[
-    // CoreIssues
-    "max_concurrent_issues",
-    "fallback_models",
-    "github_sync_interval_secs",
     // CoreBots (applied when saved, see tasks::apply_concurrency)
     "max_concurrent_tasks",
     // CoreBots memory budget (estimated tokens), see memory::BUDGET_KEYS
@@ -33,6 +29,7 @@ const KEYS: &[&str] = &[
     // StatsNotify
     "discord_webhook_url",
     "notify_routes",
+    // ponytail: read by nothing since the issue escalation went (M16); allowed until the settings view drops its row.
     "escalate_after_min",
     "quota_low_threshold",
     // Warn when a repo's target dir exceeds this many GB (default 20, 0 = off), see target_size

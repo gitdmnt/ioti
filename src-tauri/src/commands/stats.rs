@@ -3,16 +3,16 @@
 use std::time::Duration;
 
 use core_lib::stats::{
-    self, BreakdownRow, BudgetStatus, CacheDiagnostics, ContextPoint, Filter, IssueStats,
-    LeaderboardRow, MemoryStats, ProviderHealth, QuotaStatus, RequestRow, SeriesPoint, ToolCallRow,
-    ToolStats, Totals, UsageLimits,
+    self, BreakdownRow, BudgetStatus, CacheDiagnostics, ContextPoint, Filter, MemoryStats,
+    ProviderHealth, QuotaStatus, RequestRow, SeriesPoint, ToolCallRow, ToolStats, Totals,
+    UsageLimits,
 };
 use tauri::{AppHandle, Manager, State};
 
 use super::Res;
 use crate::AppState;
 
-/// Activity intervals (tasks, main-thread sessions, issue workers) overlapping `[from, to)` unix ms.
+/// Activity intervals (tasks, main-thread sessions) overlapping `[from, to)` unix ms.
 #[tauri::command]
 pub fn stats_calendar(
     state: State<'_, AppState>,
@@ -49,16 +49,6 @@ pub fn stats_breakdown(
 #[tauri::command]
 pub fn stats_tools(state: State<'_, AppState>, filter: Filter) -> Res<Vec<ToolStats>> {
     Ok(stats::tools(&state.core, &filter)?)
-}
-
-#[tauri::command]
-pub fn stats_issues(state: State<'_, AppState>, filter: Filter) -> Res<IssueStats> {
-    Ok(stats::issues(&state.core, &filter)?)
-}
-
-#[tauri::command]
-pub fn stats_leaderboard(state: State<'_, AppState>, filter: Filter) -> Res<Vec<LeaderboardRow>> {
-    Ok(stats::leaderboard(&state.core, &filter)?)
 }
 
 #[tauri::command]
