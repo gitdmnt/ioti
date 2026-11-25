@@ -35,11 +35,12 @@ function Shell() {
 
   useEffect(() => {
     const go = (link: string | null) => {
-      if (link === "herness://stats") return setRoute({ view: "stats" });
-      const m = link?.match(/^herness:\/\/(issue|bot|task)\/(\d+)/);
+      // h[ae]rness: links of earlier releases used the misspelled scheme.
+      if (link && /^h[ae]rness:\/\/stats\/?$/.test(link)) return setRoute({ view: "stats" });
+      const m = link?.match(/^h[ae]rness:\/\/(issue|bot|task)\/(\d+)/);
       if (m) setRoute(m[1] === "issue" ? { view: "issue", issueId: +m[2] } : m[1] === "task" ? { view: "task", taskId: +m[2] } : { view: "bot", botId: +m[2] });
     };
-    const a = onNavigate((n) => go(n.kind === "stats" ? "herness://stats" : `herness://${n.kind}/${n.id}`));
+    const a = onNavigate((n) => go(n.kind === "stats" ? "harness://stats" : `harness://${n.kind}/${n.id}`));
     const b = onToast((n) => toast.push({ title: n.title, body: n.body, kind: "info", onClick: () => go(n.link) }));
     return () => {
       a.then((u) => u());
@@ -52,7 +53,7 @@ function Shell() {
   return (
     <div className="app">
       <nav className="sidebar">
-        <div className="brand">my-herness</div>
+        <div className="brand">my-harness</div>
         <div className="section">
           <span><Icon name="robot" /> Bots</span>
           <button className="ghost small" aria-label="New bot" title="New bot" onClick={() => setNewBot(true)}><Icon name="plus" /></button>
@@ -112,7 +113,7 @@ function Shell() {
 function Home({ bots, projects, onNewBot, onNewProject }: { bots: Bot[]; projects: Project[]; onNewBot: () => void; onNewProject: () => void }) {
   return (
     <div className="page">
-      <h2>my-herness</h2>
+      <h2>my-harness</h2>
       <p className="muted">Persistent bots orchestrate their work as sub-agent tasks (top right) and consume project issues in git worktrees. Pick a bot or project from the sidebar.</p>
       <div className="row">
         <button onClick={onNewBot}><Icon name="robot" /> New bot</button>

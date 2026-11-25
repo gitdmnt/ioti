@@ -12,7 +12,7 @@ use tauri_plugin_notification::NotificationExt;
 
 pub const MAIN: &str = "main";
 
-/// Payload of the `navigate` event (deep links). `id` is None for `herness://stats`.
+/// Payload of the `navigate` event (deep links). `id` is None for `harness://stats`.
 #[derive(Clone, Serialize)]
 pub struct Navigate {
     pub kind: String,
@@ -32,11 +32,11 @@ pub fn show_main(app: &AppHandle) {
 }
 
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "Show my-herness", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "Show my-harness", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("my-herness")
+        .tooltip("my-harness")
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, ev| match ev.id().as_ref() {
@@ -61,9 +61,13 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     }
 }
 
-/// `herness://issue/<id>`, `herness://bot/<id>`, `herness://task/<id>`, `herness://stats`.
+/// `harness://issue/<id>`, `harness://bot/<id>`, `harness://task/<id>`, `harness://stats`.
+/// The misspelled `herness://` of earlier releases is still accepted (old notifications).
 pub fn parse_link(url: &str) -> Option<Navigate> {
-    let rest = url.strip_prefix("herness://")?.trim_end_matches('/');
+    let rest = url
+        .strip_prefix("harness://")
+        .or_else(|| url.strip_prefix("herness://"))?
+        .trim_end_matches('/');
     if rest == "stats" {
         return Some(Navigate {
             kind: rest.to_string(),
@@ -167,10 +171,10 @@ pub fn set_badge(app: &AppHandle, count: u32) {
     }
 }
 
-/// Debug builds with `HERNESS_SELFTEST=1`: exercises notification, badge and hide-on-close once, logging each step.
+/// Debug builds with `HARNESS_SELFTEST=1`: exercises notification, badge and hide-on-close once, logging each step.
 #[cfg(debug_assertions)]
 pub fn selftest(app: AppHandle, core: Arc<Core>) {
-    if std::env::var_os("HERNESS_SELFTEST").is_none() {
+    if router::env_var("HARNESS_SELFTEST").is_none() {
         return;
     }
     tauri::async_runtime::spawn(async move {
@@ -178,9 +182,9 @@ pub fn selftest(app: AppHandle, core: Arc<Core>) {
         pause().await;
         core.emit(CoreEvent::Notification(Notification {
             kind: core_lib::NotificationKind::RoutineResult,
-            title: "my-herness selftest".into(),
+            title: "my-harness selftest".into(),
             body: "OS notification + Dock badge check".into(),
-            link: Some("herness://stats".into()),
+            link: Some("harness://stats".into()),
             issue_id: None,
             bot_id: None,
         }));
@@ -211,15 +215,16 @@ mod tests {
 
     #[test]
     fn parses_deep_links() {
-        let n = parse_link("herness://issue/12").unwrap();
+        let n = parse_link("harness://issue/12").unwrap();
         assert_eq!((n.kind.as_str(), n.id), ("issue", Some(12)));
-        let n = parse_link("herness://bot/3/").unwrap();
+        let n = parse_link("harness://bot/3/").unwrap();
         assert_eq!((n.kind.as_str(), n.id), ("bot", Some(3)));
-        let n = parse_link("herness://task/7").unwrap();
+        let n = parse_link("harness://task/7").unwrap();
         assert_eq!((n.kind.as_str(), n.id), ("task", Some(7)));
-        assert_eq!(parse_link("herness://stats").unwrap().id, None);
-        assert!(parse_link("herness://foo/1").is_none());
+        assert_eq!(parse_link("harness://stats").unwrap().id, None);
+        assert!(parse_link("harness://foo/1").is_none());
         assert!(parse_link("https://issue/1").is_none());
-        assert!(parse_link("herness://issue/x").is_none());
+        assert!(parse_link("harness://issue/x").is_none());
+        assert_eq!(parse_link("herness://issue/5").unwrap().id, Some(5));
     }
 }

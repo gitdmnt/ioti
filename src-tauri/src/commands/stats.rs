@@ -120,7 +120,7 @@ pub fn stats_export_csv(
         .path()
         .download_dir()
         .or_else(|_| app.path().app_data_dir())?;
-    let path = dir.join(format!("herness-{table}-{}.csv", core_lib::now_ms()));
+    let path = dir.join(format!("harness-{table}-{}.csv", core_lib::now_ms()));
     std::fs::write(&path, csv)?;
     Ok(path.display().to_string())
 }
