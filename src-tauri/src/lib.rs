@@ -129,8 +129,24 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
 }
 
 /// Spawns every core background task (bots + tasks runtime, routines, notify alerts + badge, OTLP export).
+/// The one-time project backfill runs first, so no task reopens on a stale project.
 fn start_core(core: Arc<Core>) {
     tauri::async_runtime::spawn(async move {
+        let c = core.clone();
+        match tauri::async_runtime::spawn_blocking(move || core_lib::project_backfill::run_once(&c))
+            .await
+        {
+            Ok(Ok(Some(done))) => tracing::info!(
+                "project backfill applied: {} tasks, {} requests, by project {:?}, left without a project {:?}",
+                done.tasks_rewritten,
+                done.requests_rewritten,
+                done.by_project,
+                done.unattributed
+            ),
+            Ok(Ok(None)) => {}
+            Ok(Err(e)) => tracing::error!("project backfill: {e:#}"),
+            Err(e) => tracing::error!("project backfill: {e}"),
+        }
         core_lib::bots::start(core.clone());
         core_lib::tasks::start(core.clone());
         core_lib::routines::start(core.clone());
