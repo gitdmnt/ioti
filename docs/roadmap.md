@@ -138,7 +138,7 @@ core は Tauri から切り離せる構成にしておき、常駐デーモン�
 - [x] Bot ごとの永続スレッド (追記のみのイベントログ)
 - [x] 固定プレフィックス：ツール定義、システムプロンプト、profile 記憶を圧縮エポックごとにレンダリングして凍結し、エポック内ではバイト単位で同一に保つ
 - [x] プレフィックスのセクションごとのハッシュをリクエストごとに記録する (キャッシュミスの原因特定に使う)
-- [x] 階層記憶：profile (常にプロンプトに入れる。上限 100 件、4,000 文字)、log (日付付きの出来事。関連する直近 30 件)、notes (短期。減衰する)、archive (FTS5 で検索ツールから引く)
+- [x] 階層記憶：profile (常にプロンプトに入れる。上限 100 件、4,000 文字)、log (日付付きの出来事。関連する直近 30 件)、notes (短期。減衰する)、archive (FTS5 で検索ツールから引く)。M10 で可視性と予算に置き換えた
 - [x] ターン後の記憶更新パス (提示された事実しか削除できない)
 - [x] 圧縮：閾値を超えたら provider のキャッシュが温かいうちに同じプレフィックスで要約し、直近のやりとりは原文のまま残してエポックを進める
 - [x] Bot ごとのメッセージキュー：ユーザーの発言は実行中のターンに割り込み、それ以外はまとめて1ターンにする
@@ -193,7 +193,7 @@ omp-stats が持つもの (基準線)：リクエストごとの token (input、
 - [x] Provider の健全性：429 と 5xx の率、リトライ回数、provider ごとのレイテンシ
 - [x] サブスク quota：残量、リセットまでの時間、消費ペースからの枯渇予測
 - [x] 予算：プロジェクト、日、月ごとの上限と、超過時の通知
-- [x] 記憶：階層ごとの件数、検索のヒット、忘却の実行回数
+- [x] 記憶：階層ごとの件数 (M10 以降は可視性ごと)、検索のヒット、忘却の実行回数
 - [x] エクスポート：CSV、OpenTelemetry (OTLP/HTTP JSON)
 - [x] 保存形式：リクエスト単位の行。100 万行で全期間の集計が約 0.2 秒 (キャッシュ診断のみ約 1.3 秒) のため、時間バケットの集計表は作っていない。本文は保存しない
 - [x] UI：ダッシュボード、期間とフィルタの切り替え、リクエスト詳細のドロワー
@@ -244,6 +244,119 @@ Bot のメインエージェントは、人間との窓口とタスクの管理�
 - [x] 忘却：`tasks.title`、`tasks.note` とタスクのスレッドを検索と削除の対象に含める
 - [ ] 実際のプロバイダとアプリ上での動作確認 (ここまではモックの LLM とモックの IPC で確認した)
 
+### M10 記憶 v2 (可視性、トリガー、予算)
+
+M2 の4層 (profile、log、note、archive) は、層ごとに寿命と表示が固定されていた。
+profile は上限に達すると書き込みが失敗し、note は7日で物理削除され、log は FTS の上位 30 件がプロンプトに入る。
+プロンプトに入る量を件数と文字数で別々に抑えていたため、全体の大きさを見積もれず、led project の記憶も全件が入っていた。
+M10 では寿命と表示を切り離す。
+記憶は既定で永続し、プロンプトへの出し方 (可視性) だけを記憶ごとに持つ。
+無効になる条件は、機械が判定できるもの (トリガー) と、LLM が後で判定する自由文 (`invalidate_note`) に分ける。
+
+#### 可視性
+
+| visibility | プレフィックスに入るもの | 本文の取り出し方 |
+|---|---|---|
+| `pinned` | 本文の全文 | 不要 |
+| `indexed` | 1行の `title` と id (索引) | `memory_search`、または id で `memory_get` |
+| `search` | 何も入らない | `memory_search` |
+
+- 記憶は既定で永続する。種類ごとの寿命 (fact、event、working の区別) は設けない。ユーザーが不採用とした。
+- 失効するのは `expires_at` を明示したときだけで、失効すると `search` に降格する。削除はしない。
+- 物理削除するのは、ユーザー、Bot (`memory_write` の remove)、更新パスの remove、忘却だけである。統合は削除しない。
+- 既存の行は次のとおり移す。ID はそのまま保つので、スレッドや要約に書かれた `#id` は有効なままである。
+
+| 旧 layer | 新 visibility | 補足 |
+|---|---|---|
+| profile | pinned | |
+| log | indexed | `title` は本文の1行目を 80 文字で切ったもの |
+| note | pinned | 既存の `expires_at` を保つ。期限が来ると `search` へ降格する |
+| archive | search | |
+
+- `layer` 列は残さず `visibility` に置き換えた。FTS に `title` と `invalidate_note` を加えるため、どのみち `memories` と `memories_fts` を作り直す必要があり、列を残す利点がなかった。旧テーブルを `memories_v1` に rename し、新しいスキーマで作った表へ行を写してから消す。起動時に1トランザクションで行うので、途中で落ちても旧スキーマのまま残る。
+- 統計の `memory_ops.layer` 列は名前を残し、M10 以降は visibility を入れる。
+
+#### 列
+
+| 列 | 内容 |
+|---|---|
+| `visibility` | pinned、indexed、search |
+| `title` | 索引の1行。空なら本文の1行目から作る。本文を書き換えると、自動で作った title も追従する |
+| `source` | 書いた主体。`user`、`self`、`update`、`worker`、`task`、`consolidation` に参照を付ける (例：`worker:issue:3`)。移行した行は `migration` |
+| `last_used_at`、`hit_count` | `memory_search` と `memory_get` が返した記憶で更新する。表示の優先度に使う |
+| `invalidate_note` | 無効になる条件の自由文。P3 で LLM が判定する |
+| `stale` | 要確認。`review` のトリガーが発火すると立ち、編集すると下りる |
+
+`title` と `invalidate_note` は本文を持つ列なので、FTS と忘却の検索、計画、適用の対象に入れる。
+`source` は種別と ID だけを持ち、本文は入れない。
+
+#### 構造化トリガー
+
+LLM を使わずに機械が判定する無効化の条件である。
+`memory_triggers(memory_id, target_kind, target_id, event, action)` に保存する。`memory_id` は `memories` を参照し、記憶を消すとトリガーも消える。
+
+| target_kind | event | 発火する場所 |
+|---|---|---|
+| task | done、failed、ended (done、failed、cancelled のどれか) | `tasks::set_status` |
+| issue | closed (done、failed、cancelled、削除)、merged、done | `issues::after_change`、`issues::delete` |
+| memory | changed (本文の変更)、removed (削除) | `memory::update`、`memory::delete`、忘却の適用 |
+
+- action `expire` は visibility を `search` にし、`review` は `stale` を立てる。発火したトリガーの行は消す (一度だけ発火する)。
+- 依存関係 (depends_on) はこれで表す。別の記憶に依存するなら `memory:<id>` の changed と removed を張る。
+- 可視性の変更や stale は `memory changed` を発火させない。連鎖を避けるためである。
+- 時刻による失効は `expires_at` で表し、トリガーには入れない。
+- `memory_write` では `triggers: [{target: "task:7", event: "done", action: "expire"}]` の形で渡す。対象が存在しないもの、種別に合わない event は拒否する。
+
+#### 予算
+
+プロンプトに入れる記憶の量を、推定 token (UTF-8 のバイト数 / 4。`compaction::estimate` と同じ) で抑える。
+日本語では1文字がほぼ 0.75 token になる。
+
+| 設定キー | 既定 | 中身 |
+|---|---:|---|
+| `memory_budget_total` | 6,000 | 全体の上限。各区分はこの残りを超えない |
+| `memory_budget_pinned` | 3,000 | pinned の本文 |
+| `memory_budget_index` | 1,000 | 索引の行 |
+| `memory_budget_ranked` | 1,500 | 最新のユーザー発言に関連する indexed の本文 (FTS の上位、足りなければ新しい順) |
+| `memory_budget_project` | 500 | led project の記憶 |
+| `memory_project_full` | 2 | 全文で出す led project の数 (最近動いた順) |
+
+- 書き込みのたびに pinned の使用量を計算する。予算の 80% を超えたら、Bot ごとに永続するフラグ `bots.memory_consolidate_pending` を立てる。project の記憶は担当 Bot に立て、project の予算と比べる。100% を超えても書き込みは失敗させない。
+- 描画するとき、予算からあふれた pinned は索引の行として出す。あふれる順は優先度の低い順で、優先度は `hit_count`、`last_used_at`、`updated_at` の順に比べる。
+- 索引にも入りきらない分は、件数と `memory_search` を使う案内の1行にまとめる。
+- led project は、issue の動きと記憶の更新が新しい順に並べ、先頭の `memory_project_full` 件だけ pinned を全文で出す。残りの project は索引の行だけを出す。
+- worker のプロンプトに入れるプロジェクトの記憶も、同じ規則で pinned と索引の予算に収める。
+
+#### 統合 (P2、設計のみ)
+
+- 圧縮でエポックが変わるときに走らせる。加えて、pending の Bot が1時間以上アイドルなら走らせる。そのときキャッシュは冷えているので、プレフィックスを描き直しても損がない。
+- モデルは設定 `memory_model` で選ぶ (既定は Bot のモデル)。
+- 入力は pinned、indexed、stale のもの、失効した候補、それらと FTS で関連する search のもの。
+- 操作は merge、rewrite、demote、promote、expire、set_title で、提示した id だけを対象にできる。
+- 物理削除はしない (削除するのは忘却だけ)。実行した内容は1行の記憶 (`source = consolidation`) に残す。
+- 実行が終わったら pending のフラグを下ろす。
+- 更新パス、圧縮、統合の順に直列で実行する。現状は更新パスを spawn しており、`maybe_compact` と競合しうる (`bots.rs`)。
+
+#### P3 (設計のみ)
+
+- 統合と更新パスで、`invalidate_note` を LLM が判定する。
+- 使用状況の追跡を UI に出す。
+- 記憶ビューで、可視性、トリガー、stale の状態、予算のメーターを表示し、「今すぐ統合」のボタンを置く。
+
+#### タスク
+
+- [x] P1 スキーマ：`memories` の作り直し (`visibility`、`title`、`source`、`last_used_at`、`hit_count`、`invalidate_note`、`stale`)、FTS に `title` と `invalidate_note` を追加、`memory_triggers`、`bots.memory_consolidate_pending`。既存 DB は起動時に移行する (`db.rs` の `memories_v2_prepare` と `memories_v2_copy`)
+- [x] P1 CRUD：`memory::add` (`NewMemory`)、`memory::update` (`Patch`)、`touch`、`relevant`、`demote_expired` (旧 `purge_expired`。削除せず降格する)
+- [x] P1 ツール：`memory_write` に visibility、title、expires_in、expires_at、triggers、invalidate_note を追加し、source は自動で付ける。`memory_get` を追加した (メインとサブエージェントの両方)。`memory_search` は返した記憶の `hit_count` と `last_used_at` を更新する
+- [x] P1 トリガーの発火 (task、issue、memory、忘却の適用)
+- [x] P1 予算に従う描画 (`memory::render_bot`)。profile の上限による失敗をなくし、`prefix.rs` と `memory.rs` で重複していた `LOG_LIMIT` を `memory::RELEVANT_LIMIT` にまとめた
+- [x] P1 更新パス：pinned、関連する indexed、stale のものを見せ、add (visibility、title、expires_in)、replace、set (visibility、title)、remove を返させる
+- [x] P1 忘却：`title` と `invalidate_note` を検索、プレビュー、書き換えの対象にした。書き換えでは両方を置き換える (省略時は title を新しい本文から作り、note は空にする)
+- [x] P1 UI：記憶ビューを可視性のタブに変え、title の表示と編集、可視性の変更をできるようにした
+- [ ] P2 統合 (`memory_model`、pending の消化、更新パスと圧縮との直列化)
+- [ ] P3 `invalidate_note` の判定、使用状況の UI、記憶ビューの拡充、「今すぐ統合」
+- [ ] 実際の Bot での確認。既存スレッドの凍結プレフィックスは、次のエポックで記憶の区分の書式が変わるため一度だけキャッシュミスになる
+
 ## 別途検討する設計
 
 ここに挙げる項目は、方式を決めてから該当マイルストーンのタスクに落とす。
@@ -270,7 +383,7 @@ Bot のメインエージェントは、人間との窓口とタスクの管理�
 - [ ] 圧縮の閾値と要約プロンプト、原文で残す範囲
 - [ ] 復元可能な圧縮 (URL やファイルパスを残し、本文は落とす)
 - [ ] 長いタスクでの todo の書き直しによる目標の再提示、失敗の痕跡を消さない方針、同じ形の繰り返しによる固着を避ける工夫
-- [ ] 記憶への書き込み方針 (何を profile に昇格させるか)
+- [x] 記憶への書き込み方針 (何を profile に昇格させるか)：M10 で、層の代わりに可視性 (pinned、indexed、search) を記憶ごとに持たせ、予算と統合で pinned の量を保つと決めた
 - [ ] サブエージェントの報告の形式
 
 ## 未決事項
