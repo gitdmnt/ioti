@@ -25,7 +25,7 @@ const TRAY_ICON: Record<TrayTab, string> = { tasks: "list-check", queue: "interr
 
 /** `limited`: the turn waits for a usage limit (no spinner, nothing runs). */
 function StatusIcon({ status, limited }: { status: TaskStatus; limited?: boolean }) {
-  if (limited) return <span className="task-status" style={{ color: "var(--warn)" }} title={t.botStatus.limited}><Icon name="pause-circle" /></span>;
+  if (limited) return <span className="task-status" style={{ color: "var(--accent)" }} title={t.botStatus.limited}><Icon name="pause-circle" /></span>;
   return (
     <span className={`task-status ${status}`} title={t.taskStatus[status]}>
       {status === "thinking" || status === "working" ? <span className="spinner" /> : <Icon name={STATUS_ICON[status]} />}
@@ -40,7 +40,7 @@ function LimitWaitLine({ wait, now }: { wait: LimitWait; now: number }) {
   const time = at.toLocaleString(locale, today ? { hour: "2-digit", minute: "2-digit" } : { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   const what = `${providerLabel(wait.provider)} ${t.limits.window[wait.window] ?? wait.window}`;
   return (
-    <span className="ellipsis" style={{ color: "var(--warn)" }} title={`${t.task.limitWaitTitle(what, fmtCountdown(wait.until - now))}\n${wait.error}`}>
+    <span className="ellipsis" style={{ color: "var(--accent)" }} title={`${t.task.limitWaitTitle(what, fmtCountdown(wait.until - now))}\n${wait.error}`}>
       <Icon name="pause-circle" /> {(wait.resets_at != null ? t.task.limitWait : t.task.limitRetry)(time)}
     </span>
   );
