@@ -3,7 +3,7 @@
 // A form that closes while it is shown just leaves the list; a late answer of the user's that was refused, or a
 // form answered from Discord (the bot recorded the user's reply there), leaves a closed card that says so, until
 // the user removes it.
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { api, formClosedWhy, type Bot, type FormAnswer, type FormClosedWhy, type UserForm } from "../api";
 import { enterAction, unanswered, type Draft } from "../forms";
 import { Avatar, Icon, useUi } from "../components";
@@ -181,8 +181,13 @@ function FormCard({ form, bot, now, canPutBack, onOpenTask, onClosed, onOpenBot,
     asking.set(form.id, a);
     setAsksState(a);
   };
+  // The ask field takes the focus only right after the user ticks its question. Not `autoFocus`: that also
+  // fires whenever the card mounts again (the tray switches to Forms when a bot shows a form), and would take
+  // the focus from wherever the user is typing, e.g. the chat box.
+  const focusAsk = useRef<string | null>(null);
   const toggleAsk = (id: string) => {
     const { [id]: was, ...rest } = asks;
+    focusAsk.current = was === undefined ? id : null;
     setAsks(was === undefined ? { ...asks, [id]: "" } : rest);
   };
   const asked = form.questions.filter((q) => asks[q.id] !== undefined);
@@ -219,7 +224,7 @@ function FormCard({ form, bot, now, canPutBack, onOpenTask, onClosed, onOpenBot,
             {isLeft(q.id) && <span className="unanswered muted">{t.forms.unanswered}</span>}
           </legend>
           {asks[q.id] !== undefined && (
-            <input type="text" className="ask" autoFocus placeholder={t.forms.askText} aria-label={t.forms.askText} value={asks[q.id]}
+            <input type="text" className="ask" ref={(el) => { if (el && focusAsk.current === q.id) { focusAsk.current = null; el.focus(); } }} placeholder={t.forms.askText} aria-label={t.forms.askText} value={asks[q.id]}
               onChange={(ev) => setAsks({ ...asks, [q.id]: ev.target.value })} />
           )}
           {/* The reason belongs to the recommendation; without one it sits under the question. */}
