@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, u
 import { createPortal } from "react-dom";
 import { api, onLoginUi, type BotStatus, type IssueState, type LoginUiEvent, type ModelInfo, type QuotaStatus, type RateLimitWindow, type UsageLimits } from "./api";
 import { t } from "./i18n";
-import { paceDelta, quotaPace, type Pace } from "./pace";
+import { paceDelta, quotaPace, unreported, type Pace } from "./pace";
 import { errText, fmtCountdown, fmtDate, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useCoreEvent, useNow } from "./util";
 
 // ---------- toasts + confirm ----------
@@ -427,14 +427,17 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
 // ---------- usage limits ----------
 const dimensionLabel = (d: RateLimitWindow["dimension"]) => t.limits.dimension[d] ?? d;
 
-/** Usage bar; `pace` adds the window's divisions and a marker where even use would be now. */
-export function Meter({ fraction, width, pace }: { fraction: number; width?: number; pace?: Pace | null }) {
+/** Usage bar; `pace` adds the window's divisions and a marker where even use would be now, `label` is
+ *  text drawn over the bar, `unreported` an empty hatched bar for a window the provider did not return. */
+export function Meter({ fraction, width, pace, label, unreported }: { fraction: number; width?: number; pace?: Pace | null; label?: string; unreported?: boolean }) {
   const level = fraction >= 0.9 ? "bad" : fraction >= 0.7 ? "warn" : "";
   return (
-    <span className="meter" style={width ? { width } : undefined}>
-      <span className={level} style={{ width: `${Math.min(100, fraction * 100)}%` }} />
+    <span className={`meter ${unreported ? "unreported" : ""} ${label ? "labeled" : ""}`} style={width ? { width } : undefined}>
+      {!unreported && <span className={level} style={{ width: `${Math.min(100, fraction * 100)}%` }} />}
       {pace?.ticks.map((f) => <i key={f} className="tick" style={{ left: `${f * 100}%` }} />)}
       {pace && <i className="pace" style={{ left: `${pace.elapsed * 100}%` }} />}
+      {/* The label sits on the side away from the pace marker so the two never overlap. */}
+      {label && <b className={pace && pace.elapsed > 0.6 ? "left" : ""}>{label}</b>}
     </span>
   );
 }
@@ -469,29 +472,27 @@ const windowLabel = (w: string) => t.limits.window[w] ?? w;
 function quotaPaceView(q: QuotaStatus, now: number) {
   const pace = q.stale ? null : quotaPace(q.window, q.used_fraction, q.resets_at, now);
   if (!pace) return null;
-  const d = paceDelta(pace.delta);
+  const d = paceDelta(q.used_fraction, pace.elapsed);
   return {
     pace,
     short: d.side === "ahead" ? t.limits.paceAheadShort(d.points) : d.side === "behind" ? t.limits.paceBehindShort(d.points) : t.limits.paceEvenShort,
     long: d.side === "ahead" ? t.limits.paceAhead(d.points) : d.side === "behind" ? t.limits.paceBehind(d.points) : t.limits.paceEven,
-    title: t.limits.paceTitle(fmtLeft(pace.elapsedMs), fmtLeft(pace.leftMs), fmtPct(pace.elapsed)),
+    // "Even use: 43%, actual: 54% (11 points ahead)": says what the points are a difference of.
+    title: `${t.limits.paceCompare(`${d.evenPct}%`, `${d.usedPct}%`, d.points, d.side)}\n${t.limits.paceTitle(fmtLeft(pace.elapsedMs), fmtLeft(pace.leftMs))}`,
   };
 }
-
-/** A window the provider reports as not running: nothing used and no reset time. */
-const notStarted = (q: QuotaStatus) => !q.stale && q.resets_at == null && q.used_fraction === 0 && !q.limited;
 
 /** Subscription quota window in the same row layout as `LimitRow`; a window that has reset since is dimmed. */
 export function QuotaRow({ q, now }: { q: QuotaStatus; now: number }) {
   const stale = q.stale || (q.resets_at != null && q.resets_at <= now);
   const p = stale ? null : quotaPaceView(q, now);
-  const idle = notStarted(q);
+  const none = unreported(q);
   return (
-    <div className={`limit-row quota ${stale ? "stale" : ""}`} title={`${t.limits.asOf(fmtTime(q.ts))}${q.resets_at != null ? `\n${t.limits.resetsAt(fmtTime(q.resets_at))}` : ""}${p ? `\n${p.title}` : idle ? `\n${t.limits.notStartedTitle}` : ""}`}>
+    <div className={`limit-row quota ${stale ? "stale" : ""}`} title={`${t.limits.asOf(fmtTime(q.ts))}${q.resets_at != null ? `\n${t.limits.resetsAt(fmtTime(q.resets_at))}` : ""}${p ? `\n${p.title}` : none ? `\n${t.limits.unreportedTitle(providerLabel(q.provider))}` : ""}`}>
       <span className="ellipsis">{windowLabel(q.window)}</span>
-      <Meter fraction={stale ? 0 : q.used_fraction} pace={p?.pace} />
-      <span className="num">{stale ? "—" : fmtPct(q.used_fraction)}</span>
-      <span className="ellipsis">{p?.long ?? (idle ? t.limits.notStarted : "")}</span>
+      <Meter fraction={stale ? 0 : q.used_fraction} pace={p?.pace} unreported={none} label={none ? t.limits.unreported : undefined} />
+      <span className="num">{stale || none ? "—" : fmtPct(q.used_fraction)}</span>
+      <span className="ellipsis">{p?.long ?? ""}</span>
       <span className="ellipsis">
         {stale ? "" : q.limited ? <span className="tag bad">{t.limits.limitReached}</span> : q.exhausts_before_reset ? <span className="tag bad" title={t.limits.exhaustsAt(fmtTime(q.exhausts_at))}>{t.limits.exhaustsBeforeReset}</span> : q.burn_per_hour != null ? t.limits.perHour(fmtPct(q.burn_per_hour)) : ""}
       </span>
@@ -528,14 +529,14 @@ export function QuotaMeters({ onOpen }: { onOpen: () => void }) {
             const stale = q.stale || (q.resets_at != null && q.resets_at <= now);
             const left = q.resets_at != null && !stale ? fmtLeft(q.resets_at - now) : "";
             const pv = stale ? null : quotaPaceView(q, now);
-            const idle = notStarted(q);
+            const none = unreported(q);
+            const head = `${providerLabel(p)} ${windowLabel(q.window)}: ${none ? t.limits.unreportedTitle(providerLabel(p)) : `${stale ? t.limits.reset : t.limits.used(fmtPct(q.used_fraction))}${left ? `, ${t.limits.resetsIn(left)}` : ""}${q.limited ? ` (${t.limits.limitReached})` : ""}`}`;
             return (
-              <div key={q.window} className={`quota-meter ${stale ? "stale" : ""}`} title={`${providerLabel(p)} ${windowLabel(q.window)}: ${stale ? t.limits.reset : t.limits.used(fmtPct(q.used_fraction))}${left ? `, ${t.limits.resetsIn(left)}` : ""}${q.limited ? ` (${t.limits.limitReached})` : ""}${pv ? `\n${pv.long}\n${pv.title}` : idle ? `\n${t.limits.notStartedTitle}` : ""}`}>
+              <div key={q.window} className={`quota-meter ${stale ? "stale" : ""}`} title={`${head}${pv ? `\n${pv.title}` : ""}`}>
                 <span>{t.limits.windowShort[q.window] ?? q.window}</span>
-                <Meter fraction={stale ? 0 : q.used_fraction} pace={pv?.pace} />
-                <span className="num">{stale ? "—" : q.limited ? t.limits.limitShort : `${Math.round(q.used_fraction * 100)}%`}</span>
-                <span className="num">{pv?.short ?? ""}</span>
-                <span className="num muted">{idle ? t.limits.notStarted : left}</span>
+                <Meter fraction={stale ? 0 : q.used_fraction} pace={pv?.pace} unreported={none} label={none ? t.limits.unreported : pv?.short} />
+                <span className="num">{stale || none ? "—" : q.limited ? t.limits.limitShort : `${Math.round(q.used_fraction * 100)}%`}</span>
+                <span className="num muted">{left}</span>
               </div>
             );
           })}
