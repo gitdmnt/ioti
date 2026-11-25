@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, BUILTIN_ROLES, EFFORTS, type Bot, type BotInput, type Effort, type ModelRoles, type Routine, type RoutineInput } from "../api";
 import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useToast } from "../components";
+import { t } from "../i18n";
 import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
 import { MemoryView } from "./Memory";
 import { SoulEditor } from "./Persona";
@@ -20,7 +21,7 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
   });
   if (bot.error) return <div className="page error">{bot.error}</div>;
   const b = bot.data;
-  if (!b) return <div className="page muted">Loading…</div>;
+  if (!b) return <div className="page muted">{t.common.loading}</div>;
 
   const setModel = (model: string) =>
     attempt(async () => {
@@ -34,20 +35,20 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
         <Avatar avatar={b.avatar} name={b.name} status={b.status} size={36} />
         <div className="head-title">
           <h2 className="ellipsis" title={b.name}>{b.name}</h2>
-          <div className="muted small ellipsis">{b.title} · {b.status}</div>
+          <div className="muted small ellipsis">{b.title} · {t.botStatus[b.status]}</div>
         </div>
         <div className="spacer" />
         <UsageBadge modelRef={b.model} />
         <ModelPicker value={b.model} onChange={setModel} />
         <div className="tabs" role="tablist">
-          {([["chat", "comments"], ["tasks", "list-check"], ["reports", "memo"], ["memory", "brain"], ["routines", "calendar-clock"], ["edit", "pencil"]] as [Tab, string][]).map(([t, icon]) => (
-            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
-              <Icon name={icon} /> {t}
-              {t === "reports" && openReports > 0 && <span className="tab-badge" title={`${openReports} open`}>{openReports}</span>}
+          {([["chat", "comments"], ["tasks", "list-check"], ["reports", "memo"], ["memory", "brain"], ["routines", "calendar-clock"], ["edit", "pencil"]] as [Tab, string][]).map(([k, icon]) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
+              <Icon name={icon} /> {t.bot.tabs[k]}
+              {k === "reports" && openReports > 0 && <span className="tab-badge" title={t.bot.openReports(openReports)}>{openReports}</span>}
             </button>
           ))}
         </div>
-        <button className="ghost" onClick={onForget} title="Forget memories of this bot"><Icon name="broom" /> forget…</button>
+        <button className="ghost" onClick={onForget} title={t.bot.forgetTitle}><Icon name="broom" /> {t.bot.forget}</button>
       </header>
       {tab === "chat" && <Chat bot={b} />}
       {tab === "tasks" && <BotTasks botId={b.id} onOpen={onOpenTask} />}
@@ -56,15 +57,15 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
       {tab === "routines" && <Routines botId={b.id} />}
       {tab === "edit" && (
         <div className="page">
-          <BotEditor bot={b} onSaved={(nb) => { bot.setData(nb); onChanged(); toast.push({ title: "Saved", kind: "info" }); }} />
+          <BotEditor bot={b} onSaved={(nb) => { bot.setData(nb); onChanged(); toast.push({ title: t.common.saved, kind: "info" }); }} />
           <hr />
           <SoulEditor botId={b.id} />
           <hr />
           <button
             className="danger"
-            onClick={() => toast.ask(`Delete bot ${b.name} and its thread and memories?`).then((ok) => ok && attempt(async () => { await api.botDelete(b.id); onDeleted(); }, toast.error))}
+            onClick={() => toast.ask(t.bot.confirmDelete(b.name)).then((ok) => ok && attempt(async () => { await api.botDelete(b.id); onDeleted(); }, toast.error))}
           >
-            <Icon name="trash" /> Delete bot
+            <Icon name="trash" /> {t.bot.deleteBot}
           </button>
         </div>
       )}
@@ -103,7 +104,7 @@ function Chat({ bot }: { bot: Bot }) {
     <div className="chat">
       <ThreadLog threadId={bot.thread_id} />
       <Composer
-        placeholder={`Message ${bot.name}…`}
+        placeholder={t.bot.message(bot.name)}
         onSend={(text) => attempt(() => api.botSend(bot.id, text), toast.error)}
         onStop={busy ? () => api.botCancel(bot.id) : undefined}
         onFocus={prewarmOnAttention}
@@ -135,29 +136,29 @@ function Routines({ botId }: { botId: number }) {
   return (
     <div className="page">
       <div className="row">
-        <h3>Routines</h3>
+        <h3>{t.bot.routines}</h3>
         <div className="spacer" />
-        <button onClick={() => setEdit({ id: null, input: { bot_id: botId, cron: "0 9 * * *", prompt: "", enabled: true } })}><Icon name="plus" /> New routine</button>
+        <button onClick={() => setEdit({ id: null, input: { bot_id: botId, cron: "0 9 * * *", prompt: "", enabled: true } })}><Icon name="plus" /> {t.bot.newRoutine}</button>
       </div>
       {list.error && <div className="error">{list.error}</div>}
       {list.data?.map((r) => (
         <div key={r.id} className="card row">
-          <input type="checkbox" checked={r.enabled} onChange={() => toggle(r)} title="enabled" />
+          <input type="checkbox" checked={r.enabled} onChange={() => toggle(r)} title={t.bot.enabled} />
           <code>{r.cron}</code>
           <div className="grow pre">{r.prompt}</div>
-          <span className="muted small">last {fmtTime(r.last_run_at)}</span>
-          <button className="ghost" onClick={() => setEdit({ id: r.id, input: { bot_id: r.bot_id, cron: r.cron, prompt: r.prompt, enabled: r.enabled } })}><Icon name="pencil" /> Edit</button>
-          <button className="ghost danger" onClick={() => attempt(async () => { await api.routineDelete(r.id); list.reload(); }, toast.error)}><Icon name="trash" /> Delete</button>
+          <span className="muted small">{t.bot.lastRun(fmtTime(r.last_run_at))}</span>
+          <button className="ghost" onClick={() => setEdit({ id: r.id, input: { bot_id: r.bot_id, cron: r.cron, prompt: r.prompt, enabled: r.enabled } })}><Icon name="pencil" /> {t.common.edit}</button>
+          <button className="ghost danger" onClick={() => attempt(async () => { await api.routineDelete(r.id); list.reload(); }, toast.error)}><Icon name="trash" /> {t.common.delete}</button>
         </div>
       ))}
-      {list.data?.length === 0 && <p className="muted">No routines. Routines send a prompt to this bot on a cron schedule.</p>}
+      {list.data?.length === 0 && <p className="muted">{t.bot.noRoutines}</p>}
       {edit && (
         <div className="card form">
-          <label>Cron (5 or 6 fields)<input value={edit.input.cron} onChange={(e) => setEdit({ ...edit, input: { ...edit.input, cron: e.target.value } })} /></label>
-          <label>Prompt<textarea rows={4} value={edit.input.prompt} onChange={(e) => setEdit({ ...edit, input: { ...edit.input, prompt: e.target.value } })} /></label>
+          <label>{t.bot.cron}<input value={edit.input.cron} onChange={(e) => setEdit({ ...edit, input: { ...edit.input, cron: e.target.value } })} /></label>
+          <label>{t.bot.prompt}<textarea rows={4} value={edit.input.prompt} onChange={(e) => setEdit({ ...edit, input: { ...edit.input, prompt: e.target.value } })} /></label>
           <div className="row end">
-            <button className="ghost" onClick={() => setEdit(null)}>Cancel</button>
-            <button onClick={save}><Icon name="disk" /> Save</button>
+            <button className="ghost" onClick={() => setEdit(null)}>{t.common.cancel}</button>
+            <button onClick={save}><Icon name="disk" /> {t.common.save}</button>
           </div>
         </div>
       )}
@@ -176,9 +177,9 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
   const toast = useToast();
   const set = (patch: Partial<BotInput>) => setF({ ...f, ...patch });
   const allTools = f.tools.length === 0;
-  const toggleTool = (t: string) => {
+  const toggleTool = (tool: string) => {
     const cur = allTools ? (tools.data ?? []) : f.tools;
-    const nextTools = cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t];
+    const nextTools = cur.includes(tool) ? cur.filter((x) => x !== tool) : [...cur, tool];
     set({ tools: nextTools.length === (tools.data ?? []).length ? [] : nextTools });
   };
   return (
@@ -190,40 +191,31 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
       }}
     >
       <div className="row">
-        <label className="grow">Name<input required value={f.name} onChange={(e) => set({ name: e.target.value })} /></label>
-        <label className="grow">Title<input value={f.title} onChange={(e) => set({ title: e.target.value })} /></label>
+        <label className="grow">{t.bot.name}<input required value={f.name} onChange={(e) => set({ name: e.target.value })} /></label>
+        <label className="grow">{t.bot.title}<input value={f.title} onChange={(e) => set({ title: e.target.value })} /></label>
       </div>
       <AvatarInput value={f.avatar} name={f.name} onChange={(avatar) => set({ avatar })} />
       <RolesEditor model={f.model} roles={f.model_roles} onModel={(model) => set({ model })} onRoles={(model_roles) => set({ model_roles })} />
-      <label>Role prompt<textarea rows={6} value={f.role_prompt} onChange={(e) => set({ role_prompt: e.target.value })} /></label>
+      <label>{t.bot.rolePrompt}<textarea rows={6} value={f.role_prompt} onChange={(e) => set({ role_prompt: e.target.value })} /></label>
       <div>
         <div className="muted small">
-          Coding tools (none checked = all). {f.tools_tasks_only
-            ? "Applied to: this bot's tasks (sub-agents) only. The bot's own chat orchestrates without file or shell tools."
-            : "Applied to: this bot's own chat and its tasks (sub-agents)."}{" "}
-          The bot's chat always has the memory and task tools; tasks always have memory_search and task_progress.
+          {t.bot.toolsHead} {f.tools_tasks_only ? t.bot.toolsTasksOnly : t.bot.toolsBoth} {t.bot.toolsAlways}
         </div>
         <div className="row wrap">
-          {tools.data?.map((t) => (
-            <label key={t} className="check"><input type="checkbox" checked={allTools || f.tools.includes(t)} onChange={() => toggleTool(t)} /> {t}</label>
+          {tools.data?.map((tool) => (
+            <label key={tool} className="check"><input type="checkbox" checked={allTools || f.tools.includes(tool)} onChange={() => toggleTool(tool)} /> {tool}</label>
           ))}
         </div>
-        <label className="check"><input type="checkbox" checked={f.tools_tasks_only} onChange={(e) => set({ tools_tasks_only: e.target.checked })} /> Tasks only: keep these tools out of the bot's own chat (it delegates file and shell work to tasks)</label>
+        <label className="check"><input type="checkbox" checked={f.tools_tasks_only} onChange={(e) => set({ tools_tasks_only: e.target.checked })} /> {t.bot.tasksOnly}</label>
       </div>
       <div className="row end">
-        <button type="submit" disabled={!f.name || !f.model}><Icon name={bot ? "disk" : "plus"} /> {bot ? "Save" : "Create bot"}</button>
+        <button type="submit" disabled={!f.name || !f.model}><Icon name={bot ? "disk" : "plus"} /> {bot ? t.common.save : t.bot.createBot}</button>
       </div>
     </form>
   );
 }
 
 // ---------- model roles ----------
-const ROLE_HINT: Record<string, string> = {
-  default: "this bot's own chat, its tasks without a role, its projects' workers",
-  slow: "strong and deep: hard reasoning, design",
-  smol: "cheap and fast: simple or mechanical work, background memory passes",
-  image: "image generation: the image_generate tool (image models only)",
-};
 const isBuiltin = (n: string) => (BUILTIN_ROLES as readonly string[]).includes(n);
 
 /** Effort picker for one role: only the levels its model serves (every level while that is unknown), with
@@ -240,7 +232,7 @@ function EffortSelect({ modelRef, value, label, unset, onChange }: {
     <select
       value={value ?? ""}
       aria-label={label}
-      title={none ? "This model takes no reasoning effort" : undefined}
+      title={none ? t.bot.noEffort : undefined}
       onChange={(e) => onChange((e.target.value || null) as Effort | null)}
     >
       <option value="">{unset}</option>
@@ -250,8 +242,8 @@ function EffortSelect({ modelRef, value, label, unset, onChange }: {
 }
 
 function effortLabel(e: Effort, served: boolean): string {
-  if (e === "off") return served ? "off (no thinking)" : "off (always reasons, runs at the lowest level)";
-  return served ? e : `${e} (not served, stepped down)`;
+  if (e === "off") return served ? t.bot.effortOff : t.bot.effortOffForced;
+  return served ? e : t.bot.effortNotServed(e);
 }
 
 /** The bot's role → model table. The `default` row's model is the bot's model itself (`onModel`). */
@@ -273,9 +265,7 @@ function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles:
   return (
     <div>
       <div className="muted small">
-        Model roles. The bot picks a role when it creates a task; the role sets the task's model and reasoning effort. Unset fields fall back to
-        <code> default</code>, whose model is this bot's model. Effort maps to Anthropic thinking, OpenAI/Codex reasoning effort and Gemini
-        thinking; each list shows the levels the role's model serves, <code>off</code> turns thinking off where the model allows it, and models without reasoning ignore it.
+        {t.bot.rolesHint1} <code>default</code>{t.bot.rolesHint2} <code>off</code> {t.bot.rolesHint3}
       </div>
       {names.map((n) => {
         const spec = roles[n] ?? {};
@@ -287,38 +277,38 @@ function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles:
           <div key={n} className="row role-row">
             <div className="role-name">
               <b>{n}</b>
-              {ROLE_HINT[n] && <div className="muted small">{ROLE_HINT[n]}</div>}
+              {t.bot.roleHint[n] && <div className="muted small">{t.bot.roleHint[n]}</div>}
             </div>
             <ModelPicker
               value={value}
               kind={isImage ? "image" : undefined}
-              placeholder={isDefault ? "pick the bot's model" : isImage ? "pick an image model" : "default role's model"}
+              placeholder={isDefault ? t.bot.pickBotModel : isImage ? t.bot.pickImageModel : t.bot.defaultRoleModel}
               onChange={(ref) => (isDefault ? onModel(ref) : update(n, { model: ref }))}
             />
-            {!isDefault && spec.model && <button type="button" className="ghost small" title={isImage ? "Clear the image model" : "Use the default role's model"} onClick={() => update(n, { model: null })}><Icon name="undo" /> reset</button>}
+            {!isDefault && spec.model && <button type="button" className="ghost small" title={isImage ? t.bot.clearImageModel : t.bot.useDefaultModel} onClick={() => update(n, { model: null })}><Icon name="undo" /> {t.bot.reset}</button>}
             {!isImage && <label className="row">
               <Icon name="brain" />
               <EffortSelect
                 modelRef={isDefault ? model : (spec.model ?? model)}
                 value={spec.effort ?? null}
-                label={`${n} reasoning effort`}
-                unset={isDefault ? "unset (no reasoning request)" : "same as default"}
+                label={t.bot.effortLabel(n)}
+                unset={isDefault ? t.bot.effortUnset : t.bot.sameAsDefault}
                 onChange={(effort) => update(n, { effort })}
               />
             </label>}
-            {!isBuiltin(n) && <button type="button" className="ghost danger small" aria-label={`Remove role ${n}`} title="Remove" onClick={() => remove(n)}><Icon name="trash" /></button>}
+            {!isBuiltin(n) && <button type="button" className="ghost danger small" aria-label={t.bot.removeRole(n)} title={t.common.delete} onClick={() => remove(n)}><Icon name="trash" /></button>}
           </div>
         );
       })}
       <div className="row">
         <input
-          placeholder="custom role name"
+          placeholder={t.bot.customRole}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
           autoComplete="off"
         />
-        <button type="button" disabled={!name.trim() || names.includes(name.trim())} onClick={add}><Icon name="plus" /> Add role</button>
+        <button type="button" disabled={!name.trim() || names.includes(name.trim())} onClick={add}><Icon name="plus" /> {t.bot.addRole}</button>
       </div>
     </div>
   );
