@@ -1,0 +1,132 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=M+PLUS+1+Code:wght@400;600&display=swap"><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+:root{--h:240;--ui:"Zen Maru Gothic","Hiragino Maru Gothic ProN",sans-serif;--mono:"M PLUS 1 Code","SF Mono",Menlo,monospace;
+ --surface:#fff;--fg:oklch(.32 .045 calc(var(--h) + 25));--muted:oklch(.50 .045 calc(var(--h) + 20));
+ --tint:oklch(.95 .024 var(--h));--s2:oklch(.955 .014 var(--h));--s3:oklch(.89 .026 var(--h));
+ --blue:oklch(.64 .14 var(--h));--blue-ink:oklch(.46 .14 var(--h));
+ --pop:oklch(.86 .17 80);--pop-hi:oklch(.92 .14 88);--pop-lo:oklch(.80 .17 72);--pop-fg:oklch(.27 .05 60);
+ --c1:#1e66f5;--c2:#40a02b;--c3:#df8e1d;--c5:#8839ef;--wp:url(wall-light.webp);--sh:220 60% 30%;color-scheme:light}
+:root[data-theme=dark]{--surface:oklch(.235 .022 calc(var(--h) + 25));--fg:oklch(.93 .02 var(--h));--muted:oklch(.76 .035 calc(var(--h) + 10));
+ --tint:oklch(.29 .04 calc(var(--h) + 25));--s2:oklch(.29 .028 calc(var(--h) + 25));--s3:oklch(.38 .04 calc(var(--h) + 25));
+ --blue:oklch(.78 .11 var(--h));--blue-ink:oklch(.86 .09 var(--h));--pop:oklch(.87 .16 80);
+ --c1:#89b4fa;--c2:#a6e3a1;--c3:#f9e2af;--c5:#cba6f7;--wp:url(wall-dark.webp);--sh:230 60% 4%;color-scheme:dark}
+body{font:500 13.5px/1.5 var(--ui);color:var(--fg);letter-spacing:.01em;-webkit-font-smoothing:antialiased;background:var(--wp) center/cover;overflow:hidden}
+p,h1,h2{margin:0}a{cursor:default}code,.tag,.q,i,em,.qp{font-family:var(--mono);font-style:normal}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;position:relative;white-space:nowrap}
+.grow{flex:1;min-width:0}
+.stage{display:flex;height:100%;padding:var(--pad,14px);gap:var(--gap,12px)}
+.side{width:216px;display:flex;flex-direction:column;padding:8px;gap:2px;flex-shrink:0}
+main{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--gap,12px)}
+.sheet{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.tray{width:292px;flex-shrink:0;display:flex;flex-direction:column;padding:16px;gap:4px}
+.pl{position:relative;z-index:0}
+.bot{display:flex;align-items:center;gap:10px;padding:7px 10px;position:relative}
+.bt{display:flex;flex-direction:column;min-width:0}.bt b{font-weight:700}.bt small{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.av{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:13px;flex-shrink:0;position:relative;
+ background:color-mix(in oklab,var(--c) 22%,var(--surface));color:color-mix(in oklab,var(--c) 70%,var(--fg))}
+.quota{padding:6px 10px;font-size:11px;color:var(--muted)}.qp{letter-spacing:.06em}
+.q{display:grid;grid-template-columns:20px 1fr 30px 56px;gap:6px;align-items:center;line-height:1.8}.q b{color:var(--fg);font-weight:600;text-align:right}.q span:last-child{text-align:right;white-space:nowrap}
+.meter{display:inline-block;height:6px;border-radius:9px;position:relative;vertical-align:middle}.meter>span{display:block;height:100%;border-radius:9px}
+.navs{display:flex;gap:2px}.navs a{padding:5px 10px;color:var(--muted);font-weight:700}
+.head{display:flex;align-items:center;gap:10px;padding:13px 18px 9px}
+.head h1{font-size:17px;font-weight:900}
+.tag{font-size:11px;color:var(--muted)}
+.tabs{display:flex;align-items:center}
+.doc{padding:6px 22px;display:flex;flex-direction:column;gap:10px;line-height:1.75}
+.doc h2{font-size:18px;font-weight:900;margin-top:4px}
+.doc code{font-size:12px}.doc a{color:var(--blue-ink);font-weight:700}
+.tool{display:flex;gap:9px;align-items:center;font-family:var(--mono);font-size:12px;padding:5px 12px;color:var(--muted);line-height:1.5}.tool b{color:var(--fg);font-weight:600}.tool code{flex:1}.tool i{font-size:11px}
+table{border-collapse:collapse;width:100%;line-height:1.4}th{font:400 11px var(--mono);color:var(--muted);text-align:left;padding:5px 12px;letter-spacing:.06em}td{padding:6px 12px}.n{text-align:right!important;font-family:var(--mono);font-size:12px}
+td .meter{width:96px}td em{font-size:12px;color:var(--muted);margin-left:10px}
+.composer{display:flex;align-items:center;gap:8px;padding:12px 12px 12px 20px}.ph{color:var(--muted)}
+.ft{font-size:15px;font-weight:900}.lg{font-weight:700;margin:10px 0 4px}
+.opt{display:flex;gap:10px;align-items:flex-start;padding:8px 12px;position:relative}.opt small{display:block;font-size:11.5px;color:var(--muted);font-weight:500}.opt.on{font-weight:700}
+.rd{width:15px;height:15px;border-radius:50%;margin-top:3px;flex-shrink:0}
+.fa{display:flex;gap:6px;align-items:center}
+/* 連続曲線の角 (squircle)。--a が角の箱の大きさ */
+.sq,.pl::before,.pl::after{clip-path:shape(from 0 var(--a),
+ curve to var(--a) 0 with 0 calc(var(--a)*.09)/calc(var(--a)*.09) 0, hline to calc(100% - var(--a)),
+ curve to 100% var(--a) with calc(100% - var(--a)*.09) 0/100% calc(var(--a)*.09), vline to calc(100% - var(--a)),
+ curve to calc(100% - var(--a)) 100% with 100% calc(100% - var(--a)*.09)/calc(100% - var(--a)*.09) 100%, hline to var(--a),
+ curve to 0 calc(100% - var(--a)) with calc(var(--a)*.09) 100%/0 calc(100% - var(--a)*.09), close)}
+
+/* A ガラス: 壁紙の上に浮くガラスの島。全周の細いハイライト、やわらかい重ねた影、艶のある差し色 */
+:root{--glass:color-mix(in oklab,var(--tint) 64%,transparent);--ring:linear-gradient(180deg,rgb(255 255 255/.95),rgb(255 255 255/.45) 40%,rgb(255 255 255/.7));
+ --lift:rgb(255 255 255/.78);--well:color-mix(in oklab,var(--s3) 55%,transparent)}
+:root[data-theme=dark]{--glass:color-mix(in oklab,var(--tint) 62%,transparent);--ring:linear-gradient(180deg,rgb(255 255 255/.34),rgb(255 255 255/.07) 40%,rgb(255 255 255/.14));
+ --lift:rgb(255 255 255/.12);--well:rgb(0 0 0/.28)}
+.pl{--a:30px;border-radius:17px;box-shadow:0 1px 2px hsl(var(--sh)/.10),0 10px 28px -10px hsl(var(--sh)/.30),0 28px 60px -30px hsl(var(--sh)/.35)}
+.pl::before{content:"";position:absolute;inset:0;z-index:-2;background:var(--ring);-webkit-backdrop-filter:blur(26px) saturate(1.8);backdrop-filter:blur(26px) saturate(1.8)}
+.pl::after{content:"";position:absolute;inset:1px;--a:29px;z-index:-1;background:var(--glass)}
+.sheet::before{-webkit-backdrop-filter:none;backdrop-filter:none}
+.sheet::after{background:linear-gradient(180deg,var(--surface),color-mix(in oklab,var(--surface) 96%,var(--blue)) 140%)}
+.composer{--a:26px;border-radius:15px}.composer::after{--a:25px;background:color-mix(in oklab,var(--surface) 86%,transparent)}
+/* 選んだ行: ガラスの上に重ねる白い板 (全面の塗りと影。片側の線は使わない) */
+.bot,.opt{border-radius:12px}
+.bot.on,.opt.on{background:var(--lift);box-shadow:0 0 0 1px rgb(255 255 255/.5),0 1px 2px hsl(var(--sh)/.10),0 6px 14px -6px hsl(var(--sh)/.25)}
+.av{box-shadow:inset 0 0 0 1px rgb(255 255 255/.5)}
+.av.working::after,.av.thinking::after{content:"";position:absolute;inset:-4px;border-radius:50%;padding:2px;
+ background:conic-gradient(from 20deg,var(--pop),transparent 35%,var(--pop) 50%,transparent 85%,var(--pop));
+ -webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);
+ filter:drop-shadow(0 0 4px var(--pop))}
+.av.thinking::after{background:conic-gradient(var(--pop) 0 8%,transparent 0 25%,var(--pop) 0 33%,transparent 0 50%,var(--pop) 0 58%,transparent 0 75%,var(--pop) 0 83%,transparent 0);opacity:.9}
+.meter{background:var(--well);box-shadow:inset 0 1px 1.5px hsl(var(--sh)/.22)}
+.meter>span{background:linear-gradient(180deg,color-mix(in oklab,var(--blue) 75%,#fff),var(--blue));box-shadow:0 0 8px -1px color-mix(in oklab,var(--blue) 70%,transparent)}
+button{border-radius:99px;padding:6px 14px;font-weight:700;background:var(--lift);box-shadow:0 0 0 1px rgb(255 255 255/.5),0 1px 2px hsl(var(--sh)/.12),0 4px 10px -4px hsl(var(--sh)/.22)}
+.sheet button:not(.primary),.composer button:not(.primary){background:var(--s2);box-shadow:inset 0 0 0 1px hsl(var(--sh)/.05)}
+button.ghost{background:none!important;box-shadow:none!important;color:var(--muted)}
+button.primary,.tabs .on{background:linear-gradient(180deg,var(--pop-hi),var(--pop) 55%,var(--pop-lo))!important;color:var(--pop-fg);
+ box-shadow:inset 0 1px 0 rgb(255 255 255/.65),inset 0 0 0 1px rgb(255 255 255/.18),0 1px 2px oklch(.5 .15 70/.35),0 8px 18px -6px oklch(.78 .17 75/.75)!important}
+.tabs{background:var(--well);border-radius:99px;padding:3px;gap:2px;box-shadow:inset 0 1px 2px hsl(var(--sh)/.14)}
+.tabs button{background:none!important;box-shadow:none!important;color:var(--muted);padding:3px 13px;font-size:12.5px}
+.tag{background:var(--s2);border-radius:99px;padding:2px 9px}
+.you{background:var(--tint);border-radius:14px;padding:9px 15px 10px;--a:22px}
+.doc code{background:var(--s2);border-radius:6px;padding:1.5px 6px}
+.doc a{text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px;text-decoration-color:color-mix(in oklab,var(--blue) 45%,transparent)}
+.tool{background:var(--s2);border-radius:10px}.tool code{background:none;padding:0}
+.tool.err{background:color-mix(in oklab,var(--pop) 22%,var(--surface));box-shadow:inset 0 0 0 1.5px var(--pop-lo)}.tool.err,.tool.err b{color:var(--fg);font-weight:600}
+thead th{background:var(--s2)}th:first-child{border-radius:99px 0 0 99px}th:last-child{border-radius:0 99px 99px 0}
+.rd{background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--muted)}
+.on .rd{box-shadow:inset 0 0 0 4.5px var(--pop-lo),0 0 8px var(--pop)}
+</style></head><body><div class="stage">
+<nav class="pl side">
+  <a class="bot on"><span class="av working" style="--c:var(--c1)">S</span><span class="bt"><b>Selfupgrade</b><small>デザインテーマの案を作る</small></span></a>
+  <a class="bot"><span class="av thinking" style="--c:var(--c5)">リ</span><span class="bt"><b>リサーチ</b><small>思考中</small></span></a>
+  <a class="bot"><span class="av" style="--c:var(--c2)">秘</span><span class="bt"><b>秘書</b></span></a>
+  <a class="bot"><span class="av" style="--c:var(--c3)">経</span><span class="bt"><b>経理</b><small>返答待ち</small></span></a>
+  <div class="grow"></div>
+  <div class="quota">
+    <div class="qp">Claude</div>
+    <div class="q"><span>5h</span><span class="meter"><span style="width:62%"></span></span><b>62%</b><span>1時間52分</span></div>
+    <div class="q"><span>週</span><span class="meter"><span style="width:38%"></span></span><b>38%</b><span>3日4時間</span></div>
+  </div>
+  <div class="navs"><a>忘却</a><a>統計</a><a>設定</a></div>
+</nav>
+<main>
+  <div class="pl sheet">
+    <header class="head"><h1>Selfupgrade</h1><span class="tag">claude-opus-4　high</span><div class="grow"></div>
+      <div class="tabs"><button class="on"><span>チャット</span></button><button><span>タスク</span></button><button><span>記憶</span></button><button><span>編集</span></button></div></header>
+    <div class="doc">
+      <p class="you">統計の表で、費用の列が右にそろっていないので直して。</p>
+      <h2><span>調べた結果</span></h2>
+      <p>費用の列は <code>td.num</code> に <code>text-align: left</code> が残っていました。直す場所は<a>比較の節</a>にまとめています。</p>
+      <div class="tool"><b>edit</b><code>src/App.css</code><i>0.3秒</i></div>
+      <div class="tool err"><b>bash</b><code>bun run build</code><i>失敗　12.4秒</i></div>
+      <table><thead><tr><th>ボット</th><th class="n">トークン</th><th class="n">費用</th><th>週の枠</th></tr></thead>
+        <tbody><tr><td>Selfupgrade</td><td class="n">4.5M</td><td class="n">$18.40</td><td><span class="meter"><span style="width:62%"></span></span><em>62%</em></td></tr>
+        <tr><td>リサーチ</td><td class="n">2.8M</td><td class="n">$9.75</td><td><span class="meter"><span style="width:44%"></span></span><em>44%</em></td></tr></tbody></table>
+    </div>
+  </div>
+  <div class="pl composer"><span class="ph">Ctrl+Enter で送信</span><div class="grow"></div><button class="ghost"><span>止める</span></button><button class="primary"><span>送信</span></button></div>
+</main>
+<aside class="pl tray">
+  <b class="ft">デザインテーマの方向</b>
+  <div class="lg">どの方向で進めますか</div>
+  <label class="opt on"><i class="rd"></i><span>ヘイロー<small>おすすめ</small></span></label>
+  <label class="opt"><i class="rd"></i><span>震電</span></label>
+  <label class="opt"><i class="rd"></i><span>帳</span></label>
+  <div class="grow"></div>
+  <div class="fa"><button class="ghost"><span>後で</span></button><div class="grow"></div><button><span>おすすめで回答</span></button><button class="primary"><span>送信</span></button></div>
+</aside>
+</div>
+<script>if(location.hash.includes('dark'))document.documentElement.dataset.theme='dark'</script></body></html>
