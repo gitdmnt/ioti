@@ -81,6 +81,18 @@ for (const provider of getBundledProviders()) {
 			}
 			if (c.supportsReasoningEffort === false) compat.no_reasoning_effort = true;
 			if (c.supportsStrictMode) compat.strict_tools = true;
+			// Qwen 3.8+ templates read the level as `reasoning_effort` next to the thinking switch.
+			if (c.qwenTemplateReasoningEffort) compat.qwen_template_effort = true;
+			// Compat overlay omp applies while thinking is on (pi-ai `resolveOpenAICompatPolicy`): another
+			// switch and fields merged into the body (Alibaba Qwen 3.8, DeepSeek, Modular).
+			const w = c.whenThinking as Record<string, unknown> | undefined;
+			if (w) {
+				const when: Record<string, unknown> = {};
+				if (w.thinkingFormat !== c.thinkingFormat) when.thinking_format = w.thinkingFormat;
+				if (w.reasoningDisableMode !== c.reasoningDisableMode) when.reasoning_disable_mode = w.reasoningDisableMode;
+				if (w.extraBody && JSON.stringify(w.extraBody) !== JSON.stringify(c.extraBody)) when.extra_body = w.extraBody;
+				if (Object.keys(when).length) compat.when_thinking = when;
+			}
 		}
 		// Reasoning effort ladder (crates/router/src/thinking.rs). A reasoning model without one has no
 		// effort dial: an empty ladder, so no effort is sent.
