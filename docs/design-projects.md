@@ -610,7 +610,7 @@ i18n の `en.ts` と `ja.ts` から issue とボードの節を消し、設定�
 project の記憶 (`memories.project_id`、`Scope::Project`) は残す。今の規則も基本はそのまま使う。
 
 - 記憶を持つ Bot は `projects.bot_id` で、`project_create` を呼んだ Bot が入る。`project_update` では変えず、変えたいときはユーザーが設定で変える。Bot が消えたら NULL になり、次にその project でタスクを作った Bot が引き継ぐ。
-- project の記憶は、メインエージェントのプレフィックスに常には入れない (4 章のユーザーの方針)。Bot が `project_list` に `id` を渡したときと、`project_create` が登録済みの project を返すときに、pinned の全文と索引を M10 の予算 (`memory_budget_project` 500 token、`memory_project_full` 2 件) の中で返す (P1 で実装済み)。今のコードは、led project の記憶をまだプレフィックスに入れている (`memory.rs` の `render_projects`)。これを外すのは M1 で行う。
+- project の記憶は、メインエージェントのプレフィックスに常には入れない (4 章のユーザーの方針)。Bot が `project_list` に `id` を渡したときと、`project_create` が登録済みの project を返すときに、pinned の全文と索引を M10 の予算 (`memory_budget_project` 500 token) の中で返す (P1 で実装済み)。メインのボットのプレフィックスからは外した (`render_projects` と `memory_project_full` は削除)。サブエージェントのプレフィックスに入れるのは M1 で行う。
 - サブエージェントのプレフィックスには、今は project の記憶が入っていない (worker には入っていた)。project を持つタスクには、worker と同じ規則 (pinned の全文と索引を同じ予算に収める) で入れる。リポジトリでの作法 (検査のコマンド、`reload` の決まり) をここに書けば、指示文に毎回書かずに済む。
 - サブエージェントは今 `memory_search` と `memory_get` だけを持つ。書き込みはメインエージェントが報告を読んで行う、という分担は変えない。
 - トリガーの対象から `issue` を外す。タスクのイベントに `merged` を足す (`task:<id>` が取り込まれたら無効にする、と書ける)。

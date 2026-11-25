@@ -344,13 +344,11 @@ LLM を使わずに機械が判定する無効化の条件である。
 | `memory_budget_pinned` | 3,000 | pinned の本文 |
 | `memory_budget_index` | 1,000 | 索引の行 |
 | `memory_budget_ranked` | 1,500 | 最新のユーザー発言に関連する indexed の本文 (FTS の上位、足りなければ新しい順) |
-| `memory_budget_project` | 500 | led project の記憶 |
-| `memory_project_full` | 2 | 全文で出す led project の数 (最近動いた順) |
+| `memory_budget_project` | 500 | project 1 つの記憶 (`project_list` で返す分。メインのプレフィックスには入れない) |
 
 - 書き込みのたびに pinned の使用量を計算する。予算の 80% を超えたら、Bot ごとに永続するフラグ `bots.memory_consolidate_pending` を立てる。project の記憶は担当 Bot に立て、project の予算と比べる。100% を超えても書き込みは失敗させない。
 - 描画するとき、予算からあふれた pinned は索引の行として出す。あふれる順は優先度の低い順で、優先度は `hit_count`、`last_used_at`、`updated_at` の順に比べる。
 - 索引にも入りきらない分は、件数と `memory_search` を使う案内の1行にまとめる。
-- led project は、issue の動きと記憶の更新が新しい順に並べ、先頭の `memory_project_full` 件だけ pinned を全文で出す。残りの project は索引の行だけを出す。
 - worker のプロンプトに入れるプロジェクトの記憶も、同じ規則で pinned と索引の予算に収める。
 
 #### 統合 (P2)

@@ -19,7 +19,6 @@ const KEYS: &[&str] = &[
     "memory_budget_index",
     "memory_budget_ranked",
     "memory_budget_project",
-    "memory_project_full",
     // CoreBots memory consolidation model ("provider/id"; unset = the bot's smol role; model only), see consolidate::model
     "memory_model",
     // CoreBots invalidate_note judgment interval in minutes (0 = off), see invalidate::INTERVAL_KEY

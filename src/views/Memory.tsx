@@ -238,7 +238,7 @@ function BudgetCard({ scope, usage, onDone }: { scope: Scope; usage: MemoryUsage
     setBusy(false);
   };
   const rows: [string, MemoryMeter][] = bot
-    ? [["total", usage.total], ["pinned", usage.pinned], ["bodies", usage.ranked], ["index", usage.index], ["projects", usage.project]]
+    ? [["total", usage.total], ["pinned", usage.pinned], ["bodies", usage.ranked], ["index", usage.index]]
     : [["worker", usage.total], ["workerPinned", usage.pinned], ["workerIndex", usage.index], ["leadBot", usage.project]];
   return (
     <div className="card form memory-budget">
