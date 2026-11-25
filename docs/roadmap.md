@@ -408,16 +408,18 @@ LLM を使わずに機械が判定する無効化の条件である。
 - `task_create` の説明文に、呼び出した Bot のロールの一覧 (名前、モデル、effort) を入れる。ツールの定義はキャッシュされるプレフィックスに入るが、変わるのは Bot を編集したときだけなので許容した。
 - プロジェクトの worker とレビュアーは、リードの Bot の `default` ロールを使う。モデルは従来どおり `worker_model`、なければリードの Bot のモデルで、effort はリードの Bot の `default` の effort を付ける。リードの Bot がいないプロジェクトでは effort を付けない。忘却の呼び出しは `forget_model` か Bot のモデルのままで、ロールは使わない。
 - 以前のグローバルの設定 `model_roles` は、起動時の移行で各 Bot の表 (まだ表がない Bot) に写し、設定は消す。設定の「model roles」タブも消した。グローバルの `default` のモデルは写さない (各 Bot のモデルが `default` になる)。Bot のモデルと違うときは、それを引き継いでいたロール (`slow`、`smol`、`image` と、モデル未設定の独自ロール) にそのモデルを書き込み、解決結果が変わらないようにした。ただし、ロールを指定しないタスクは Bot のモデルで動くようになる。
-- effort は router の `StreamOptions.reasoning` で送る。段階は omp に合わせて `minimal`、`low`、`medium`、`high`、`xhigh`、`max` の6つで、この順に強い。保存する値は小文字の名前なので、以前の `low`、`medium`、`high` (`bots.model_roles` と `tasks.effort`) はそのまま読める。effort が未設定のときは、今までどおり何も送らない。omp の `off`、`inherit`、`auto` (毎ターン judge モデルが段階を選ぶ) は入れていない。
+- effort は router の `StreamOptions.reasoning` で送る。段階は omp に合わせて `minimal`、`low`、`medium`、`high`、`xhigh`、`max` の6つで、この順に強い。保存する値は小文字の名前なので、以前の `low`、`medium`、`high` (`bots.model_roles` と `tasks.effort`) はそのまま読める。effort が未設定のときは、今までどおり何も送らない。これとは別に、omp の `off` (thinking を明示的に切る) を `minimal` より弱い段階として持つ。未設定は「何も送らない」、`off` は「切る指示を送る」で、二つは混ぜない。omp の `inherit` と `auto` (毎ターン judge モデルが段階を選ぶ) は入れていない。
 - 段階の情報はカタログに入れた (`crates/router/src/thinking.rs`)。`scripts/dump-catalog.ts` が pi-catalog の `thinking` を、各行の `compat.thinking` (方式 `mode`、対応する段階 `efforts`、`default_level`、`effort_map`、`effort_budgets`、`effort_routing`、`supports_display`) に書き出す。Chat Completions と Responses のホストが持つ値の読み替え (`compat.reasoningEffortMap`) は `compat.reasoning_effort_map` に入れる。reasoning に対応するが effort の指定を受け付けないモデル (xAI の Grok 4 など) は、段階を空にして何も送らない。カタログに情報のないカスタムモデルは、`low`、`medium`、`high` の3段階とし、API ごとの従来の方式で送る。
 - 丸めは omp の `clampThinkingLevelForModel` と同じである。対応する段階ならそのまま使う。対応しない段階は、`effort_map` が対応する段階へ読み替えていて、その段階が読み替えなしで送られるならそれを使う。それ以外は、すぐ下の対応する段階へ下げる。下に段階がなければ、いちばん低い段階を使う。丸めは router の wire 層で、リクエストを組み立てるたびに行う (`thinking::Plan`)。
-- 段階ごとに別のモデル ID へ振り分けるモデル (Antigravity の `gemini-3-pro-high` など) は、effort を付けたときだけ `effort_routing` の ID を送る。
+- 段階ごとに別のモデル ID へ振り分けるモデル (Antigravity の `gemini-3-pro-high` など) は、effort を付けたときだけ `effort_routing` の ID を送る。`off` のときは `effort_routing` の `off` の ID を送る。
+- `off` は omp の `off` (pi-ai に `disableReasoning: true` を渡す) と同じ本文を送る。丸めでは `off` をそのまま通す。ただし推論を切れないモデル (pi-catalog の `requiresEffort`、カタログの `compat.thinking.requires_effort`) では、omp の `normalizeMandatoryReasoningOptions` と同じく既定の段階 (モデルの既定の ID に振り分けられる段階、なければいちばん低い段階) で送る。切る指示を明示しないと上流が既定の thinking を使うモデル (`suppress_when_off`、Gemma 4 や Antigravity の Gemini 3) は、推論を切れないモデルでも `off` を送れる。`Catalog::efforts` は、推論を切れないモデルと effort の段階を持たないモデルでは `off` を返さないので、UI の選択肢にも出ない。
+- `off` のためにカタログへ足した値は次のとおりである。`compat.thinking` の `requires_effort`、`suppress_when_off`、`effort_routing` の `off`。Chat Completions と Responses の `compat.reasoning_disable_mode` (pi-catalog の `reasoningDisableMode`。`supportsReasoningParams` が偽のホストと `omit` は書かない)。Anthropic と Bedrock の `compat.disabled_thinking`、`compat.between_tools`、`compat.between_tools_effort`。
 - provider ごとの送り方は次のとおりである。表の値は丸めた後の段階に対するもので、テスト (`wire/thinking_tests.rs`) は omp 18.22 が同じ行に送る本文 (pi-ai の `onPayload` で取得) と照合した。
 
 | wire | effort の送り方 |
 |---|---|
 | Anthropic (`anthropic-adaptive`) | `thinking: {type: adaptive}` と `output_config.effort` (`effort_map` で読み替え、`minimal` は `low`、`adaptive` に読み替えるモデルは effort を付けない)。`supports_display` のモデル (Opus 4.7 以降) は `display: summarized` を付ける。max_tokens には下の予算を上乗せする |
-| Anthropic (`budget`、`anthropic-budget-effort`) | `thinking: {type: enabled, budget_tokens, display: summarized}`。予算は minimal から max の順に 1,024、4,096、8,192、16,384、32,768、32,768 で、max_tokens に上乗せする。max_tokens はモデルの上限まで上げて、予算の後に 4,000 トークン残す。残らなければ予算を削り、1,024 を下回れば thinking を付けない。`anthropic-budget-effort` (Opus 4.5) は `output_config.effort` も付ける |
+| Anthropic (`budget`、`anthropic-budget-effort`) | `thinking: {type: enabled, budget_tokens, display: summarized}`。予算は minimal から max の順に 1,024、4,096、8,192、16,384、32,768、32,768 で、max_tokens に上乗せする。max_tokens はモデルの上限まで上げて、予算の後に 4,000 トークン残す。残らなければ予算を削り、1,024 を下回れば thinking を切る (下の `off` と同じ本文)。`anthropic-budget-effort` (Opus 4.5) は `output_config.effort` も付ける |
 | OpenAI Responses、Azure、Codex | `reasoning.effort` (ホストの読み替え、次にモデルの `effort_map`、なければ段階の名前) |
 | Chat Completions | 同じ値を `reasoning_effort` で送る。OpenRouter と `openrouter` 方言は `reasoning.effort`、zai 方言は `thinking: {type: enabled}` と `reasoning_effort`、kimi 方言は `thinking: {type: enabled, effort}`、qwen 方言は `enable_thinking`、qwen-chat-template 方言は `chat_template_kwargs.enable_thinking` |
 | Gemini、Vertex | `thinkingLevel` のモデルは `MINIMAL`、`LOW`、`MEDIUM`、`HIGH`、`xhigh` (`max` は `HIGH`)。予算のモデルはカタログの `effort_budgets`、なければ -1 (動的)。maxOutputTokens に thinking の分を上乗せする |
@@ -425,7 +427,21 @@ LLM を使わずに機械が判定する無効化の条件である。
 | Bedrock | `genai` の `ReasoningEffort`。予算のモデルは `Budget` (1,024、2,048、8,192、16,384、16,384、32,768)、adaptive と effort のモデルは段階の名前 |
 | Ollama | `think` を `low`、`medium`、`high`、`max` で送る (`minimal` は `low`、`xhigh` は `high`)。未設定なら従来どおり `think: false` |
 
-- UI：Bot の編集画面のロールの表で、effort の選択肢をそのロールのモデルが対応する段階だけにする (`catalog_get` が返す `efforts`)。保存済みの値がモデルの対応しない段階なら、その値も「丸めて送る」と添えて残す。
+- `off` のときの送り方は次のとおりである。テスト (`wire/thinking_tests.rs` の `*_off`) は omp 18.22 に `disableReasoning: true` を渡したときの本文と照合した。カタログの全行 (Bedrock と Gemini CLI を除く約3,600行) でも照合し、違いは表の下に挙げた行だけだった。
+
+| wire | `off` の送り方 |
+|---|---|
+| Anthropic | `compat.disabled_thinking` があればそれに従う (`disabled`、`adaptive`、`omit`、`between-tools`。同梱の行では Haiku 5.5 の `disabled` だけ)。`disabled` を受け付けないモデル (Sonnet 5.5、`compat.between_tools`) は `thinking: {type: between_tools}`。adaptive しかないモデル (Opus 4.6 以降、Sonnet 4.6 以降、Fable と Mythos 5) は adaptive thinking を切れないので、`thinking` を付けずに `output_config.effort: low` を送る (Vertex は effort の欄を送れないので何も送らない)。それ以外は `thinking: {type: disabled}`。max_tokens に予算を上乗せしない。temperature は `thinking` がないか `disabled` のときだけ送る |
+| Chat Completions、OpenRouter | `compat.reasoning_disable_mode` による。`lowest-effort` はいちばん低い段階を `reasoning_effort` で送る (`no_reasoning_effort` のホストは何も送らない)。`none-effort` は `reasoning_effort: none`、`zai-thinking-disabled` は `thinking: {type: disabled}`、`qwen-enable-thinking-false` は `enable_thinking: false`、`qwen-template-false` は `chat_template_kwargs.enable_thinking: false`、`chat-template-thinking-false` は `chat_template_kwargs.thinking: false`、`openrouter-enabled-false` と `cline-enabled-false` は `reasoning: {enabled: false}`、`venice-disable-thinking` は `venice_parameters.disable_thinking: true`。値がなければ何も送らない |
+| OpenAI Responses、Azure、Codex | `openrouter-enabled-false` は `reasoning: {enabled: false}`。`lowest-effort` と `none-effort` は `reasoning: {effort}` (いちばん低い段階か `none`) で、`summary` は付けない (Codex は omp と同じく `summary: auto` を付ける)。それ以外は `reasoning` を送らない。`include` はそのまま |
+| Gemini、Vertex | 予算のモデルは `thinkingConfig: {includeThoughts: false, thinkingBudget: 0}`。`thinkingLevel` のモデルは `suppress_when_off` のときだけ `{includeThoughts: false, thinkingLevel: MINIMAL}`、それ以外は `thinkingConfig` を送らない (同梱の行では、該当するモデルはすべて推論を切れないので、いちばん低い段階で送る)。maxOutputTokens に上乗せしない |
+| Gemini CLI、Antigravity | `effort_routing` の `off` の ID を送る。`suppress_when_off` のモデルだけ、予算のモデルは `thinkingBudget: 0`、`thinkingLevel` のモデルは `MINIMAL` を `includeThoughts: false` で送る。それ以外は `thinkingConfig` を送らない |
+| Bedrock | 何も送らない (omp と同じ)。Haiku 5.5 だけは omp が `additionalModelRequestFields` で `thinking: {type: disabled}` と `output_config.effort: low` を送るが、`genai` がその欄を書けないので送れない (`ponytail:`) |
+| Ollama | `think: false` |
+
+- `off` で omp と本文が違う行：Vertex の Claude と GitLab Duo (omp は専用の経路を持つ)、Bedrock の Haiku 5.5 (上の表)。ほかに、`off` に限らず段階を送るときにも残っている違いとして、Kimi Code の K3 (omp は Anthropic 風の `thinking: {type: adaptive}` と `output_config.effort` を送る)、Qwen テンプレートの `reasoning_effort` (`qwenTemplateReasoningEffort`)、GPT 5.6 Pro の `reasoning.mode: pro` がある。
+
+- UI：Bot の編集画面のロールの表で、effort の選択肢をそのロールのモデルが対応する段階だけにする (`catalog_get` が返す `efforts`)。`off` は推論を切れるモデルでだけ先頭に出す。保存済みの値がモデルの対応しない段階なら、その値も「丸めて送る」と添えて残す (`off` なら「いちばん低い段階で送る」と添える)。
 - 裏で走る LLM 呼び出しのうち、更新パス、`invalidate_note` の判定、統合は、その Bot の `smol` のモデルと effort を使う。どれも独自のプロンプトで、Bot のキャッシュを共有しないためである。統合では `memory_model` を設定するとモデルだけを上書きする。effort を付けるときは、答えの上限に Anthropic の予算 (上の表) を足した max_tokens にする (`roles::background_opts`)。Anthropic と Gemini は router も予算を上乗せするので二重になるが、上限が大きくなるだけで害はない。OpenAI 系は reasoning のトークンが上限に含まれるので、ここで足す分が要る。圧縮は温まったプレフィックスのキャッシュを再利用するので、ターンのモデルのままにした。
 - 忘却：`tasks.role` と `bots.model_roles` のロール名はユーザーが付けた設定の名前、effort は列挙値で、会話の本文を含まないので忘却の対象にしない。
 
@@ -441,7 +457,8 @@ LLM を使わずに機械が判定する無効化の条件である。
 - [x] 裏で走る呼び出し (更新パス、`invalidate_note` の判定、統合) に `smol` の effort を渡す
 - [x] M8 で `image` ロールを画像生成 (`image_generate`) のモデルに使う。アバター生成の UI はまだない
 - [x] effort の段階を omp に合わせて6つに広げ、モデルごとの段階と丸めをカタログから行う (`thinking.rs`)。UI はモデルが対応する段階だけを出す
-- [ ] 実際のプロバイダでの確認 (特に Anthropic の adaptive thinking、`xhigh` と `max`、`display`、Codex の reasoning effort、Antigravity の段階ごとのモデル ID)
+- [x] omp の `off` (thinking を明示的に切る) を足す。推論を切れないモデルでは既定の段階で送り、選択肢にも出さない
+- [ ] 実際のプロバイダでの確認 (特に Anthropic の adaptive thinking、`xhigh` と `max`、`display`、Codex の reasoning effort、Antigravity の段階ごとのモデル ID、`off` の各 provider の本文)
 - [ ] omp の `auto` (毎ターン judge モデルが段階を選ぶ)
 
 ### M12 ユーザーへのレポート

@@ -89,7 +89,7 @@ M0 から M7 と M9 は実装済みである。
 M10 (記憶 v2) は P1 (可視性、トリガー、予算)、P2 (統合、`consolidate.rs`)、P3 (`invalidate_note` の判定、`invalidate.rs`、記憶ビューの拡充) を実装した。
 M11 (モデルのロール、`roles.rs`) は実装済みで、タスクは `role` でモデルと reasoning effort を選ぶ。
 ロールは Bot ごとに持ち (`bots.model_roles`、Bot の編集画面で設定する)、`default` ロールのモデルは Bot のモデルそのものである。Bot 自身のターンは `default`、裏で走る記憶の呼び出しは `smol` のモデルと effort を使う。
-effort の段階は omp に合わせて `minimal` から `max` までの6つで、モデルが対応しない段階は router が下へ丸める (`crates/router/src/thinking.rs`、段階の情報はカタログの `compat.thinking`)。effort が未設定なら何も送らない。
+effort の段階は omp に合わせて `minimal` から `max` までの6つで、モデルが対応しない段階は router が下へ丸める (`crates/router/src/thinking.rs`、段階の情報はカタログの `compat.thinking`)。effort が未設定なら何も送らない。これとは別の値として `off` があり、provider ごとに thinking を切る指示を送る (omp の `off` と同じ本文)。推論を切れないモデル (`compat.thinking.requires_effort`) では `off` を既定の段階で送り、UI の選択肢にも出さない。
 統計の calendar タブ (`calendar.rs`) は、tasks、requests、issue_transitions から稼働区間をその場で組み立てる。メインスレッドは、間隔が 5 分未満のリクエストを一つのセッションにまとめる。
 M12 (ユーザーへのレポート、`reports.rs`) は実装済みである。Bot とタスクは `report_to_user` で話題ごとのレポートを作るか追記し、ユーザーは Bot の reports タブで判断項目に答える。選択肢の項目には自由記述欄があり、自由記述だけの回答はその他として、選択肢との併用は補足として届く (列は `report_items.answer_note`)。回答は尋ねたスレッドへ返り、終わったタスクは再開する。
 M13 (SOUL.md と USER.md、`persona.rs`) は実装済みである。SOUL.md は `bots/<id>/SOUL.md`、USER.md はアプリデータ直下にあり、エポックのプレフィックスを描くときに読む。ユーザー像は更新パスと統合パスが USER.md に書き (上限は `user_md_max_chars`)、記憶には出来事と作業の知識を残す。USER.md の初版は各 Bot の pinned の記憶から手で作った。元の記憶の整理は各 Bot に任せている。
@@ -101,6 +101,7 @@ M8 (画像生成) は、カタログの画像モデル、router の `generate_im
 テストはモックの LLM とモックの HTTP サーバーで行っており、次の項目は実際の環境で一度も動かしていない。
 
 - 実際のプロバイダへの呼び出しと各 OAuth ログイン。特に Codex の Responses、Claude のサブスク認証、Anthropic の adaptive thinking (`anthropic-beta` ヘッダが要るかもしれない) が怪しい。
+- `off` の送り方は omp の本文と照合しただけで、実際のプロバイダに送っていない。特に Anthropic の adaptive しかないモデル (`output_config.effort: low` だけを送る)、Sonnet 5.5 の `between_tools`、Gemini の `thinkingBudget: 0`、Antigravity の `off` の ID と `MINIMAL`、各ホストの `reasoning_disable_mode` が未確認である。Bedrock の Haiku 5.5 は `genai` の制約で切る指示を送れていない。
 - effort の新しい送り方。Anthropic の `xhigh` と `max`、`thinking.display`、予算の thinking に付ける `display`、Antigravity の段階ごとのモデル ID、kimi 方言の `thinking.effort` は、omp の本文と照合しただけで、実際のプロバイダに送っていない。
 - Bedrock の経路 (テストがない)。
 - hashline の `edit`。モデルがパッチ言語を正しく書けるか、拒否の文面から自力で回復できるかは、実際のモデルで見ていない。
