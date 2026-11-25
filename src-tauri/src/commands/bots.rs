@@ -1,0 +1,124 @@
+//! Bots, threads, memory and routines.
+
+use core_lib::bots::{self, Bot, BotInput};
+use core_lib::memory::{self, Memory, Scope};
+use core_lib::routines::{self, Routine, RoutineInput};
+use core_lib::thread::{self, EventRow};
+use tauri::State;
+
+use super::Res;
+use crate::AppState;
+
+#[tauri::command]
+pub fn bots_list(state: State<'_, AppState>) -> Res<Vec<Bot>> {
+    Ok(bots::list(&state.core)?)
+}
+
+#[tauri::command]
+pub fn bot_get(state: State<'_, AppState>, id: i64) -> Res<Bot> {
+    Ok(bots::get(&state.core, id)?)
+}
+
+#[tauri::command]
+pub fn bot_create(state: State<'_, AppState>, input: BotInput) -> Res<Bot> {
+    Ok(bots::create(&state.core, &input)?)
+}
+
+#[tauri::command]
+pub fn bot_update(state: State<'_, AppState>, id: i64, input: BotInput) -> Res<Bot> {
+    Ok(bots::update(&state.core, id, &input)?)
+}
+
+#[tauri::command]
+pub fn bot_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
+    Ok(bots::delete(&state.core, id)?)
+}
+
+#[tauri::command]
+pub fn bot_send(state: State<'_, AppState>, id: i64, text: String) -> Res<()> {
+    Ok(bots::send_user_message(&state.core, id, text)?)
+}
+
+#[tauri::command]
+pub fn bot_cancel(state: State<'_, AppState>, id: i64) {
+    bots::cancel(&state.core, id)
+}
+
+#[tauri::command]
+pub async fn bot_prewarm(state: State<'_, AppState>, id: i64) -> Res<()> {
+    Ok(bots::prewarm(&state.core, id).await?)
+}
+
+/// Selectable built-in tool names (Bot.tools empty = all).
+#[tauri::command]
+pub fn tool_names() -> Vec<String> {
+    core_lib::tools::names()
+}
+
+/// Newest `limit` events with id < `before_id`, ascending.
+#[tauri::command]
+pub fn thread_events(
+    state: State<'_, AppState>,
+    thread_id: i64,
+    before_id: Option<i64>,
+    limit: Option<usize>,
+) -> Res<Vec<EventRow>> {
+    Ok(thread::events(&state.core, thread_id, before_id, limit.unwrap_or(200))?)
+}
+
+#[tauri::command]
+pub fn memory_list(state: State<'_, AppState>, scope: Scope, layer: Option<String>) -> Res<Vec<Memory>> {
+    Ok(memory::list(&state.core, scope, layer.as_deref())?)
+}
+
+#[tauri::command]
+pub fn memory_add(
+    state: State<'_, AppState>,
+    scope: Scope,
+    layer: String,
+    text: String,
+    expires_at: Option<i64>,
+) -> Res<i64> {
+    Ok(memory::add(&state.core, scope, &layer, &text, expires_at)?)
+}
+
+#[tauri::command]
+pub fn memory_update(state: State<'_, AppState>, id: i64, text: String) -> Res<()> {
+    Ok(memory::update(&state.core, id, &text)?)
+}
+
+#[tauri::command]
+pub fn memory_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
+    Ok(memory::delete(&state.core, id)?)
+}
+
+#[tauri::command]
+pub fn memory_search(
+    state: State<'_, AppState>,
+    scope: Scope,
+    query: String,
+    layer: Option<String>,
+    limit: Option<usize>,
+) -> Res<Vec<Memory>> {
+    Ok(memory::search(&state.core, scope, &query, layer.as_deref(), limit.unwrap_or(50))?)
+}
+
+#[tauri::command]
+pub fn routines_list(state: State<'_, AppState>, bot_id: Option<i64>) -> Res<Vec<Routine>> {
+    Ok(routines::list(&state.core, bot_id)?)
+}
+
+#[tauri::command]
+pub fn routine_create(state: State<'_, AppState>, input: RoutineInput) -> Res<Routine> {
+    Ok(routines::create(&state.core, &input)?)
+}
+
+#[tauri::command]
+pub fn routine_update(state: State<'_, AppState>, id: i64, input: RoutineInput) -> Res<Routine> {
+    Ok(routines::update(&state.core, id, &input)?)
+}
+
+#[tauri::command]
+pub fn routine_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
+    Ok(routines::delete(&state.core, id)?)
+}

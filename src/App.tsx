@@ -1,51 +1,128 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
+import { api, onNavigate, onToast, type Bot, type Project } from "./api";
+import { Avatar, LoginDialog, Modal, ToastProvider, useToast } from "./components";
+import { useAsync, useCoreEvent } from "./util";
+import { BotView, BotEditor } from "./views/BotView";
+import { Board, ProjectEditor } from "./views/Board";
+import { IssueDetail } from "./views/IssueDetail";
+import { ForgetView } from "./views/Forget";
+import { StatsView } from "./views/Stats";
+import { SettingsView } from "./views/Settings";
 import "./App.css";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+export type Route =
+  | { view: "bot"; botId: number }
+  | { view: "board"; projectId: number }
+  | { view: "issue"; issueId: number }
+  | { view: "forget"; botId?: number }
+  | { view: "stats" }
+  | { view: "settings" }
+  | { view: "home" };
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
-  }
+function Shell() {
+  const [route, setRoute] = useState<Route>({ view: "home" });
+  const [newBot, setNewBot] = useState(false);
+  const [newProject, setNewProject] = useState(false);
+  const bots = useAsync(api.botsList, []);
+  const projects = useAsync(api.projectsList, []);
+  const toast = useToast();
+
+  useCoreEvent((e) => {
+    if (e.type === "bot_status") bots.setData((bs) => bs && bs.map((b) => (b.id === e.bot_id ? { ...b, status: e.status as Bot["status"] } : b)));
+  });
+
+  useEffect(() => {
+    const go = (link: string | null) => {
+      if (link === "herness://stats") return setRoute({ view: "stats" });
+      const m = link?.match(/^herness:\/\/(issue|bot)\/(\d+)/);
+      if (m) setRoute(m[1] === "issue" ? { view: "issue", issueId: +m[2] } : { view: "bot", botId: +m[2] });
+    };
+    const a = onNavigate((n) => go(n.kind === "stats" ? "herness://stats" : `herness://${n.kind}/${n.id}`));
+    const b = onToast((n) => toast.push({ title: n.title, body: n.body, kind: "info", onClick: () => go(n.link) }));
+    return () => {
+      a.then((u) => u());
+      b.then((u) => u());
+    };
+  }, [toast]);
+
+  const sel = (r: Route) => JSON.stringify(r) === JSON.stringify(route);
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
-
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+    <div className="app">
+      <nav className="sidebar">
+        <div className="brand">my-herness</div>
+        <div className="section">
+          <span>Bots</span>
+          <button className="ghost small" title="New bot" onClick={() => setNewBot(true)}>＋</button>
+        </div>
+        {bots.data?.map((b) => (
+          <div key={b.id} className={`nav-item ${sel({ view: "bot", botId: b.id }) ? "active" : ""}`} onClick={() => setRoute({ view: "bot", botId: b.id })}>
+            <Avatar avatar={b.avatar} name={b.name} status={b.status} size={26} />
+            <div className="nav-text">
+              <div>{b.name}</div>
+              <div className="muted small">{b.title || b.status}</div>
+            </div>
+          </div>
+        ))}
+        {bots.error && <div className="error small">{bots.error}</div>}
+        <div className="section">
+          <span>Projects</span>
+          <button className="ghost small" title="New project" onClick={() => setNewProject(true)}>＋</button>
+        </div>
+        {projects.data?.map((p) => (
+          <div key={p.id} className={`nav-item ${route.view === "board" && route.projectId === p.id ? "active" : ""}`} onClick={() => setRoute({ view: "board", projectId: p.id })}>
+            <span className="proj-icon">▦</span>
+            <div className="nav-text">{p.name}</div>
+          </div>
+        ))}
+        {projects.error && <div className="error small">{projects.error}</div>}
+        <div className="spacer" />
+        <div className={`nav-item ${route.view === "forget" ? "active" : ""}`} onClick={() => setRoute({ view: "forget" })}>🧹 Forget</div>
+        <div className={`nav-item ${route.view === "stats" ? "active" : ""}`} onClick={() => setRoute({ view: "stats" })}>📊 Stats</div>
+        <div className={`nav-item ${route.view === "settings" ? "active" : ""}`} onClick={() => setRoute({ view: "settings" })}>⚙︎ Settings</div>
+      </nav>
+      <main className="main">
+        {route.view === "home" && <Home bots={bots.data ?? []} projects={projects.data ?? []} onNewBot={() => setNewBot(true)} onNewProject={() => setNewProject(true)} />}
+        {route.view === "bot" && <BotView key={route.botId} botId={route.botId} onChanged={bots.reload} onForget={() => setRoute({ view: "forget", botId: route.botId })} onDeleted={() => { bots.reload(); setRoute({ view: "home" }); }} />}
+        {route.view === "board" && <Board key={route.projectId} projectId={route.projectId} bots={bots.data ?? []} onOpen={(issueId) => setRoute({ view: "issue", issueId })} onChanged={projects.reload} onDeleted={() => { projects.reload(); setRoute({ view: "home" }); }} />}
+        {route.view === "issue" && <IssueDetail key={route.issueId} issueId={route.issueId} onBack={(projectId) => setRoute({ view: "board", projectId })} />}
+        {route.view === "forget" && <ForgetView bots={bots.data ?? []} initialBotId={route.botId} />}
+        {route.view === "stats" && <StatsView bots={bots.data ?? []} projects={projects.data ?? []} />}
+        {route.view === "settings" && <SettingsView />}
+      </main>
+      {newBot && (
+        <Modal title="New bot" onClose={() => setNewBot(false)}>
+          <BotEditor onSaved={(b) => { setNewBot(false); bots.reload(); setRoute({ view: "bot", botId: b.id }); }} />
+        </Modal>
+      )}
+      {newProject && (
+        <Modal title="New project" onClose={() => setNewProject(false)}>
+          <ProjectEditor bots={bots.data ?? []} onSaved={(p) => { setNewProject(false); projects.reload(); setRoute({ view: "board", projectId: p.id }); }} />
+        </Modal>
+      )}
+      <LoginDialog />
+    </div>
   );
 }
 
-export default App;
+function Home({ bots, projects, onNewBot, onNewProject }: { bots: Bot[]; projects: Project[]; onNewBot: () => void; onNewProject: () => void }) {
+  return (
+    <div className="page">
+      <h2>my-herness</h2>
+      <p className="muted">Persistent bots consume project issues in git worktrees. Pick a bot or project from the sidebar.</p>
+      <div className="row">
+        <button onClick={onNewBot}>New bot</button>
+        <button onClick={onNewProject}>New project</button>
+      </div>
+      <p className="muted">{bots.length} bots · {projects.length} projects</p>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ToastProvider>
+      <Shell />
+    </ToastProvider>
+  );
+}

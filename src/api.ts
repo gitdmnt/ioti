@@ -1,0 +1,269 @@
+// Typed wrappers over the Tauri commands in src-tauri/src/commands.
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+// ---------- router ----------
+export interface ModelCost { input: number; output: number; cache_read: number; cache_write: number }
+export interface Model {
+  provider: string; id: string; name: string; api: string; base_url: string; reasoning: boolean;
+  input: string[]; cost: ModelCost; context_window: number; max_tokens: number; headers: Record<string, string>;
+}
+export interface ModelInfo extends Model { ref: string; custom: boolean }
+export interface ModelQuery {
+  text?: string; provider?: string | null; reasoning?: boolean | null; image?: boolean | null;
+  min_context?: number | null; max_input_cost?: number | null; limit?: number | null;
+}
+export interface CredentialStatus {
+  provider: string; source: "oauth" | "api_key" | "env"; env_var: string | null; email: string | null; expires_at: number | null;
+}
+/** `warning` must be shown before starting the login (e.g. Antigravity ToS risk). */
+export interface OAuthProviderInfo { id: string; name: string; warning: string | null }
+
+export type Content =
+  | { type: "text"; text: string }
+  | { type: "thinking"; thinking: string; signature?: string; redacted: boolean }
+  | { type: "image"; mime_type: string; data: string }
+  | { type: "tool_call"; id: string; name: string; arguments: unknown };
+export interface Cost { input: number; output: number; cache_read: number; cache_write: number; total: number }
+export interface Usage { input: number; output: number; cache_read: number; cache_write: number; cost: Cost }
+export type StopReason = "stop" | "length" | "tool_use" | "error" | "aborted";
+export type Message =
+  | { role: "user"; content: Content[]; timestamp: number }
+  | {
+      role: "assistant"; content: Content[]; provider: string; model: string; api: string; usage: Usage;
+      stop_reason: StopReason; error?: string; timestamp: number;
+    }
+  | { role: "tool_result"; tool_call_id: string; tool_name: string; content: Content[]; is_error: boolean; timestamp: number };
+export interface RequestMetrics { ttft_ms: number | null; duration_ms: number; http_status: number | null; retries: number }
+export type StreamEvent =
+  | { type: "start" }
+  | { type: "text_delta"; index: number; delta: string }
+  | { type: "thinking_delta"; index: number; delta: string }
+  | { type: "tool_call_start"; index: number; id: string; name: string }
+  | { type: "tool_call_delta"; index: number; delta: string }
+  | { type: "tool_call_end"; index: number; id: string; name: string; arguments: unknown }
+  | { type: "done"; message: Message; metrics: RequestMetrics }
+  | { type: "error"; message: Message; metrics: RequestMetrics };
+
+// ---------- core events ----------
+export type NotificationKind =
+  | "issue_done" | "issue_failed" | "needs_input" | "review_ready" | "budget_exceeded" | "quota_low" | "routine_result" | "long_task_done";
+export interface Notification {
+  kind: NotificationKind; title: string; body: string; link: string | null; issue_id: number | null; bot_id: number | null;
+}
+export type CoreEvent =
+  | { type: "stream"; thread_id: number; event: StreamEvent }
+  | { type: "thread_changed"; thread_id: number }
+  | { type: "bot_status"; bot_id: number; status: string }
+  | { type: "issue_changed"; issue_id: number; project_id: number; state: string }
+  | ({ type: "notification" } & Notification)
+  | { type: "badge"; count: number }
+  | { type: "forget_changed"; job_id: number; state: string };
+
+export type LoginUiEvent =
+  | { type: "open_url"; provider: string; url: string }
+  | { type: "device_code"; provider: string; code: string; url: string }
+  | { type: "prompt"; provider: string; id: number; message: string }
+  | { type: "prompt_closed"; provider: string; id: number }
+  | { type: "done"; provider: string };
+
+export type Navigate = { kind: "issue" | "bot"; id: number } | { kind: "stats"; id: null };
+
+export const onCoreEvent = (f: (e: CoreEvent) => void): Promise<UnlistenFn> => listen<CoreEvent>("core-event", (e) => f(e.payload));
+export const onToast = (f: (n: Notification) => void): Promise<UnlistenFn> => listen<Notification>("toast", (e) => f(e.payload));
+export const onLoginUi = (f: (e: LoginUiEvent) => void): Promise<UnlistenFn> => listen<LoginUiEvent>("login-ui", (e) => f(e.payload));
+export const onNavigate = (f: (n: Navigate) => void): Promise<UnlistenFn> => listen<Navigate>("navigate", (e) => f(e.payload));
+
+// ---------- bots ----------
+export type BotStatus = "idle" | "thinking" | "working" | "waiting" | "blocked" | "done";
+export interface Bot {
+  id: number; name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[];
+  status: BotStatus; thread_id: number; created_at: number;
+}
+export interface BotInput { name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[] }
+export type EventItem = { kind: "message"; message: Message } | { kind: "summary"; text: string };
+export type EventRow = { id: number; epoch: number; created_at: number } & EventItem;
+
+export type MemoryLayer = "profile" | "log" | "note" | "archive";
+export type Scope = { kind: "bot"; id: number } | { kind: "project"; id: number };
+export interface Memory {
+  id: number; bot_id: number | null; project_id: number | null; layer: MemoryLayer; text: string;
+  created_at: number; updated_at: number; expires_at: number | null;
+}
+export interface Routine { id: number; bot_id: number; cron: string; prompt: string; enabled: boolean; last_run_at: number | null }
+export interface RoutineInput { bot_id: number; cron: string; prompt: string; enabled: boolean }
+
+// ---------- projects / issues ----------
+export interface Project {
+  id: number; name: string; path: string; default_branch: string; test_cmd: string | null; lint_cmd: string | null;
+  bot_id: number | null; worker_model: string | null; budget_usd: number | null; concurrency: number;
+  github_repo: string | null; github_label: string | null; created_at: number;
+}
+export type IssueState = "open" | "queued" | "running" | "needs_input" | "review" | "done" | "failed" | "cancelled";
+export const ISSUE_STATES: IssueState[] = ["open", "queued", "running", "needs_input", "review", "done", "failed", "cancelled"];
+export interface Issue {
+  id: number; project_id: number; title: string; body: string; acceptance: string; priority: number; labels: string[];
+  state: IssueState; attempts: number; max_attempts: number; branch: string | null; worktree: string | null;
+  pr_url: string | null; github_number: number | null; cost_usd: number; model: string | null; created_at: number;
+  started_at: number | null; finished_at: number | null; deps: number[]; resume_thread: number | null;
+}
+export interface IssueInput {
+  project_id: number; title: string; body: string; acceptance: string; priority: number; labels: string[]; deps: number[];
+  max_attempts?: number | null;
+}
+export interface Comment { id: number; issue_id: number; author: "user" | "agent" | "github"; body: string; created_at: number }
+export interface IssueThread { id: number; kind: "worker" | "review"; created_at: number }
+
+// ---------- forget ----------
+export type ForgetState = "searching" | "ready" | "applying" | "verifying" | "done" | "failed" | "discarded";
+export interface Residual { kind: string; id: number | null; path: string | null }
+export interface Audit {
+  ts: number; deleted_memories: number; deleted_events: number; rewritten_events: number; rewritten_other: number; residual_hits: number;
+}
+export interface ForgetJob {
+  id: number; bot_id: number | null; target: string; state: ForgetState; created_at: number; residuals: Residual[]; audit: Audit | null;
+}
+export interface PreviewItem {
+  op: string; kind: string; id: number | null; path: string | null; field: string | null; reason: string; before: string; after: string | null;
+}
+
+// ---------- commands ----------
+export const api = {
+  catalogSearch: (query: ModelQuery) => invoke<ModelInfo[]>("catalog_search", { query }),
+  catalogProviders: () => invoke<string[]>("catalog_providers"),
+  customModels: () => invoke<Model[]>("custom_models"),
+  customModelSave: (model: Model) => invoke<void>("custom_model_save", { model }),
+  customModelRemove: (modelRef: string) => invoke<boolean>("custom_model_remove", { modelRef }),
+  authStatus: () => invoke<CredentialStatus[]>("auth_status"),
+  authOauthProviders: () => invoke<OAuthProviderInfo[]>("auth_oauth_providers"),
+  authSetApiKey: (provider: string, key: string) => invoke<void>("auth_set_api_key", { provider, key }),
+  authRemove: (provider: string) => invoke<void>("auth_remove", { provider }),
+  authLogin: (provider: string) => invoke<void>("auth_login", { provider }),
+  loginPromptReply: (id: number, value: string | null) => invoke<boolean>("login_prompt_reply", { id, value }),
+
+  botsList: () => invoke<Bot[]>("bots_list"),
+  botGet: (id: number) => invoke<Bot>("bot_get", { id }),
+  botCreate: (input: BotInput) => invoke<Bot>("bot_create", { input }),
+  botUpdate: (id: number, input: BotInput) => invoke<Bot>("bot_update", { id, input }),
+  botDelete: (id: number) => invoke<void>("bot_delete", { id }),
+  botSend: (id: number, text: string) => invoke<void>("bot_send", { id, text }),
+  botCancel: (id: number) => invoke<void>("bot_cancel", { id }),
+  botPrewarm: (id: number) => invoke<void>("bot_prewarm", { id }),
+  toolNames: () => invoke<string[]>("tool_names"),
+  threadEvents: (threadId: number, beforeId?: number | null, limit?: number) =>
+    invoke<EventRow[]>("thread_events", { threadId, beforeId: beforeId ?? null, limit: limit ?? null }),
+  memoryList: (scope: Scope, layer?: MemoryLayer | null) => invoke<Memory[]>("memory_list", { scope, layer: layer ?? null }),
+  memoryAdd: (scope: Scope, layer: MemoryLayer, text: string, expiresAt?: number | null) =>
+    invoke<number>("memory_add", { scope, layer, text, expiresAt: expiresAt ?? null }),
+  memoryUpdate: (id: number, text: string) => invoke<void>("memory_update", { id, text }),
+  memoryDelete: (id: number) => invoke<void>("memory_delete", { id }),
+  memorySearch: (scope: Scope, query: string, layer?: MemoryLayer | null) =>
+    invoke<Memory[]>("memory_search", { scope, query, layer: layer ?? null, limit: 100 }),
+  routinesList: (botId?: number | null) => invoke<Routine[]>("routines_list", { botId: botId ?? null }),
+  routineCreate: (input: RoutineInput) => invoke<Routine>("routine_create", { input }),
+  routineUpdate: (id: number, input: RoutineInput) => invoke<Routine>("routine_update", { id, input }),
+  routineDelete: (id: number) => invoke<void>("routine_delete", { id }),
+
+  projectsList: () => invoke<Project[]>("projects_list"),
+  projectGet: (id: number) => invoke<Project>("project_get", { id }),
+  projectCreate: (project: Partial<Project>) => invoke<Project>("project_create", { project }),
+  projectUpdate: (project: Project) => invoke<Project>("project_update", { project }),
+  projectDelete: (id: number) => invoke<void>("project_delete", { id }),
+  issuesList: (projectId: number) => invoke<Issue[]>("issues_list", { projectId }),
+  issueGet: (id: number) => invoke<Issue>("issue_get", { id }),
+  issueCreate: (input: IssueInput) => invoke<Issue>("issue_create", { input }),
+  issueUpdate: (id: number, input: IssueInput) => invoke<Issue>("issue_update", { id, input }),
+  issueDelete: (id: number) => invoke<void>("issue_delete", { id }),
+  issueQueue: (id: number) => invoke<void>("issue_queue", { id }),
+  issueRetry: (id: number) => invoke<void>("issue_retry", { id }),
+  issueComments: (id: number) => invoke<Comment[]>("issue_comments", { id }),
+  issueAddComment: (id: number, body: string) => invoke<Comment>("issue_add_comment", { id, body }),
+  issueAnswer: (id: number, text: string) => invoke<void>("issue_answer", { id, text }),
+  issueApprove: (id: number) => invoke<void>("issue_approve", { id }),
+  issueCancel: (id: number) => invoke<void>("issue_cancel", { id }),
+  issueDiff: (id: number) => invoke<string>("issue_diff", { id }),
+  issueThreads: (id: number) => invoke<IssueThread[]>("issue_threads", { id }),
+  importRoadmap: (projectId: number, path?: string | null) => invoke<number[]>("import_roadmap", { projectId, path: path ?? null }),
+
+  forgetStart: (botId: number | null, target: string) => invoke<number>("forget_start", { botId, target }),
+  forgetList: () => invoke<ForgetJob[]>("forget_list"),
+  forgetGet: (id: number) => invoke<ForgetJob>("forget_get", { id }),
+  forgetPreview: (id: number) => invoke<PreviewItem[]>("forget_preview", { id }),
+  forgetApply: (id: number) => invoke<void>("forget_apply", { id }),
+  forgetDiscard: (id: number) => invoke<void>("forget_discard", { id }),
+
+  settingsGet: <T,>(key: string) => invoke<T | null>("settings_get", { key }),
+  settingsSet: (key: string, value: unknown) => invoke<void>("settings_set", { key, value }),
+  openLink: (url: string) => invoke<void>("open_link", { url }),
+
+  statsOverview: (filter: StatsFilter) => invoke<Totals>("stats_overview", { filter }),
+  statsTimeSeries: (filter: StatsFilter, bucketMs: number) => invoke<SeriesPoint[]>("stats_time_series", { filter, bucketMs }),
+  statsBreakdown: (filter: StatsFilter, by: BreakdownBy) => invoke<BreakdownRow[]>("stats_breakdown", { filter, by }),
+  statsTools: (filter: StatsFilter) => invoke<ToolStats[]>("stats_tools", { filter }),
+  statsIssues: (filter: StatsFilter) => invoke<IssueStats>("stats_issues", { filter }),
+  statsLeaderboard: (filter: StatsFilter) => invoke<LeaderboardRow[]>("stats_leaderboard", { filter }),
+  statsCache: (filter: StatsFilter) => invoke<CacheDiagnostics>("stats_cache", { filter }),
+  statsContext: (threadId: number, filter: StatsFilter) => invoke<ContextPoint[]>("stats_context", { threadId, filter }),
+  statsProviderHealth: (filter: StatsFilter) => invoke<ProviderHealth[]>("stats_provider_health", { filter }),
+  statsQuota: () => invoke<QuotaStatus[]>("stats_quota"),
+  statsBudgets: () => invoke<BudgetStatus[]>("stats_budgets"),
+  statsMemory: (filter: StatsFilter) => invoke<MemoryStats>("stats_memory", { filter }),
+  statsRequests: (filter: StatsFilter, limit: number, offset: number) => invoke<RequestRow[]>("stats_requests", { filter, limit, offset }),
+  statsRequestDetail: (id: number) => invoke<[RequestRow, ToolCallRow[]] | null>("stats_request_detail", { id }),
+  statsExportCsv: (table: "requests" | "tool_calls", filter: StatsFilter) => invoke<string>("stats_export_csv", { table, filter }),
+  quotaFetch: () => invoke<QuotaStatus[]>("quota_fetch"),
+  notifyTest: (channel: "os" | "discord") => invoke<void>("notify_test", { channel }),
+  badgeTest: (count: number) => invoke<void>("badge_test", { count }),
+};
+
+// ---------- stats ----------
+export interface StatsFilter {
+  from?: number | null; to?: number | null; project_id?: number | null; bot_id?: number | null;
+  model?: string | null; provider?: string | null; thread_kind?: string | null;
+}
+export interface Totals {
+  requests: number; errors: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number;
+  cost: number; cost_no_cache: number; cache_savings: number; cache_read_rate: number; error_rate: number;
+  avg_ttft_ms: number | null; avg_duration_ms: number | null; output_tokens_per_s: number; premium_equivalent: number;
+}
+export type SeriesPoint = Totals & { ts: number };
+export type BreakdownBy = "model" | "provider" | "project" | "bot" | "thread_kind";
+export type BreakdownRow = Totals & { key: string; label: string | null };
+export interface ToolStats {
+  tool: string; calls: number; errors: number; error_rate: number; p50_ms: number | null; p95_ms: number | null;
+  avg_args_chars: number; avg_result_chars: number; max_result_chars: number; truncation_rate: number;
+}
+export interface IssueStats {
+  finished: number; done: number; failed: number; success_rate: number; avg_time_to_done_ms: number | null; cost_per_issue: number;
+  cost_per_merged_issue: number | null; avg_attempts: number | null; needs_input: number; review_rejections: number;
+}
+export interface LeaderboardRow { label: string; model: string; issues: number; done: number; success_rate: number; avg_cost: number; avg_duration_ms: number | null }
+export interface CacheDiagnostics {
+  breaks: { section: string; count: number; miss_cost: number }[];
+  miss_cost_total: number;
+  by_epoch: { bot_id: number | null; thread_id: number | null; epoch: number | null; requests: number; cache_read_rate: number; miss_cost: number }[];
+  compactions: { request_id: number; thread_id: number; ts: number; gap_ms: number | null; warm: boolean }[];
+}
+export interface ContextPoint {
+  request_id: number; ts: number; epoch: number | null; sections: Record<string, number>; prompt_tokens: number;
+  context_window: number; utilization: number; compacted: boolean;
+}
+export interface ProviderHealth {
+  provider: string; requests: number; http_429: number; http_5xx: number; auth_errors: number; network_errors: number; other_errors: number;
+  rate_429: number; rate_5xx: number; retries: number; avg_ttft_ms: number | null; p50_duration_ms: number | null; p95_duration_ms: number | null;
+}
+export interface QuotaStatus {
+  provider: string; window: string; used_fraction: number; resets_at: number | null; ts: number;
+  burn_per_hour: number | null; exhausts_at: number | null; exhausts_before_reset: boolean | null;
+}
+export interface BudgetStatus { scope: "daily" | "monthly" | "project"; project_id: number | null; period_start: number; limit_usd: number; spent_usd: number; exceeded: boolean }
+export interface MemoryStats { ops: { op: string; layer: string | null; n: number }[]; layers: [string, number][]; search_hit_rate: number; forget_runs: number }
+export interface RequestRow {
+  id: number; ts: number; thread_id: number | null; epoch: number | null; thread_kind: string; bot_id: number | null; project_id: number | null;
+  issue_id: number | null; provider: string; model: string; api: string; stop_reason: string; error_kind: string | null;
+  http_status: number | null; retries: number; duration_ms: number; ttft_ms: number | null; input_tokens: number; output_tokens: number;
+  cache_read_tokens: number; cache_write_tokens: number; cost_input: number; cost_output: number; cost_cache_read: number;
+  cost_cache_write: number; cost_total: number; cost_no_cache: number; context_window: number; sections: Record<string, number>;
+  prefix_hashes: Record<string, string>; cache_break: string | null; cache_miss_cost: number;
+}
+export interface ToolCallRow { id: number; ts: number; tool: string; duration_ms: number; is_error: boolean; args_chars: number; result_chars: number; truncated: boolean }

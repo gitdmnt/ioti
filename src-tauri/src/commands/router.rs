@@ -1,0 +1,117 @@
+//! Catalog and credential commands.
+
+use router::auth::{CredentialStatus, OAUTH_PROVIDERS, OAuthProviderInfo};
+use router::{Model, model_ref};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, State};
+
+use super::Res;
+use crate::AppState;
+use crate::login::{LoginUiEvent, WebviewLoginUi};
+
+#[derive(Serialize)]
+pub struct ModelInfo {
+    #[serde(flatten)]
+    pub model: Model,
+    #[serde(rename = "ref")]
+    pub model_ref: String,
+    pub custom: bool,
+}
+
+/// All filters are optional; `text` matches every whitespace-separated term against provider/id/name.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct ModelQuery {
+    pub text: String,
+    pub provider: Option<String>,
+    pub reasoning: Option<bool>,
+    pub image: Option<bool>,
+    pub min_context: Option<u64>,
+    /// USD per million input tokens.
+    pub max_input_cost: Option<f64>,
+    pub limit: Option<usize>,
+}
+
+fn matches(m: &Model, q: &ModelQuery, terms: &[String]) -> bool {
+    let hay = format!("{}/{} {}", m.provider, m.id, m.name).to_lowercase();
+    terms.iter().all(|t| hay.contains(t))
+        && q.provider.as_ref().is_none_or(|p| &m.provider == p)
+        && q.reasoning.is_none_or(|r| m.reasoning == r)
+        && q.image.is_none_or(|i| m.input.iter().any(|x| x == "image") == i)
+        && q.min_context.is_none_or(|c| m.context_window >= c)
+        && q.max_input_cost.is_none_or(|c| m.cost.input <= c)
+}
+
+#[tauri::command]
+pub fn catalog_search(state: State<'_, AppState>, query: ModelQuery) -> Vec<ModelInfo> {
+    let terms: Vec<String> = query.text.split_whitespace().map(str::to_lowercase).collect();
+    state
+        .catalog
+        .all()
+        .into_iter()
+        .filter(|m| matches(m, &query, &terms))
+        .take(query.limit.unwrap_or(usize::MAX))
+        .map(|model| {
+            let model_ref = model_ref(&model);
+            let custom = state.catalog.is_custom(&model_ref);
+            ModelInfo { model, model_ref, custom }
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn catalog_providers(state: State<'_, AppState>) -> Vec<String> {
+    let mut v: Vec<String> = state.catalog.all().into_iter().map(|m| m.provider).collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+#[tauri::command]
+pub fn custom_models(state: State<'_, AppState>) -> Vec<Model> {
+    state.catalog.custom()
+}
+
+#[tauri::command]
+pub fn custom_model_save(state: State<'_, AppState>, model: Model) -> Res<()> {
+    Ok(state.catalog.save_custom(model)?)
+}
+
+#[tauri::command]
+pub fn custom_model_remove(state: State<'_, AppState>, model_ref: String) -> Res<bool> {
+    Ok(state.catalog.remove_custom(&model_ref)?)
+}
+
+#[tauri::command]
+pub fn auth_status(state: State<'_, AppState>) -> Vec<CredentialStatus> {
+    state.auth.status()
+}
+
+#[tauri::command]
+pub fn auth_oauth_providers() -> &'static [OAuthProviderInfo] {
+    OAUTH_PROVIDERS
+}
+
+#[tauri::command]
+pub fn auth_set_api_key(state: State<'_, AppState>, provider: String, key: String) -> Res<()> {
+    Ok(state.auth.set_api_key(&provider, key.trim())?)
+}
+
+#[tauri::command]
+pub fn auth_remove(state: State<'_, AppState>, provider: String) -> Res<()> {
+    Ok(state.auth.remove(&provider)?)
+}
+
+/// Runs the provider's OAuth flow; progress reaches the webview as `login-ui` events, ending with `done`.
+#[tauri::command]
+pub async fn auth_login(app: AppHandle, state: State<'_, AppState>, provider: String) -> Res<()> {
+    let ui = WebviewLoginUi { app, provider: provider.clone(), prompts: &state.prompts };
+    let res = state.auth.login(&provider, &ui).await;
+    ui.emit(LoginUiEvent::Done { provider });
+    Ok(res?)
+}
+
+/// `value: null` cancels the prompt.
+#[tauri::command]
+pub fn login_prompt_reply(state: State<'_, AppState>, id: u64, value: Option<String>) -> bool {
+    state.prompts.reply(id, value)
