@@ -277,8 +277,8 @@ export const api = {
   formsList: (botId: number | null) => invoke<UserForm[]>("forms_list", { botId }),
   /** Submits a form; the answers go to the bot's main thread and start a bot turn. */
   formAnswer: (id: number, answers: FormAnswer[]) => invoke<UserForm>("form_answer", { id, answers }),
-  /** Asks the form's bot to explain one question in the chat; starts a bot turn, the form stays open. */
-  formExplain: (id: number, questionId: string) => invoke<void>("form_explain", { id, questionId }),
+  /** Sends the user's questions about some of a form's questions to its bot: one bot turn, the form stays open. */
+  formExplain: (id: number, asks: { id: string; text: string }[]) => invoke<void>("form_explain", { id, asks }),
   formDismiss: (id: number) => invoke<UserForm>("form_dismiss", { id }),
 
   projectsList: () => invoke<Project[]>("projects_list"),

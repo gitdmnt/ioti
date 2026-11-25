@@ -9,6 +9,9 @@ import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
 type Draft = Record<string, { selected: string[]; other: string }>;
 // ponytail: drafts live in memory, so switching tabs keeps them and a webview reload drops them.
 const drafts = new Map<number, Draft>();
+/** The questions the user ticked to ask the bot about, and what they wrote about each (kept like drafts). */
+type Asks = Record<string, string>;
+const asking = new Map<number, Asks>();
 
 /** Every bot's open forms, live. `onNew` fires when a bot shows a new one. Forms of deleted bots are left out. */
 export function useOpenForms(bots: Bot[], onNew: () => void) {
@@ -25,7 +28,7 @@ export function useOpenForms(bots: Bot[], onNew: () => void) {
 }
 
 /** `onClosed(formId)` fires after the user submitted or closed a form here; `onOpenBot` shows the chat where
- * the bot explains a question. */
+ * the bot answers the user's questions about a form. */
 export function FormCards({ rows, onOpenTask, onClosed, onOpenBot }: { rows: ReturnType<typeof useOpenForms>; onOpenTask: (taskId: number) => void; onClosed: (formId: number) => void; onOpenBot: (botId: number) => void }) {
   const now = useNow(30_000);
   return (
@@ -39,6 +42,7 @@ export function FormCards({ rows, onOpenTask, onClosed, onOpenBot }: { rows: Ret
 function FormCard({ form, bot, now, onOpenTask, onClosed, onOpenBot }: { form: UserForm; bot: Bot; now: number; onOpenTask: (taskId: number) => void; onClosed: () => void; onOpenBot: () => void }) {
   const toast = useToast();
   const [draft, setDraftState] = useState<Draft>(() => drafts.get(form.id) ?? {});
+  const [asks, setAsksState] = useState<Asks>(() => asking.get(form.id) ?? {});
   const [busy, setBusy] = useState(false);
   const setDraft = (d: Draft) => {
     drafts.set(form.id, d);
@@ -53,7 +57,7 @@ function FormCard({ form, bot, now, onOpenTask, onClosed, onOpenBot }: { form: U
   const send = async (d: Draft) => {
     const answers: FormAnswer[] = form.questions.map((q) => ({ id: q.id, selected: d[q.id]?.selected ?? [], other: d[q.id]?.other ?? "" }));
     setBusy(true);
-    const ok = await attempt(() => api.formAnswer(form.id, answers).then(() => drafts.delete(form.id)), toast.error);
+    const ok = await attempt(() => api.formAnswer(form.id, answers).then(() => { drafts.delete(form.id); asking.delete(form.id); }), toast.error);
     setBusy(false);
     if (ok) onClosed();
   };
@@ -66,11 +70,26 @@ function FormCard({ form, bot, now, onOpenTask, onClosed, onOpenBot }: { form: U
     send(Object.fromEntries(form.questions.map((q) => [q.id, { selected: [q.recommended!], other: of(q.id).other }])));
   const dismiss = () =>
     toast.ask(form.entry_id != null ? t.forms.confirmDismissEntry : t.forms.confirmDismiss).then(async (ok) => {
-      if (ok && await attempt(() => api.formDismiss(form.id).then(() => drafts.delete(form.id)), toast.error)) onClosed();
+      if (ok && await attempt(() => api.formDismiss(form.id).then(() => { drafts.delete(form.id); asking.delete(form.id); }), toast.error)) onClosed();
     });
-  // The bot explains in its chat, so the chat is shown; the form and its draft stay as they are.
-  const explain = async (questionId: string) => {
-    if (await attempt(() => api.formExplain(form.id, questionId), toast.error)) onOpenBot();
+  const setAsks = (a: Asks) => {
+    asking.set(form.id, a);
+    setAsksState(a);
+  };
+  const toggleAsk = (id: string) => {
+    const { [id]: was, ...rest } = asks;
+    setAsks(was === undefined ? { ...asks, [id]: "" } : rest);
+  };
+  const asked = form.questions.filter((q) => asks[q.id] !== undefined);
+  // One message, one bot turn. The bot answers in its chat, so the chat is shown; the form and its answer
+  // draft stay as they are, the ticks and their texts are spent.
+  const sendAsks = async () => {
+    setBusy(true);
+    const ok = await attempt(() => api.formExplain(form.id, asked.map((q) => ({ id: q.id, text: asks[q.id] }))), toast.error);
+    setBusy(false);
+    if (!ok) return;
+    setAsks({});
+    onOpenBot();
   };
   const answered = form.questions.some((q) => of(q.id).selected.length > 0 || of(q.id).other.trim() !== "");
   const allRecommended = form.questions.every((q) => q.recommended);
@@ -89,9 +108,14 @@ function FormCard({ form, bot, now, onOpenTask, onClosed, onOpenBot }: { form: U
       {form.questions.map((q) => (
         <fieldset key={q.id}>
           <legend>
+            <input type="checkbox" className="ask" title={t.forms.askPick} aria-label={t.forms.askPick} checked={asks[q.id] !== undefined} onChange={() => toggleAsk(q.id)} />
             {q.question}
-            <button type="button" className="ghost small" title={t.forms.explain(bot.name)} aria-label={t.forms.explain(bot.name)} onClick={() => explain(q.id)}><Icon name="comment-question" /></button>
           </legend>
+          {/* Enter here must not submit the answers. */}
+          {asks[q.id] !== undefined && (
+            <input type="text" className="ask" autoFocus placeholder={t.forms.askText} aria-label={t.forms.askText} value={asks[q.id]}
+              onChange={(ev) => setAsks({ ...asks, [q.id]: ev.target.value })} onKeyDown={(ev) => ev.key === "Enter" && ev.preventDefault()} />
+          )}
           {/* The reason belongs to the recommendation; without one it sits under the question. */}
           {q.reason && !q.recommended && <small className="muted" title={q.reason}>{q.reason}</small>}
           {q.options.map((o) => {
@@ -109,6 +133,10 @@ function FormCard({ form, bot, now, onOpenTask, onClosed, onOpenBot }: { form: U
             onChange={(ev) => setDraft({ ...draft, [q.id]: { ...of(q.id), other: ev.target.value } })} />
         </fieldset>
       ))}
+      <footer className="row">
+        <button type="button" className="ghost small" title={t.forms.askSendHint(bot.name)} disabled={busy || asked.length === 0} onClick={sendAsks}><Icon name="comment-question" /> {t.forms.askSend}</button>
+        <span className="spacer" />
+      </footer>
       <footer className="row">
         {allRecommended && <button type="button" className="small" disabled={busy} onClick={sendRecommended}>{t.forms.answerRecommended}</button>}
         <span className="spacer" />
