@@ -23,7 +23,7 @@ macOS 向けの Tauri v2 デスクトップアプリで、LLM の Bot を常駐�
 | `crates/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`reports.rs` (ユーザーへのレポート)、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`compaction.rs`、`tools/`、`web/` (omp から移植した `web_search` / `web_fetch`。検索チェーンは設定 `web_search_chain`、既定は omp と同じ)、`issues.rs`、`worker.rs`、`scheduler.rs`、`forget.rs`、`stats.rs`、`notify.rs` |
 | `crates/core/schema` | 所有者ごとの SQL (`00_core`、`10_bots`、`20_issues`、`30_stats`、`40_forget`)。SQLite、WAL、FTS5、`secure_delete=ON` |
 | `src-tauri` (package `my-harness`) | トレイ、通知、Dock バッジ、ディープリンク (`harness://bot|issue|task/<id>`、`harness://stats`)、`commands/` の Tauri コマンド |
-| `src` | React。`App.tsx` (ルーティングと右側のタスク一覧)、`api.ts` (型とコマンド)、`components.tsx`、`views/` |
+| `src` | React。`App.tsx` (ルーティングと右側のタスク一覧)、`api.ts` (型とコマンド)、`components.tsx`、`views/`、`i18n/` (UI の文言、日本語と英語) |
 | `docs/roadmap.md` | 決定事項、マイルストーン、未決事項 |
 
 各 Rust ファイルの先頭に `OWNER:` の記載があるものは、並列作業のときの担当の目印である。単独で作業するなら気にしなくてよい。
@@ -82,6 +82,20 @@ debug ビルドでは Keychain の許可ダイアログを避けるため、0600
 - 本文を保存する列やテーブルを増やしたら、`forget.rs` の検索と削除の対象に加える。
 - 日本語の文書では、並列に中黒を使わず、ダッシュも使わない。
 - コミットは小さく分け、作業ツリーにある自分以外の変更を巻き込まない。
+
+### UI の文言 (i18n)
+
+UI は日本語と英語に対応している。仕組みは `src/i18n/` にあり、外部のライブラリは使っていない。
+
+- `en.ts` がキーの正本である。`ja.ts` は `Messages` (`typeof en`) の型を付けて書くので、キーの欠けや余り、引数の食い違いは `tsc` (`bun run build`) が見つける。
+- 文言を足すときは、`en.ts` と `ja.ts` の同じ場所に同じキーを足す。画面ごとに節 (`bot`、`task`、`stats` など) を分けている。どの画面でも使う語は `common` に置く。
+- 引数のある文言は関数にする (例: `tries: (n: number, max: number) => ...`)。語順は言語ごとに関数の中で決め、呼び出し側で文字列をつながない。
+- 部品から `import { t } from "../i18n"` して `t.bot.deleteBot` のように読む。`t` は言語を切り替えると差し替わる ES module のライブバインディングで、`App` が `useLang()` で全体を描き直す。モジュールの直下の定数で `t.*` を読むと切り替えに追従しないので、関数の中で読む。ローカル変数に `t` という名前を付けない。
+- メタデータの行の区切りは `t.common.sep` を使う (英語は ` · `、日本語は全角の空白)。
+- 日付と数値は `src/util.ts` の `fmtTime`、`fmtDate`、`fmtNum`、`fmtUsd`、`fmtPct`、`fmtMs`、`fmtCountdown` を使う。中で `Intl` と `locale` を使うので言語に追従する。`toLocaleString()` を引数なしで呼ばない。
+- 言語の設定は `ui_language` (`ja`、`en`、`system`) で、未設定なら OS の言語に従う。localStorage にも写しを置き、最初の描画から正しい言語で出す。
+- 翻訳しないもの: ツールの名前 (`bash`、`read` など)、effort の段階の名前、ロールの名前、モデルと provider の ID、Rust から届くエラーと通知の本文、モデルに渡すプロンプトとツールの説明。report の `yes_no` の値は `yes` と `no` のまま送り、表示だけを訳す。
+- 日本語の訳では中黒とダッシュを使わない。短く自然な UI の日本語にし、訳語は既存の `ja.ts` に合わせる (ボット、タスク、レポート、記憶、ロール、推論の強さ、issue など)。
 
 ## 現状
 
