@@ -87,6 +87,7 @@ debug ビルドでは Keychain の許可ダイアログを避けるため、0600
 ## 守っている規約
 
 - コードは最小限で素直に書く。意図して手を抜いた箇所には `ponytail:` コメントで理由を残す。
+- 角丸の要素に左だけのボーダー装飾を付けない。強調は全周の細い枠か薄い背景色で行う。
 - アイコンは Flaticon UIcons 3.3.1 の regular-rounded (`fi-rr-*`) を `<Icon name>` で使う。
 - 設定キーを UI から触るときは、`src-tauri/src/commands/settings.rs` の `KEYS` に登録する。
 - 統計の DB には本文を保存しない。忘却の対象を統計に広げないためである。
