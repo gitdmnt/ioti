@@ -1,22 +1,22 @@
 import { useState } from "react";
-import { api, type Memory, type MemoryLayer, type Scope } from "../api";
+import { api, type Memory, type MemoryVisibility, type Scope } from "../api";
 import { Icon, useToast } from "../components";
 import { attempt, fmtTime, useAsync } from "../util";
 
-const LAYERS: { id: MemoryLayer; icon: string; hint: string }[] = [
-  { id: "profile", icon: "user", hint: "Always in the prompt (max 100 items / 4,000 chars)" },
-  { id: "log", icon: "time-past", hint: "Dated events; the latest relevant 30 are recalled" },
-  { id: "note", icon: "memo-pad", hint: "Short-term, expires" },
-  { id: "archive", icon: "archive", hint: "Search only (FTS5)" },
+// ponytail: minimal M10 P1 view (visibility and title). Triggers, stale review and the budget meter come in P3.
+const VISIBILITIES: { id: MemoryVisibility; icon: string; hint: string }[] = [
+  { id: "pinned", icon: "thumbtack", hint: "Full text always in the prompt (within the pinned budget)" },
+  { id: "indexed", icon: "list", hint: "Title and id in the prompt; the body is read on demand" },
+  { id: "search", icon: "search", hint: "Not in the prompt; found by memory_search" },
 ];
 
 export function MemoryView({ scope }: { scope: Scope }) {
-  const [layer, setLayer] = useState<MemoryLayer | null>("profile");
+  const [visibility, setVisibility] = useState<MemoryVisibility | null>("pinned");
   const [query, setQuery] = useState("");
   const [searched, setSearched] = useState<Memory[] | null>(null);
-  const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
-  const [draft, setDraft] = useState({ text: "", expiresDays: "" });
-  const list = useAsync(() => api.memoryList(scope, layer), [scope.kind, scope.id, layer]);
+  const [editing, setEditing] = useState<{ id: number; text: string; title: string } | null>(null);
+  const [draft, setDraft] = useState({ text: "", title: "", expiresDays: "" });
+  const list = useAsync(() => api.memoryList(scope, visibility), [scope.kind, scope.id, visibility]);
   const toast = useToast();
 
   const refresh = () => {
@@ -24,20 +24,19 @@ export function MemoryView({ scope }: { scope: Scope }) {
     setSearched(null);
   };
   const search = () =>
-    query.trim() ? attempt(async () => setSearched(await api.memorySearch(scope, query.trim(), layer)), toast.error) : setSearched(null);
+    query.trim() ? attempt(async () => setSearched(await api.memorySearch(scope, query.trim(), visibility)), toast.error) : setSearched(null);
 
   const rows = searched ?? list.data ?? [];
-  const profileChars = layer === "profile" ? (list.data ?? []).reduce((n, m) => n + m.text.length, 0) : null;
-  const addLayer = layer ?? "note";
+  const addVisibility = visibility ?? "pinned";
 
   return (
     <div className="page">
       <div className="row">
         <div className="tabs">
-          {LAYERS.map((l) => (
-            <button key={l.id} title={l.hint} className={layer === l.id ? "active" : ""} onClick={() => { setLayer(l.id); setSearched(null); }}><Icon name={l.icon} /> {l.id}</button>
+          {VISIBILITIES.map((v) => (
+            <button key={v.id} title={v.hint} className={visibility === v.id ? "active" : ""} onClick={() => { setVisibility(v.id); setSearched(null); }}><Icon name={v.icon} /> {v.id}</button>
           ))}
-          <button className={layer === null ? "active" : ""} onClick={() => { setLayer(null); setSearched(null); }}><Icon name="list" /> all</button>
+          <button className={visibility === null ? "active" : ""} onClick={() => { setVisibility(null); setSearched(null); }}><Icon name="apps" /> all</button>
         </div>
         <div className="spacer" />
         <form className="row" onSubmit={(e) => { e.preventDefault(); search(); }}>
@@ -47,29 +46,44 @@ export function MemoryView({ scope }: { scope: Scope }) {
         </form>
       </div>
       <p className="muted small">
-        {layer ? LAYERS.find((l) => l.id === layer)?.hint : "All layers"}
-        {profileChars != null && ` · ${list.data?.length ?? 0}/100 items, ${profileChars}/4000 chars`}
+        {visibility ? VISIBILITIES.find((v) => v.id === visibility)?.hint : "All memories"}
+        {" · memories are permanent; an expiry moves a memory to search"}
         {searched && ` · ${searched.length} hits`}
       </p>
       {list.error && <div className="error">{list.error}</div>}
       {rows.map((m) => (
         <div key={m.id} className="card memory">
-          <div className="muted small">
-            <span className="tag">{m.layer}</span> #{m.id} · updated {fmtTime(m.updated_at)}
-            {m.expires_at && ` · expires ${fmtTime(m.expires_at)}`}
+          <div className="muted small row">
+            <select
+              aria-label="Visibility"
+              value={m.visibility}
+              onChange={(e) => attempt(async () => { await api.memoryUpdate(m.id, { visibility: e.target.value as MemoryVisibility }); refresh(); }, toast.error)}
+            >
+              {VISIBILITIES.map((v) => <option key={v.id} value={v.id}>{v.id}</option>)}
+            </select>
+            <span>
+              #{m.id} · {m.source} · updated {fmtTime(m.updated_at)}
+              {m.hit_count > 0 && ` · used ${m.hit_count}×`}
+              {m.expires_at && ` · ${m.expires_at > Date.now() ? "expires" : "expired"} ${fmtTime(m.expires_at)}`}
+            </span>
+            {m.stale && <span className="tag">needs review</span>}
           </div>
           {editing?.id === m.id ? (
             <div className="form">
+              <input placeholder="Title (default: first line)" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
               <textarea rows={3} value={editing.text} onChange={(e) => setEditing({ ...editing, text: e.target.value })} />
               <div className="row end">
                 <button className="ghost" onClick={() => setEditing(null)}>Cancel</button>
-                <button onClick={() => attempt(async () => { await api.memoryUpdate(m.id, editing.text); setEditing(null); refresh(); }, toast.error)}><Icon name="disk" /> Save</button>
+                <button onClick={() => attempt(async () => { await api.memoryUpdate(m.id, { text: editing.text, title: editing.title }); setEditing(null); refresh(); }, toast.error)}><Icon name="disk" /> Save</button>
               </div>
             </div>
           ) : (
             <div className="row">
-              <div className="grow pre">{m.text}</div>
-              <button className="ghost" aria-label="Edit memory" title="Edit memory" onClick={() => setEditing({ id: m.id, text: m.text })}><Icon name="pencil" /></button>
+              <div className="grow">
+                {m.title && <div><b>{m.title}</b></div>}
+                <div className="pre">{m.text}</div>
+              </div>
+              <button className="ghost" aria-label="Edit memory" title="Edit memory" onClick={() => setEditing({ id: m.id, text: m.text, title: m.title })}><Icon name="pencil" /></button>
               <button className="ghost danger" aria-label="Delete memory" title="Delete memory" onClick={() => toast.ask("Delete this memory permanently?").then((ok) => ok && attempt(async () => { await api.memoryDelete(m.id); refresh(); }, toast.error))}><Icon name="trash" /></button>
             </div>
           )}
@@ -81,16 +95,15 @@ export function MemoryView({ scope }: { scope: Scope }) {
         onSubmit={(e) => {
           e.preventDefault();
           const days = parseFloat(draft.expiresDays);
-          const expires = addLayer === "note" && days > 0 ? Date.now() + days * 86_400_000 : null;
-          attempt(async () => { await api.memoryAdd(scope, addLayer, draft.text, expires); setDraft({ text: "", expiresDays: "" }); refresh(); }, toast.error);
+          const expires = days > 0 ? Date.now() + days * 86_400_000 : null;
+          attempt(async () => { await api.memoryAdd(scope, addVisibility, draft.text, draft.title.trim() || null, expires); setDraft({ text: "", title: "", expiresDays: "" }); refresh(); }, toast.error);
         }}
       >
-        <div className="muted small">Add to <b>{addLayer}</b></div>
+        <div className="muted small">Add as <b>{addVisibility}</b></div>
+        <input placeholder="Title (optional)" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
         <textarea rows={2} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
         <div className="row end">
-          {addLayer === "note" && (
-            <label className="row">expires in days<input className="narrow" value={draft.expiresDays} onChange={(e) => setDraft({ ...draft, expiresDays: e.target.value })} /></label>
-          )}
+          <label className="row">expires in days<input className="narrow" value={draft.expiresDays} onChange={(e) => setDraft({ ...draft, expiresDays: e.target.value })} /></label>
           <button type="submit" disabled={!draft.text.trim()}><Icon name="plus" /> Add</button>
         </div>
       </form>

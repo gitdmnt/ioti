@@ -88,11 +88,13 @@ export type EventItem = { kind: "message"; message: Message } | { kind: "summary
 /** `origin` (user-role rows): human, bot (orchestrator → task) or system (routines, reports, workers). */
 export type EventRow = { id: number; epoch: number; created_at: number; origin?: "human" | "bot" | "system" } & EventItem;
 
-export type MemoryLayer = "profile" | "log" | "note" | "archive";
+/** pinned: full text in the prompt; indexed: title + id in the prompt; search: search only. */
+export type MemoryVisibility = "pinned" | "indexed" | "search";
 export type Scope = { kind: "bot"; id: number } | { kind: "project"; id: number };
 export interface Memory {
-  id: number; bot_id: number | null; project_id: number | null; layer: MemoryLayer; text: string;
-  created_at: number; updated_at: number; expires_at: number | null;
+  id: number; bot_id: number | null; project_id: number | null; visibility: MemoryVisibility; title: string; text: string;
+  source: string; created_at: number; updated_at: number; expires_at: number | null; last_used_at: number | null;
+  hit_count: number; invalidate_note: string; stale: boolean;
 }
 export interface Routine { id: number; bot_id: number; cron: string; prompt: string; enabled: boolean; last_run_at: number | null }
 export interface RoutineInput { bot_id: number; cron: string; prompt: string; enabled: boolean }
@@ -166,13 +168,15 @@ export const api = {
   toolNames: () => invoke<string[]>("tool_names"),
   threadEvents: (threadId: number, beforeId?: number | null, limit?: number) =>
     invoke<EventRow[]>("thread_events", { threadId, beforeId: beforeId ?? null, limit: limit ?? null }),
-  memoryList: (scope: Scope, layer?: MemoryLayer | null) => invoke<Memory[]>("memory_list", { scope, layer: layer ?? null }),
-  memoryAdd: (scope: Scope, layer: MemoryLayer, text: string, expiresAt?: number | null) =>
-    invoke<number>("memory_add", { scope, layer, text, expiresAt: expiresAt ?? null }),
-  memoryUpdate: (id: number, text: string) => invoke<void>("memory_update", { id, text }),
+  memoryList: (scope: Scope, visibility?: MemoryVisibility | null) => invoke<Memory[]>("memory_list", { scope, visibility: visibility ?? null }),
+  memoryAdd: (scope: Scope, visibility: MemoryVisibility, text: string, title?: string | null, expiresAt?: number | null) =>
+    invoke<number>("memory_add", { scope, visibility, text, title: title || null, expiresAt: expiresAt ?? null }),
+  /** Omitted fields stay as they are. */
+  memoryUpdate: (id: number, patch: { text?: string; visibility?: MemoryVisibility; title?: string }) =>
+    invoke<void>("memory_update", { id, text: patch.text ?? null, visibility: patch.visibility ?? null, title: patch.title ?? null }),
   memoryDelete: (id: number) => invoke<void>("memory_delete", { id }),
-  memorySearch: (scope: Scope, query: string, layer?: MemoryLayer | null) =>
-    invoke<Memory[]>("memory_search", { scope, query, layer: layer ?? null, limit: 100 }),
+  memorySearch: (scope: Scope, query: string, visibility?: MemoryVisibility | null) =>
+    invoke<Memory[]>("memory_search", { scope, query, visibility: visibility ?? null, limit: 100 }),
   routinesList: (botId?: number | null) => invoke<Routine[]>("routines_list", { botId: botId ?? null }),
   routineCreate: (input: RoutineInput) => invoke<Routine>("routine_create", { input }),
   routineUpdate: (id: number, input: RoutineInput) => invoke<Routine>("routine_update", { id, input }),
