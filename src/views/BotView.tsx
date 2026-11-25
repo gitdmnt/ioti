@@ -75,7 +75,8 @@ const lastWarm = new Map<number, number>();
 
 function Chat({ bot }: { bot: Bot }) {
   const toast = useToast();
-  const busy = ["thinking", "working"].includes(bot.status);
+  // limited: a turn waits for a usage limit; Stop ends the wait, and a prewarm would only be refused.
+  const busy = ["thinking", "working", "limited"].includes(bot.status);
   const busyRef = useRef(busy);
   busyRef.current = busy;
 

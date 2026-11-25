@@ -87,6 +87,7 @@ const STATUS_ICON: Partial<Record<BotStatus, string>> = {
   waiting: "hourglass-end",
   blocked: "ban",
   done: "check",
+  limited: "pause-circle",
 };
 
 // ---------- avatar ----------

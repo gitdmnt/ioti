@@ -67,6 +67,7 @@ export type CoreEvent =
   | { type: "badge"; count: number }
   | { type: "forget_changed"; job_id: number; state: string }
   | { type: "quota_changed"; provider: string }
+  | { type: "limit_wait"; thread_id: number; until: number | null }
   | { type: "task_changed"; task_id: number; bot_id: number; status: TaskStatus }
   | { type: "report_changed"; report_id: number; bot_id: number; status: QueueStatus }
   | { type: "form_changed"; form_id: number; bot_id: number; status: UserForm["status"] };
@@ -86,7 +87,8 @@ export const onLoginUi = (f: (e: LoginUiEvent) => void): Promise<UnlistenFn> => 
 export const onNavigate = (f: (n: Navigate) => void): Promise<UnlistenFn> => listen<Navigate>("navigate", (e) => f(e.payload));
 
 // ---------- bots ----------
-export type BotStatus = "idle" | "thinking" | "working" | "waiting" | "blocked" | "done";
+/** `limited`: the turn waits for a usage limit to reset, then resumes by itself. */
+export type BotStatus = "idle" | "thinking" | "working" | "waiting" | "blocked" | "done" | "limited";
 export interface Bot {
   id: number; name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[]; tools_tasks_only: boolean;
   /** `model` is the `default` role's model; this table holds its effort and the other roles. */
@@ -134,7 +136,14 @@ export interface Task {
   /** Model role named at creation (null before roles); effort null = no reasoning request. */
   role: string | null; effort: Effort | null;
   note: string; percent: number | null; instruction: string; result: string | null; activity: string | null;
+  /** The turn waits for a usage limit to reset and then resumes by itself (active tasks only). */
+  limit_wait: LimitWait | null;
   created_at: number; updated_at: number; finished_at: number | null;
+}
+/** A turn refused by a subscription window: it sends the request again at `until` (unix ms). `resets_at` null =
+ * the reset is unknown, so it retries every 10 minutes. */
+export interface LimitWait {
+  thread_id: number; provider: string; window: string; resets_at: number | null; until: number; since: number; error: string;
 }
 
 /** The report queue (`reports.rs`): one entry = a task's report that carries decisions for the user. Written for the bot. */

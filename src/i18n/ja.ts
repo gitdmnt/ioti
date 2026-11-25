@@ -45,6 +45,7 @@ export const ja: Messages = {
     waiting: "返答待ち",
     blocked: "停止中",
     done: "完了",
+    limited: "制限待ち",
   },
   taskStatus: {
     queued: "順番待ち",
@@ -358,6 +359,9 @@ export const ja: Messages = {
     instruction: "指示",
     instructActive: "このサブエージェントに指示する (今のターンを中断します)…",
     instructDone: "このサブエージェントに指示する (タスクを再開します)…",
+    limitWait: (at) => `制限待ち（${at} に再開予定）`,
+    limitRetry: (at) => `制限待ち（${at} に再試行）`,
+    limitWaitTitle: (what, left) => `${what} の上限に到達。${left}後に自動で再開します`,
   },
   queue: {
     waiting: "判断待ち",

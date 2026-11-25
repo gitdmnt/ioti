@@ -46,6 +46,7 @@ export const en = {
     waiting: "waiting",
     blocked: "blocked",
     done: "done",
+    limited: "waiting for limit",
   } satisfies Record<BotStatus, string>,
   taskStatus: {
     queued: "queued",
@@ -360,6 +361,9 @@ export const en = {
     instruction: "Instruction",
     instructActive: "Instruct this sub-agent (interrupts its current turn)…",
     instructDone: "Instruct this sub-agent (reopens the task)…",
+    limitWait: (at: string) => `Waiting for limit (resumes ${at})`,
+    limitRetry: (at: string) => `Waiting for limit (next try ${at})`,
+    limitWaitTitle: (what: string, left: string) => `${what} limit reached: resumes by itself in ${left}`,
   },
   queue: {
     waiting: "Awaiting you",

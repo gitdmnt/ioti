@@ -1,8 +1,8 @@
 // Sub-agent tasks: the always-visible tray (tasks, report queue, answer forms), a bot's task list, and the task screen.
 import { useState } from "react";
-import { api, isTaskActive, type Bot, type Project, type Task, type TaskStatus } from "../api";
-import { Avatar, Icon, useToast } from "../components";
-import { t } from "../i18n";
+import { api, isTaskActive, type Bot, type LimitWait, type Project, type Task, type TaskStatus } from "../api";
+import { Avatar, Icon, providerLabel, useToast } from "../components";
+import { locale, t } from "../i18n";
 import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
 import { FormCards, useOpenForms } from "./Forms";
 import { QueueRows, useOpenEntries } from "./Queue";
@@ -23,10 +23,25 @@ const TRAY_TABS = ["tasks", "queue", "forms"] as const;
 type TrayTab = (typeof TRAY_TABS)[number];
 const TRAY_ICON: Record<TrayTab, string> = { tasks: "list-check", queue: "interrogation", forms: "form" };
 
-function StatusIcon({ status }: { status: TaskStatus }) {
+/** `limited`: the turn waits for a usage limit (no spinner, nothing runs). */
+function StatusIcon({ status, limited }: { status: TaskStatus; limited?: boolean }) {
+  if (limited) return <span className="task-status" style={{ color: "var(--warn)" }} title={t.botStatus.limited}><Icon name="pause-circle" /></span>;
   return (
     <span className={`task-status ${status}`} title={t.taskStatus[status]}>
       {status === "thinking" || status === "working" ? <span className="spinner" /> : <Icon name={STATUS_ICON[status]} />}
+    </span>
+  );
+}
+
+/** "制限待ち（15:30 に再開予定）": the time alone today, with the date otherwise. */
+function LimitWaitLine({ wait, now }: { wait: LimitWait; now: number }) {
+  const at = new Date(wait.until);
+  const today = at.toDateString() === new Date(now).toDateString();
+  const time = at.toLocaleString(locale, today ? { hour: "2-digit", minute: "2-digit" } : { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const what = `${providerLabel(wait.provider)} ${t.limits.window[wait.window] ?? wait.window}`;
+  return (
+    <span className="ellipsis" style={{ color: "var(--warn)" }} title={`${t.task.limitWaitTitle(what, fmtCountdown(wait.until - now))}\n${wait.error}`}>
+      <Icon name="pause-circle" /> {(wait.resets_at != null ? t.task.limitWait : t.task.limitRetry)(time)}
     </span>
   );
 }
@@ -63,10 +78,11 @@ function TaskRow({ task, bot, now, selected, onOpen }: { task: Task; bot?: Bot; 
       {bot && <Avatar avatar={bot.avatar} name={bot.name} size={22} />}
       <div className="task-body">
         <div className="row task-line">
-          <StatusIcon status={task.status} />
+          <StatusIcon status={task.status} limited={!!task.limit_wait} />
           <span className="ellipsis grow">{task.title}</span>
           <span className="muted small nowrap">{elapsed(task, now)}</span>
         </div>
+        {task.limit_wait && <div className="small ellipsis"><LimitWaitLine wait={task.limit_wait} now={now} /></div>}
         {detail && (
           <div className="muted small ellipsis">
             {task.status === "working" && task.activity && <Icon name="tools" />} {detail}
@@ -173,9 +189,9 @@ export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number
     <div className="task-view">
       <header className="view-head">
         <div className="head-title">
-          <h2 className="ellipsis" title={tk.title}><StatusIcon status={tk.status} /> {tk.title}</h2>
+          <h2 className="ellipsis" title={tk.title}><StatusIcon status={tk.status} limited={!!tk.limit_wait} /> {tk.title}</h2>
           <div className="muted small ellipsis">
-            {t.taskStatus[tk.status]}
+            {tk.limit_wait ? <LimitWaitLine wait={tk.limit_wait} now={now} /> : t.taskStatus[tk.status]}
             {tk.status === "working" && tk.activity && <>{t.common.sep}<Icon name="tools" /> {tk.activity}</>}
             {tk.note && <>{t.common.sep}{tk.note}</>}
           </div>
