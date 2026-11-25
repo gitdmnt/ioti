@@ -209,7 +209,6 @@ type Routes = Partial<Record<NotificationKind, Channel[]>>;
 function Notifications() {
   const [webhook, setWebhook, saveWebhook] = useSetting<string>("discord_webhook_url", "");
   const [routes, , saveRoutes] = useSetting<Routes>("notify_routes", {});
-  const [escalate, setEscalate, saveEscalate] = useSetting<number>("escalate_after_min", 15);
   const [quotaLow, setQuotaLow, saveQuotaLow] = useSetting<number>("quota_low_threshold", 0.9);
   const [quotaPoll, setQuotaPoll, saveQuotaPoll] = useSetting<number>("quota_poll_min", 10);
   const [targetWarn, setTargetWarn, saveTargetWarn] = useSetting<number>("target_size_warn_gb", 20);
@@ -267,7 +266,6 @@ function Notifications() {
       </div>
       <div className="card form">
         <div className="row">
-          <label>{t.settings.escalate}<input type="number" min={1} value={escalate} onChange={(e) => setEscalate(+e.target.value)} onBlur={() => saveEscalate()} /></label>
           <label>{t.settings.quotaLow}<input type="number" min={0} max={1} step={0.05} value={quotaLow} onChange={(e) => setQuotaLow(+e.target.value)} onBlur={() => saveQuotaLow()} /></label>
           <label>{t.settings.quotaPoll}<input type="number" min={0} value={quotaPoll} onChange={(e) => setQuotaPoll(+e.target.value)} onBlur={() => saveQuotaPoll()} /></label>
           <label>{t.settings.targetWarn}<input type="number" min={0} value={targetWarn} onChange={(e) => setTargetWarn(+e.target.value)} onBlur={() => saveTargetWarn()} /></label>

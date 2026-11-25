@@ -3,9 +3,9 @@
 use std::time::Duration;
 
 use core_lib::stats::{
-    self, BreakdownRow, BudgetStatus, CacheDiagnostics, ContextPoint, Filter, MemoryStats,
-    ProviderHealth, QuotaStatus, RequestRow, SeriesPoint, ToolCallRow, ToolStats, Totals,
-    UsageLimits,
+    self, BreakdownRow, BudgetStatus, CacheDiagnostics, ContextPoint, Filter, LeaderboardRow,
+    MemoryStats, ProviderHealth, QuotaStatus, RequestRow, SeriesPoint, ToolCallRow, ToolStats,
+    Totals, UsageLimits,
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -49,6 +49,12 @@ pub fn stats_breakdown(
 #[tauri::command]
 pub fn stats_tools(state: State<'_, AppState>, filter: Filter) -> Res<Vec<ToolStats>> {
     Ok(stats::tools(&state.core, &filter)?)
+}
+
+/// Finished tasks per model and effort.
+#[tauri::command]
+pub fn stats_leaderboard(state: State<'_, AppState>, filter: Filter) -> Res<Vec<LeaderboardRow>> {
+    Ok(stats::leaderboard(&state.core, &filter)?)
 }
 
 #[tauri::command]

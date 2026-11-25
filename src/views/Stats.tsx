@@ -12,7 +12,7 @@ const RANGES: { label: string; ms: number | null }[] = [
   { label: "90d", ms: 90 * 86_400_000 },
   { label: "all", ms: null },
 ];
-const TABS = ["overview", "calendar", "cache", "context", "tools", "providers", "limits & budgets", "memory", "requests"] as const;
+const TABS = ["overview", "models", "calendar", "cache", "context", "tools", "providers", "limits & budgets", "memory", "requests"] as const;
 type Tab = (typeof TABS)[number];
 export type StatsTab = Tab;
 
@@ -60,6 +60,7 @@ export function StatsView({ bots, projects, onOpen, initialTab }: { bots: Bot[];
       </div>
       <div className="page">
         {tab === "overview" && <Overview filter={filter} fkey={key} span={span} />}
+        {tab === "models" && <Models filter={filter} fkey={key} />}
         {tab === "calendar" && <Calendar f={f} onOpen={onOpen} />}
         {tab === "cache" && <Cache filter={filter} fkey={key} />}
         {tab === "context" && <Context filter={filter} fkey={key} bots={bots} />}
@@ -152,6 +153,33 @@ function Overview({ filter, fkey, span }: P & { span: number | null }) {
           { h: t.stats.colTokS, f: (r) => fmtNum(r.output_tokens_per_s), num: true },
         ]} />
       </div>
+    </>
+  );
+}
+
+function Models({ filter, fkey }: P) {
+  const d = useAsync(() => api.statsLeaderboard(filter), [fkey]);
+  const m = t.stats.models;
+  const opt = (v: number | null, fmt: (n: number) => string) => (v == null ? <span className="muted">{m.notReported}</span> : fmt(v));
+  return (
+    <>
+      <Err e={d.error} />
+      <p className="muted small">{m.note}</p>
+      <Table rows={d.data ?? []} cols={[
+        { h: m.model, f: (r) => r.model },
+        { h: m.effort, f: (r) => r.effort ?? <span className="muted">{m.noEffort}</span> },
+        { h: m.roles, f: (r) => r.roles.join(", ") },
+        { h: m.tasks, f: (r) => fmtNum(r.tasks), num: true },
+        { h: m.done, f: (r) => fmtNum(r.done), num: true },
+        { h: m.failed, f: (r) => fmtNum(r.failed), num: true },
+        { h: m.cancelled, f: (r) => fmtNum(r.cancelled), num: true },
+        { h: m.successRate, f: (r) => fmtPct(r.success_rate), num: true },
+        { h: m.avgDuration, f: (r) => opt(r.avg_duration_ms, fmtMs), num: true },
+        { h: m.avgRequests, f: (r) => opt(r.avg_requests, (n) => fmtNum(Math.round(n))), num: true },
+        { h: m.avgIn, f: (r) => opt(r.avg_input_tokens, (n) => fmtNum(Math.round(n))), num: true },
+        { h: m.avgOut, f: (r) => opt(r.avg_output_tokens, (n) => fmtNum(Math.round(n))), num: true },
+        { h: m.avgCost, f: (r) => opt(r.avg_cost, fmtUsd), num: true },
+      ]} />
     </>
   );
 }

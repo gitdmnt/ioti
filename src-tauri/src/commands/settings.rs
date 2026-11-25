@@ -29,8 +29,6 @@ const KEYS: &[&str] = &[
     // StatsNotify
     "discord_webhook_url",
     "notify_routes",
-    // ponytail: read by nothing since the issue escalation went (M16); allowed until the settings view drops its row.
-    "escalate_after_min",
     "quota_low_threshold",
     // Warn when a repo's target dir exceeds this many GB (default 20, 0 = off), see target_size
     "target_size_warn_gb",
