@@ -20,7 +20,7 @@ macOS 向けの Tauri v2 デスクトップアプリで、LLM の Bot を常駐�
 | 場所 | 中身 |
 |---|---|
 | `crates/router` | カタログ (`catalog.json`、`scripts/dump-catalog.ts` で生成)、認証 (`auth/`、Keychain)、wire 層 (`wire/`)、Gemini CLI 用アダプタ、quota 取得、テスト用の `scripted.rs` |
-| `crates/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`reports.rs` (ユーザーへのレポート)、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`compaction.rs`、`tools/`、`web/` (omp から移植した `web_search` / `web_fetch`。検索チェーンは設定 `web_search_chain`、既定は omp と同じ)、`issues.rs`、`worker.rs`、`scheduler.rs`、`forget.rs`、`stats.rs`、`notify.rs` |
+| `crates/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`reports.rs` (報告のキュー)、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`compaction.rs`、`tools/`、`web/` (omp から移植した `web_search` / `web_fetch`。検索チェーンは設定 `web_search_chain`、既定は omp と同じ)、`issues.rs`、`worker.rs`、`scheduler.rs`、`forget.rs`、`stats.rs`、`notify.rs` |
 | `crates/core/schema` | 所有者ごとの SQL (`00_core`、`10_bots`、`20_issues`、`30_stats`、`40_forget`)。SQLite、WAL、FTS5、`secure_delete=ON` |
 | `src-tauri` (package `my-harness`) | トレイ、通知、Dock バッジ、ディープリンク (`harness://bot|issue|task/<id>`、`harness://stats`)、`commands/` の Tauri コマンド |
 | `src` | React。`App.tsx` (ルーティングと右側のタスク一覧)、`api.ts` (型とコマンド)、`components.tsx`、`views/`、`i18n/` (UI の文言、日本語と英語) |
@@ -94,7 +94,7 @@ UI は日本語と英語に対応している。仕組みは `src/i18n/` にあ�
 - メタデータの行の区切りは `t.common.sep` を使う (英語は ` · `、日本語は全角の空白)。
 - 日付と数値は `src/util.ts` の `fmtTime`、`fmtDate`、`fmtNum`、`fmtUsd`、`fmtPct`、`fmtMs`、`fmtCountdown` を使う。中で `Intl` と `locale` を使うので言語に追従する。`toLocaleString()` を引数なしで呼ばない。
 - 言語の設定は `ui_language` (`ja`、`en`、`system`) で、未設定なら OS の言語に従う。localStorage にも写しを置き、最初の描画から正しい言語で出す。
-- 翻訳しないもの: ツールの名前 (`bash`、`read` など)、effort の段階の名前、ロールの名前、モデルと provider の ID、Rust から届くエラーと通知の本文、モデルに渡すプロンプトとツールの説明。report の `yes_no` の値は `yes` と `no` のまま送り、表示だけを訳す。
+- 翻訳しないもの: ツールの名前 (`bash`、`read` など)、effort の段階の名前、ロールの名前、モデルと provider の ID、Rust から届くエラーと通知の本文、モデルに渡すプロンプトとツールの説明。
 - 日本語の訳では中黒とダッシュを使わない。短く自然な UI の日本語にし、訳語は既存の `ja.ts` に合わせる (ボット、タスク、レポート、記憶、ロール、推論の強さ、issue など)。
 
 ## 現状
@@ -105,7 +105,7 @@ M11 (モデルのロール、`roles.rs`) は実装済みで、タスクは `role
 ロールは Bot ごとに持ち (`bots.model_roles`、Bot の編集画面で設定する)、`default` ロールのモデルは Bot のモデルそのものである。Bot 自身のターンは `default`、裏で走る記憶の呼び出しは `smol` のモデルと effort を使う。
 effort の段階は omp に合わせて `minimal` から `max` までの6つで、モデルが対応しない段階は router が下へ丸める (`crates/router/src/thinking.rs`、段階の情報はカタログの `compat.thinking`)。effort が未設定なら何も送らない。これとは別の値として `off` があり、provider ごとに thinking を切る指示を送る (omp の `off` と同じ本文)。推論を切れないモデル (`compat.thinking.requires_effort`) では `off` を既定の段階で送り、UI の選択肢にも出さない。effort が未設定のときも、これらのモデルには既定の段階を送る (omp と同じ。Synthetic の行は omp に合わせて除く)。
 統計の calendar タブ (`calendar.rs`) は、tasks、requests、issue_transitions から稼働区間をその場で組み立てる。メインスレッドは、間隔が 5 分未満のリクエストを一つのセッションにまとめる。
-M12 (ユーザーへのレポート、`reports.rs`) は実装済みである。Bot とタスクは `report_to_user` で話題ごとのレポートを作るか追記し、ユーザーは Bot の reports タブで判断項目に答える。選択肢の項目には自由記述欄があり、自由記述だけの回答はその他として、選択肢との併用は補足として届く (列は `report_items.answer_note`)。回答は尋ねたスレッドへ返り、終わったタスクは再開する。
+M12 (報告のキュー、`reports.rs`) は実装済みである。タスクのターンが終わると、報告ステップ (`tasks.rs` の `report_step`) が `task_report` で構造化した報告を書かせる。判断事項のない報告はメインエージェントに system input として届く。判断事項のある報告と `ask` はキュー (`task_reports`) に入り、ターンを起こさない。ユーザーが tasks タブのボタンで渡すか、メインエージェントが `queue` の take で取り出し、チャットで尋ねて `task_message` で答えを伝え、resolve する。以前の `report_to_user`、reports タブ、回答のフォームはなくなり、古い表は起動時に `task_reports` へ移る。タスクを動かすテストのスクリプトには、最終メッセージの後に `task_report` の呼び出しと締めの返事が要る (`tasks.rs` のテストの `filed`)。
 M13 (SOUL.md と USER.md、`persona.rs`) は実装済みである。SOUL.md は `bots/<id>/SOUL.md`、USER.md はアプリデータ直下にあり、エポックのプレフィックスを描くときに読む。ユーザー像は更新パスと統合パスが USER.md に書き (上限は `user_md_max_chars`)、記憶には出来事と作業の知識を残す。USER.md の初版は各 Bot の pinned の記憶から手で作った。元の記憶の整理は各 Bot に任せている。
 M14 (ファイル編集ツール、`tools/hashline/`) は実装済みである。`read` は `[PATH#TAG]` と `行番号:本文` で返し、`edit` は `PUT`、`CUT`、`REM`、`MV` のパッチをタグつきで受け取る (omp 18.22.0 の hashline 方式の移植)。`grep` もヒットしたファイルごとに `[PATH#TAG]` と `*行番号:本文` で返し、見せた行を既読にするので、検索結果からそのまま `edit` できる。ヒットは 1 ファイルあたり 10 件 (1 ファイルだけを検索したときは 50 件) までである。古いタグと、見せていない行への編集は、回復の手順を添えて拒否する。状態はスレッドの id ごとにメモリに持つ。文字列置換の旧 `edit` は廃止した。書き込みの安全性として、書く直前に各ファイルを読み直して確かめた時点のバイト列と比べ (同じプロセスの中ではパスごとのロックの中で行い、`write` も同じロックを使う)、4 桁のタグが偶然合っても、そのタグを出したときの内容の 64 ビットの指紋が今と違えば古いタグとして扱い (4MB を超えるファイルもタグと指紋の組だけを持って同じように扱う)、複数のファイルの書き込みが途中で失敗したら書いたファイルを元に戻す (`REM` と `MV` も含む。戻せなかったときはファイルごとの状態をエラーに書く)。実装は `tools/hashline/commit.rs` と `store.rs` で、テストはモデルを使わない単体テストである (報告 #10 の案 3)。
 M15 (サブスクの利用枠) は実装済みである。Claude と Codex の応答ヘッダーから 5 時間と週間の使用率、リセット時刻、制限の状態を毎回取り (`router::quota::from_headers`)、usage エンドポイントの定期取得 (`quota_poll_min`) と同じ `quota_snapshots` に記録する。サイドバーの下に常にバーと残り時間を出し、制限に達すると `quota_exhausted` で OS と Discord に知らせる。制限に達した 429 は再試行しない。そのときにタスクを待たせるか、別のモデルに切り替えるかは決めていない。
