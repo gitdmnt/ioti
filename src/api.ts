@@ -283,7 +283,7 @@ export const api = {
   botCancel: (id: number) => invoke<void>("bot_cancel", { id }),
   botPrewarm: (id: number) => invoke<void>("bot_prewarm", { id }),
   toolNames: () => invoke<string[]>("tool_names"),
-  /** Bytes of an `image_generate` output (files under tool-outputs only). */
+  /** Bytes of a local image: `image_generate` outputs (tool-outputs) and images in bot folders (bots), nothing else. */
   toolOutputImage: (path: string) => invoke<ArrayBuffer>("tool_output_image", { path }),
   threadEvents: (threadId: number, beforeId?: number | null, limit?: number) =>
     invoke<EventRow[]>("thread_events", { threadId, beforeId: beforeId ?? null, limit: limit ?? null }),

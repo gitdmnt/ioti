@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import { api, onResync, type Content, type EventRow, type Message, type Origin, type Usage } from "../api";
 import { Icon, useUi } from "../components";
 import { t } from "../i18n";
+import { localImagePath } from "../images";
 import { attempt, errText, fmtTime, fmtUsd, useCoreEvent } from "../util";
 
 type Assistant = Extract<Message, { role: "assistant" }>;
@@ -19,6 +20,7 @@ export const Md = memo(function Md({ text }: { text: string }) {
         remarkPlugins={[remarkGfm]}
         components={{
           a: ({ href, children }) => <a href={href} className="link" onClick={(e) => { e.preventDefault(); if (href) api.openLink(href); }}>{children}</a>,
+          img: ({ src, alt }) => <MdImage src={typeof src === "string" ? src : ""} alt={alt ?? ""} />,
         }}
       >
         {text}
@@ -26,6 +28,15 @@ export const Md = memo(function Md({ text }: { text: string }) {
     </div>
   );
 });
+
+/** A Markdown image. A local file (absolute path or file:// URL, e.g. what a Discord reply attaches) is read
+ *  through the backend (tool outputs and bot folders only); other local paths show their alt text. */
+function MdImage({ src, alt }: { src: string; alt: string }) {
+  const local = localImagePath(src);
+  if (local) return <GeneratedImage path={local} />;
+  if (/^(https?|data):/i.test(src)) return <img src={src} alt={alt} />;
+  return <span className="gen-missing muted small"><Icon name="picture" /> {alt || src}</span>;
+}
 
 /** Makes a half-streamed Markdown prefix render the way it will once complete, so the layout doesn't jump:
  *  closes an open code fence and an open inline code span, and holds back a trailing table row until its line ends. */
@@ -337,8 +348,9 @@ function GeneratedImage({ path }: { path: string }) {
     };
   }, [path]);
   // A forgotten or deleted image only leaves its path behind.
-  if (error) return <div className="gen-missing muted small" title={error}><Icon name="picture" /> {t.transcript.imageUnavailable}</div>;
-  return src ? <img className="gen-img" src={src} alt={t.transcript.generatedImage} title={path} /> : <div className="gen-img gen-loading" />;
+  // Spans: a Markdown image renders inside a paragraph.
+  if (error) return <span className="gen-missing muted small" title={error}><Icon name="picture" /> {t.transcript.imageUnavailable}</span>;
+  return src ? <img className="gen-img" src={src} alt={t.transcript.generatedImage} title={path} /> : <span className="gen-img gen-loading" />;
 }
 
 const DRAFT_PREFIX = "draft:";

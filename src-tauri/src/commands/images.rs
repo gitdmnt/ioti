@@ -6,7 +6,8 @@ use tauri::ipc::Response;
 use super::Res;
 use crate::AppState;
 
-/// Raw bytes of an `image_generate` output (under `tool-outputs` only) for the transcript.
+/// Raw bytes of a local image for the transcript: `image_generate` outputs (`tool-outputs`) and images in
+/// bot folders (`bots`) that replies link as Markdown images. Nothing else is served.
 #[tauri::command]
 pub fn tool_output_image(state: State<'_, AppState>, path: String) -> Res<Response> {
     Ok(Response::new(core_lib::tools::image::read_output(
