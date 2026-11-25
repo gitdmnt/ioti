@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IOTI デザインテーマ案　ヘイロー</title>
 <!-- 静的なモックアップ。ビルド不要。提案フォントだけ Google Fonts から読み、オフラインでは macOS のフォントで代用する。
-     URL の末尾に #dark / #light で配色、#cat / #rose で地の配色、#wall で壁紙、#tasks で右のタスク一覧、#shot で左下の切り替えを隠す。 -->
+     URL の末尾に #dark / #light で配色、#cat / #rose で地の配色、#nowall で壁紙なし、#dim60 のように壁紙の薄め方、#tasks で右のタスク一覧、#shot で左下の切り替えを隠す。 -->
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=M+PLUS+1+Code:wght@400;600&display=swap">
 <style>
@@ -119,12 +119,12 @@ legend{padding:0}
 /* 地の配色: Rosé Pine (Dawn と main) */
 :root[data-base=rose]{--wall:#f2e9e1; --surface:#fffaf3; --surface2:#f4ede8; --surface3:#dfdad9; --fg:#575279; --muted:#656080}
 :root[data-base=rose][data-theme=dark]{--wall:#191724; --surface:#1f1d2e; --surface2:#2a273f; --surface3:#403d52; --fg:#e0def4; --muted:#a29eba}
-/* 壁紙: すき間からのぞく平らな円。ぼかしもグラデーションもなし */
-:root[data-wall="1"] body{background-image:
-  radial-gradient(circle at 12% 18%,var(--w1) 0 220px,transparent 221px),
-  radial-gradient(circle at 58% 4%,var(--w2) 0 300px,transparent 301px),
-  radial-gradient(circle at 88% 70%,var(--w3) 0 340px,transparent 341px),
-  radial-gradient(circle at 30% 100%,var(--w2) 0 260px,transparent 261px)}
+/* 壁紙: 画像の上に地の色を --dim の濃さで重ねて静かにし、パネルは少し透かしてぼかす。
+   読む面 (.sheet) だけは透かさない。 data-wall が無ければ平らな地 */
+:root{--dim:30%; --panel:var(--surface); --blur:none; --wp:url(wall-light.webp)}
+:root[data-theme=dark]{--wp:url(wall-dark.webp)}
+:root[data-wall="1"]{--gap:12px; --panel:color-mix(in srgb,var(--surface) 90%,transparent); --blur:blur(28px) saturate(1.15)}
+:root[data-wall="1"] body{background-image:linear-gradient(color-mix(in srgb,var(--wall) var(--dim),transparent) 0 0),var(--wp);background-size:cover;background-position:center}
 
 body{font-weight:500;letter-spacing:.01em;display:flex;flex-direction:column;padding:var(--gap);gap:var(--gap)}
 button{border:0;background:var(--surface2);border-radius:99px;padding:5px 13px;font-weight:700;transition:transform .16s var(--spring),background .12s}
@@ -136,7 +136,7 @@ button.primary{background:var(--accent-bg2);color:var(--accent-ink)}
 
 /* バー: waybar のような丸い部品を地の上に並べる */
 .bar{display:flex;align-items:center;gap:6px;flex-shrink:0;height:28px}
-.mod{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px;background:var(--surface);border-radius:99px;font-family:var(--mono);font-size:11.5px;color:var(--muted);white-space:nowrap}
+.mod{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px;background:var(--panel);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border-radius:99px;font-family:var(--mono);font-size:11.5px;color:var(--muted);white-space:nowrap}
 .mod b{color:var(--fg);font-weight:600}
 .mod small{font-size:11px}
 .mod .meter{width:54px}
@@ -149,7 +149,8 @@ button.primary{background:var(--accent-bg2);color:var(--accent-ink)}
 .ql{color:var(--fg);font-weight:600}
 
 .app{flex:1;min-height:0;height:auto;gap:var(--gap)}
-.side,.sheet,.composer,.panel,.abar{background:var(--surface);border-radius:var(--r-panel)}
+.side,.sheet,.composer,.panel,.abar{background:var(--panel);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border-radius:var(--r-panel)}
+.sheet{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}
 
 /* サイドバー */
 .side{width:224px;padding:8px}
@@ -267,6 +268,7 @@ input[type=text]:focus{box-shadow:inset 0 0 0 1.5px var(--accent)}
 .task.fin b{color:var(--muted);font-weight:500}
 .spin{width:11px;height:11px;border-radius:50%;border:2px solid var(--accent);border-right-color:transparent}
 
+.mock input[type=range]{width:70px;accent-color:var(--accent);vertical-align:middle}
 .mock{left:18px;bottom:18px;border:0;border-radius:99px;background:var(--surface3);padding:3px 8px}
 .mock button{background:transparent}
 .mock button[aria-pressed=true]{color:var(--accent-ink)}
@@ -421,7 +423,7 @@ PUT 412.=412:
   <button role="tab" data-t="light">ライト</button><button role="tab" data-t="dark">ダーク</button>
   <span class="hues"><button data-h="240" style="--bh:240" aria-label="アクセント 240"></button><button data-h="200" style="--bh:200" aria-label="アクセント 200"></button><button data-h="160" style="--bh:160" aria-label="アクセント 160"></button><button data-h="110" style="--bh:110" aria-label="アクセント 110"></button><button data-h="80" style="--bh:80" aria-label="アクセント 80"></button><button data-h="45" style="--bh:45" aria-label="アクセント 45"></button><button data-h="5" style="--bh:5" aria-label="アクセント 5"></button><button data-h="305" style="--bh:305" aria-label="アクセント 305"></button></span>
   <button role="tab" data-b="sora">空</button><button role="tab" data-b="cat">Catppuccin</button><button role="tab" data-b="rose">Rosé Pine</button>
-  <button data-w aria-pressed="false">壁紙</button>
+  <button data-w aria-pressed="false">壁紙</button><input type="range" min="10" max="90" value="30" data-d aria-label="壁紙を薄める">
 </div>
 <script>
 const R=document.documentElement,h=location.hash;
@@ -434,8 +436,12 @@ document.querySelectorAll('.mock [data-h]').forEach(b=>b.onclick=()=>R.style.set
 function setB(v){R.dataset.base=v;document.querySelectorAll('.mock [data-b]').forEach(b=>b.setAttribute('aria-selected',b.dataset.b===v));}
 setB(h.includes('cat')?'cat':h.includes('rose')?'rose':'sora');
 document.querySelectorAll('.mock [data-b]').forEach(b=>b.onclick=()=>setB(b.dataset.b));
-if(h.includes('wall'))R.dataset.wall='1';
-document.querySelector('.mock [data-w]').onclick=()=>{R.dataset.wall=R.dataset.wall?'':'1'};
+const W=document.querySelector('.mock [data-w]');
+function setW(v){if(v)R.dataset.wall='1';else delete R.dataset.wall;W.setAttribute('aria-pressed',!!v);}
+setW(!h.includes('nowall'));
+W.onclick=()=>setW(!R.dataset.wall);
+const dm=h.match(/dim(\d+)/);if(dm)R.style.setProperty('--dim',dm[1]+'%');
+document.querySelector('.mock [data-d]').oninput=e=>R.style.setProperty('--dim',e.target.value+'%');
 function show(id){document.querySelectorAll('.panel').forEach(p=>p.hidden=p.id!==id);document.querySelectorAll('.abar [role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.p===id));}
 document.querySelectorAll('.abar [role=tab]').forEach(b=>b.onclick=()=>show(b.dataset.p));
 </script>
