@@ -64,6 +64,7 @@ export const en = {
     alertBudget: (scope: string, spent: string, limit: string) => `Budget exceeded (${scope}): ${spent} / ${limit}`,
     bots: "Bots",
     newBot: "New bot",
+    reorderHint: "Drag to reorder (Alt + up/down on the keyboard)",
     forget: "Forget",
     stats: "Stats",
     settings: "Settings",

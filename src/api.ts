@@ -263,6 +263,7 @@ export const api = {
   loginPromptReply: (id: number, value: string | null) => invoke<boolean>("login_prompt_reply", { id, value }),
 
   botsList: () => invoke<Bot[]>("bots_list"),
+  botsReorder: (ids: number[]) => invoke<void>("bots_reorder", { ids }),
   botGet: (id: number) => invoke<Bot>("bot_get", { id }),
   botCreate: (input: BotInput) => invoke<Bot>("bot_create", { input }),
   botUpdate: (id: number, input: BotInput) => invoke<Bot>("bot_update", { id, input }),

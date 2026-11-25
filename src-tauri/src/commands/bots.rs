@@ -16,6 +16,11 @@ pub fn bots_list(state: State<'_, AppState>) -> Res<Vec<Bot>> {
 }
 
 #[tauri::command]
+pub fn bots_reorder(state: State<'_, AppState>, ids: Vec<i64>) -> Res<()> {
+    Ok(bots::reorder(&state.core, &ids)?)
+}
+
+#[tauri::command]
 pub fn bot_get(state: State<'_, AppState>, id: i64) -> Res<Bot> {
     Ok(bots::get(&state.core, id)?)
 }

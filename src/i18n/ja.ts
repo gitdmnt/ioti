@@ -63,6 +63,7 @@ export const ja: Messages = {
     alertBudget: (scope: string, spent: string, limit: string) => `予算を超過しました (${scope}): ${spent} / ${limit}`,
     bots: "ボット",
     newBot: "新しいボット",
+    reorderHint: "ドラッグで並べ替え（キーボードは Alt と上下キー）",
     forget: "忘却",
     stats: "統計",
     settings: "設定",

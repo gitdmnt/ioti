@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, onNavigate, type Bot } from "./api";
 import { Avatar, AlertsBar, ErrorBanner, Icon, LoginDialog, Modal, QuotaMeters, UiProvider } from "./components";
+import { moveBefore, moveStep } from "./reorder";
 import { useAsync, useCoreEvent } from "./util";
 import { BotView, BotEditor } from "./views/BotView";
 import { ForgetView } from "./views/Forget";
@@ -39,6 +40,17 @@ function Shell() {
     return () => void a.then((u) => u());
   }, []);
 
+  // Sidebar drag and drop: `drop` is the row the dragged bot would land next to.
+  const [drag, setDrag] = useState<number | null>(null);
+  const [drop, setDrop] = useState<{ id: number; after: boolean } | null>(null);
+  const saveOrder = (ids: number[]) => {
+    const cur = bots.data ?? [];
+    if (ids.every((id, i) => cur[i]?.id === id)) return;
+    bots.setData(() => ids.map((id) => cur.find((b) => b.id === id)!));
+    api.botsReorder(ids).catch(() => bots.reload());
+  };
+  const endDrag = () => { setDrag(null); setDrop(null); };
+
   const sel = (r: Route) => JSON.stringify(r) === JSON.stringify(route);
 
   return (
@@ -50,7 +62,36 @@ function Shell() {
           <button className="ghost small" aria-label={t.app.newBot} title={t.app.newBot} onClick={() => setNewBot(true)}><Icon name="plus" /></button>
         </div>
         {bots.data?.map((b) => (
-          <div key={b.id} className={`nav-item ${sel({ view: "bot", botId: b.id }) ? "active" : ""}`} onClick={() => setRoute({ view: "bot", botId: b.id })}>
+          <div
+            key={b.id}
+            tabIndex={0}
+            draggable
+            className={`nav-item ${sel({ view: "bot", botId: b.id }) ? "active" : ""} ${drag === b.id ? "dragging" : ""} ${drop?.id === b.id ? (drop.after ? "drop-after" : "drop-before") : ""}`}
+            title={t.app.reorderHint}
+            onClick={() => setRoute({ view: "bot", botId: b.id })}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return;
+              if (e.key === "Enter") setRoute({ view: "bot", botId: b.id });
+              else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+                e.preventDefault();
+                saveOrder(moveStep((bots.data ?? []).map((x) => x.id), b.id, e.key === "ArrowUp" ? -1 : 1));
+              }
+            }}
+            onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(b.id)); setDrag(b.id); }}
+            onDragOver={(e) => {
+              if (drag === null) return;
+              e.preventDefault();
+              const r = e.currentTarget.getBoundingClientRect();
+              const after = e.clientY > r.top + r.height / 2;
+              if (drop?.id !== b.id || drop.after !== after) setDrop({ id: b.id, after });
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (drag !== null && drop) saveOrder(moveBefore((bots.data ?? []).map((x) => x.id), drag, drop.id, drop.after));
+              endDrag();
+            }}
+            onDragEnd={endDrag}
+          >
             <Avatar avatar={b.avatar} name={b.name} status={b.status} size={26} />
             <div className="nav-text">
               <div>{b.name}</div>

@@ -47,6 +47,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             router::auth_login,
             router::login_prompt_reply,
             bots::bots_list,
+            bots::bots_reorder,
             bots::bot_get,
             bots::bot_create,
             bots::bot_update,
