@@ -1,6 +1,6 @@
 //! The report queue (`core_lib::reports`) and the answer forms (`core_lib::forms`) of the task tray.
 
-use core_lib::forms::{self, Answer, Form};
+use core_lib::forms::{self, Answer, Ask, Form};
 use core_lib::reports::{self, Entry};
 use tauri::State;
 
@@ -51,10 +51,10 @@ pub async fn form_answer(state: State<'_, AppState>, id: i64, answers: Vec<Answe
     Ok(forms::answer(&state.core, id, &answers)?)
 }
 
-/// Asks the form's bot to explain one question in the chat (starts a bot turn); the form stays open.
+/// Sends the user's questions about a form's questions to its bot (one bot turn); the form stays open.
 #[tauri::command]
-pub async fn form_explain(state: State<'_, AppState>, id: i64, question_id: String) -> Res<()> {
-    Ok(forms::explain(&state.core, id, &question_id)?)
+pub async fn form_explain(state: State<'_, AppState>, id: i64, asks: Vec<Ask>) -> Res<()> {
+    Ok(forms::explain(&state.core, id, &asks)?)
 }
 
 #[tauri::command]
