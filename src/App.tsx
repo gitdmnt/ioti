@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, onNavigate, type Bot } from "./api";
-import { Avatar, AlertsBar, AlertsCard, ErrorBanner, Icon, LoginDialog, Modal, QuotaMeters, UiProvider } from "./components";
+import { Avatar, AlertsBar, ErrorBanner, Icon, LoginDialog, Modal, QuotaMeters, UiProvider } from "./components";
 import { useAsync, useCoreEvent } from "./util";
 import { BotView, BotEditor } from "./views/BotView";
 import { ForgetView } from "./views/Forget";
@@ -68,7 +68,7 @@ function Shell() {
       <main className="main">
         <ErrorBanner />
         <AlertsBar onOpenStats={() => setRoute({ view: "stats" })} />
-        {route.view === "home" && <Home bots={bots.data ?? []} onNewBot={() => setNewBot(true)} onOpenStats={() => setRoute({ view: "stats" })} />}
+        {route.view === "home" && <Home bots={bots.data ?? []} onNewBot={() => setNewBot(true)} />}
         {route.view === "bot" && <BotView key={route.botId} botId={route.botId} onChanged={bots.reload} onOpenTask={(taskId) => setRoute({ view: "task", taskId })} onForget={() => setRoute({ view: "forget", botId: route.botId })} onDeleted={() => { bots.reload(); setRoute({ view: "home" }); }} />}
         {route.view === "task" && <TaskView key={route.taskId} taskId={route.taskId} bots={bots.data ?? []} projects={projects.data ?? []} onOpenBot={(botId) => setRoute({ view: "bot", botId })} />}
         {route.view === "forget" && <ForgetView bots={bots.data ?? []} initialBotId={route.botId} />}
@@ -86,7 +86,7 @@ function Shell() {
   );
 }
 
-function Home({ bots, onNewBot, onOpenStats }: { bots: Bot[]; onNewBot: () => void; onOpenStats: () => void }) {
+function Home({ bots, onNewBot }: { bots: Bot[]; onNewBot: () => void }) {
   return (
     <div className="page">
       <h2>IOTI</h2>
@@ -95,7 +95,6 @@ function Home({ bots, onNewBot, onOpenStats }: { bots: Bot[]; onNewBot: () => vo
         <button onClick={onNewBot}><Icon name="robot" /> {t.app.newBot}</button>
       </div>
       <p className="muted">{t.app.homeCounts(bots.length)}</p>
-      <AlertsCard onOpenStats={onOpenStats} />
     </div>
   );
 }

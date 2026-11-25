@@ -214,6 +214,7 @@ function Notifications() {
   const [quotaLow, setQuotaLow, saveQuotaLow] = useSetting<number>("quota_low_threshold", 0.9);
   const [quotaPoll, setQuotaPoll, saveQuotaPoll] = useSetting<number>("quota_poll_min", 10);
   const [targetWarn, setTargetWarn, saveTargetWarn] = useSetting<number>("target_size_warn_gb", 20);
+  const over = useAsync(api.targetSizeOver, []);
   const [testing, setTesting] = useState<string | null>(null);
   const [testResult, setTestResult] = useState("");
   const ui = useUi();
@@ -274,6 +275,11 @@ function Notifications() {
           <label>{t.settings.quotaLow}<input type="number" min={0} max={1} step={0.05} value={quotaLow} onChange={(e) => setQuotaLow(+e.target.value)} onBlur={() => saveQuotaLow()} /></label>
           <label>{t.settings.quotaPoll}<input type="number" min={0} value={quotaPoll} onChange={(e) => setQuotaPoll(+e.target.value)} onBlur={() => saveQuotaPoll()} /></label>
           <label>{t.settings.targetWarn}<input type="number" min={0} value={targetWarn} onChange={(e) => setTargetWarn(+e.target.value)} onBlur={() => saveTargetWarn()} /></label>
+        </div>
+        <div className="muted small">
+          {(over.data ?? []).length === 0
+            ? t.app.nothingToReport
+            : (over.data ?? []).map((d) => <div key={d.path}>{t.settings.targetOver(d.name, d.gb.toFixed(1), String(d.limit_gb))}</div>)}
         </div>
       </div>
     </>

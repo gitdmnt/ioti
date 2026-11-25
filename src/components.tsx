@@ -61,60 +61,27 @@ export function ErrorBanner() {
 }
 
 // ---------- alerts ----------
-interface AlertItem { key: string; text: string; route?: "stats" }
-
-/** Conditions that stay true until fixed (budget exceeded, `target` over its size limit): their notification
- * is one-shot, so the app keeps showing them here. Quota, queue, forms and results show in their own panels. */
-function useAlerts() {
+/** Pinned above the main panel while a budget is exceeded; renders nothing otherwise. A budget notification is
+ * one-shot, so the app keeps showing the condition here until it is fixed. */
+export function AlertsBar({ onOpenStats }: { onOpenStats: () => void }) {
   const budgets = useAsync(api.statsBudgets, []);
-  const disk = useAsync(api.targetSizeOver, []);
   const now = useNow(60_000);
   useEffect(() => {
     budgets.reload();
-    disk.reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [now]);
   useCoreEvent((e) => {
-    if (e.type === "notification" && (e.kind === "budget_exceeded" || e.kind === "disk_low")) {
-      budgets.reload();
-      disk.reload();
-    }
+    if (e.type === "notification" && e.kind === "budget_exceeded") budgets.reload();
   });
-  const items: AlertItem[] = [
-    ...(budgets.data ?? []).filter((b) => b.exceeded).map((b) => ({ key: `budget:${b.scope}`, text: t.app.alertBudget(t.stats.scope[b.scope], fmtUsd(b.spent_usd), fmtUsd(b.limit_usd)), route: "stats" as const })),
-    ...(disk.data ?? []).map((d) => ({ key: `disk:${d.path}`, text: t.app.alertDisk(d.name, d.gb.toFixed(1), String(d.limit_gb)) })),
-  ];
-  return { items, error: budgets.error ?? disk.error };
-}
-
-/** Pinned above the main panel while something needs attention; renders nothing otherwise. */
-export function AlertsBar({ onOpenStats }: { onOpenStats: () => void }) {
-  const { items } = useAlerts();
-  if (items.length === 0) return null;
+  const exceeded = (budgets.data ?? []).filter((b) => b.exceeded);
+  if (exceeded.length === 0) return null;
   return (
     <div className="alerts-bar" role="status" aria-label={t.app.alerts}>
-      {items.map((a) => (
-        <div key={a.key} className={`alert-row ${a.route ? "link" : ""}`} onClick={a.route ? onOpenStats : undefined}>
-          <Icon name="exclamation" /> <b>{a.text}</b>
+      {exceeded.map((b) => (
+        <div key={b.scope} className="alert-row link" onClick={onOpenStats}>
+          <Icon name="exclamation" /> <b>{t.app.alertBudget(t.stats.scope[b.scope], fmtUsd(b.spent_usd), fmtUsd(b.limit_usd))}</b>
         </div>
       ))}
-    </div>
-  );
-}
-
-/** The same list for the home page, with its empty state. */
-export function AlertsCard({ onOpenStats }: { onOpenStats: () => void }) {
-  const { items, error } = useAlerts();
-  return (
-    <div className="card alerts-card">
-      <b>{t.app.alerts}</b>
-      {error && <div className="error small">{error}</div>}
-      {items.map((a) => (
-        <div key={a.key} className={`alert-row ${a.route ? "link" : ""}`} onClick={a.route ? onOpenStats : undefined}>
-          <Icon name="exclamation" /> {a.text}
-        </div>
-      ))}
-      {items.length === 0 && !error && <div className="muted">{t.app.nothingToReport}</div>}
     </div>
   );
 }
