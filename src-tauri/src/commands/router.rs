@@ -32,11 +32,19 @@ pub struct ModelQuery {
     pub limit: Option<usize>,
     /// Only models usable with the credentials configured in Settings (custom models always count).
     pub configured: Option<bool>,
+    /// "image" lists image generation models only; anything else (or unset) chat models only.
+    pub kind: Option<String>,
+}
+
+/// Chat pickers never offer image models, and the `image` role picker offers only them.
+fn kind_matches(m: &Model, kind: Option<&str>) -> bool {
+    m.is_image() == (kind == Some("image"))
 }
 
 fn matches(m: &Model, q: &ModelQuery, terms: &[String]) -> bool {
     let hay = format!("{}/{} {}", m.provider, m.id, m.name).to_lowercase();
     terms.iter().all(|t| hay.contains(t))
+        && kind_matches(m, q.kind.as_deref())
         && q.provider.as_ref().is_none_or(|p| &m.provider == p)
         && q.reasoning.is_none_or(|r| m.reasoning == r)
         && q.image
@@ -77,11 +85,16 @@ fn usable(state: &AppState, m: &Model) -> bool {
 
 /// `configured`: only providers with at least one usable model (see `ModelQuery::configured`).
 #[tauri::command]
-pub fn catalog_providers(state: State<'_, AppState>, configured: Option<bool>) -> Vec<String> {
+pub fn catalog_providers(
+    state: State<'_, AppState>,
+    configured: Option<bool>,
+    kind: Option<String>,
+) -> Vec<String> {
     let mut v: Vec<String> = state
         .catalog
         .all()
         .into_iter()
+        .filter(|m| kind_matches(m, kind.as_deref()))
         .filter(|m| configured != Some(true) || usable(&state, m))
         .map(|m| m.provider)
         .collect();

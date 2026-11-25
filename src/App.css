@@ -168,6 +168,10 @@ select[multiple] { min-height: 90px; }
 .block.tool.err { border-color: var(--bad); }
 .tool-args, .tool-out { margin: 0; padding: 8px 12px; border-top: 1px solid var(--border); max-height: 360px; overflow: auto; font-size: 11.5px; }
 .tool-out { background: var(--panel2); }
+.gen-images { display: flex; flex-wrap: wrap; gap: 8px; }
+.gen-img { max-width: min(100%, 420px); max-height: 420px; border-radius: 6px; border: 1px solid var(--border); }
+.gen-loading { width: 240px; height: 240px; background: var(--panel2); animation: pulse 1s infinite; }
+.gen-missing { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px dashed var(--border); border-radius: 6px; }
 .block.summary { border: 1px dashed var(--purple); }
 .block.summary > .md { padding: 4px 12px 8px; }
 .cursor { animation: pulse 1s infinite; color: var(--accent); }

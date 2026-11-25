@@ -7,6 +7,8 @@ export interface ModelCost { input: number; output: number; cache_read: number; 
 export interface Model {
   provider: string; id: string; name: string; api: string; base_url: string; reasoning: boolean;
   input: string[]; cost: ModelCost; context_window: number; max_tokens: number; headers: Record<string, string>;
+  /** Unset = chat; "image" = image generation model (only for the `image` role). */
+  kind?: string | null;
 }
 export interface ModelInfo extends Model { ref: string; custom: boolean }
 export interface ModelQuery {
@@ -14,6 +16,8 @@ export interface ModelQuery {
   min_context?: number | null; max_input_cost?: number | null; limit?: number | null;
   /** Only models usable with the credentials configured in Settings (custom models always count). */
   configured?: boolean | null;
+  /** "image": image generation models only; otherwise chat models only. */
+  kind?: "image" | null;
 }
 export interface CredentialStatus {
   provider: string; source: "oauth" | "api_key" | "env"; env_var: string | null; email: string | null; expires_at: number | null;
@@ -170,7 +174,7 @@ export interface PreviewItem {
 // ---------- commands ----------
 export const api = {
   catalogSearch: (query: ModelQuery) => invoke<ModelInfo[]>("catalog_search", { query }),
-  catalogProviders: (configured = false) => invoke<string[]>("catalog_providers", { configured }),
+  catalogProviders: (configured = false, kind: "image" | null = null) => invoke<string[]>("catalog_providers", { configured, kind }),
   customModels: () => invoke<Model[]>("custom_models"),
   customModelSave: (model: Model) => invoke<void>("custom_model_save", { model }),
   customModelRemove: (modelRef: string) => invoke<boolean>("custom_model_remove", { modelRef }),
@@ -191,6 +195,8 @@ export const api = {
   botCancel: (id: number) => invoke<void>("bot_cancel", { id }),
   botPrewarm: (id: number) => invoke<void>("bot_prewarm", { id }),
   toolNames: () => invoke<string[]>("tool_names"),
+  /** Bytes of an `image_generate` output (files under tool-outputs only). */
+  toolOutputImage: (path: string) => invoke<ArrayBuffer>("tool_output_image", { path }),
   threadEvents: (threadId: number, beforeId?: number | null, limit?: number) =>
     invoke<EventRow[]>("thread_events", { threadId, beforeId: beforeId ?? null, limit: limit ?? null }),
   memoryList: (scope: Scope, visibility?: MemoryVisibility | null) => invoke<Memory[]>("memory_list", { scope, visibility: visibility ?? null }),

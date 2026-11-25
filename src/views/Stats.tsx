@@ -44,7 +44,7 @@ export function StatsView({ bots, projects }: { bots: Bot[]; projects: Project[]
         </select>
         <select value={f.thread_kind ?? ""} onChange={(e) => set({ thread_kind: e.target.value || null })}>
           <option value="">all kinds</option>
-          {["bot", "worker", "review", "forget", "compaction", "memory"].map((k) => <option key={k}>{k}</option>)}
+          {["bot", "worker", "review", "forget", "compaction", "memory", "image"].map((k) => <option key={k}>{k}</option>)}
         </select>
         <input className="narrow-ish" placeholder="provider" value={f.provider ?? ""} onChange={(e) => set({ provider: e.target.value || null })} />
         <input className="narrow-ish" placeholder="provider/model" value={f.model ?? ""} onChange={(e) => set({ model: e.target.value || null })} />

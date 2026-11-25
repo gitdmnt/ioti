@@ -251,8 +251,9 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 const modelMeta = (m: ModelInfo) =>
   `ctx ${fmtNum(m.context_window)} · in ${fmtUsd(m.cost.input)}/M · out ${fmtUsd(m.cost.output)}/M · cache r ${fmtUsd(m.cost.cache_read)}/M`;
 
-/** Searchable model list in a viewport-clamped popover; ↑/↓ move, Enter picks, Esc closes. */
-export function ModelPicker({ value, onChange, placeholder }: { value: string | null; onChange: (ref: string) => void; placeholder?: string }) {
+/** Searchable model list in a viewport-clamped popover; ↑/↓ move, Enter picks, Esc closes.
+ *  Lists chat models, or only image generation models with `kind="image"`. */
+export function ModelPicker({ value, onChange, placeholder, kind }: { value: string | null; onChange: (ref: string) => void; placeholder?: string; kind?: "image" }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [reasoning, setReasoning] = useState(false);
@@ -273,7 +274,7 @@ export function ModelPicker({ value, onChange, placeholder }: { value: string | 
   // Refetched on each open so credentials added in Settings show up without a reload.
   useEffect(() => {
     if (!open) return;
-    api.catalogProviders(configured).then((p) => {
+    api.catalogProviders(configured, kind ?? null).then((p) => {
       setProviders(p);
       if (provider && !p.includes(provider)) setProvider("");
     }, (e) => toast.error(errText(e)));
@@ -283,7 +284,7 @@ export function ModelPicker({ value, onChange, placeholder }: { value: string | 
     if (!open) return;
     const t = setTimeout(() => {
       api
-        .catalogSearch({ text, provider: provider || null, reasoning: reasoning || null, image: image || null, configured, limit: 80 })
+        .catalogSearch({ text, provider: provider || null, reasoning: reasoning || null, image: image || null, configured, kind: kind ?? null, limit: 80 })
         .then((r) => {
           setResults(r);
           setActive(Math.max(0, r.findIndex((m) => m.ref === value)));
@@ -384,8 +385,8 @@ export function ModelPicker({ value, onChange, placeholder }: { value: string | 
             </div>
             <div className="row small">
               <label className="check" title="Only providers with credentials in Settings, plus custom models"><input type="checkbox" checked={configured} onChange={(e) => setConfigured(e.target.checked)} /> configured</label>
-              <label className="check"><input type="checkbox" checked={reasoning} onChange={(e) => setReasoning(e.target.checked)} /> reasoning</label>
-              <label className="check"><input type="checkbox" checked={image} onChange={(e) => setImage(e.target.checked)} /> image input</label>
+              {!kind && <label className="check"><input type="checkbox" checked={reasoning} onChange={(e) => setReasoning(e.target.checked)} /> reasoning</label>}
+              <label className="check" title={kind ? "Accepts reference images" : undefined}><input type="checkbox" checked={image} onChange={(e) => setImage(e.target.checked)} /> image input</label>
               <span className="spacer" />
               <span className="muted">{results.length} shown</span>
             </div>

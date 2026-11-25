@@ -213,7 +213,7 @@ const ROLE_HINT: Record<string, string> = {
   default: "this bot's own chat, its tasks without a role, its projects' workers",
   slow: "strong and deep: hard reasoning, design",
   smol: "cheap and fast: simple or mechanical work, background memory passes",
-  image: "image generation (M8, not used yet)",
+  image: "image generation: the image_generate tool (image models only)",
 };
 const isBuiltin = (n: string) => (BUILTIN_ROLES as readonly string[]).includes(n);
 
@@ -243,6 +243,8 @@ function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles:
       {names.map((n) => {
         const spec = roles[n] ?? {};
         const isDefault = n === "default";
+        // The image role never falls back to a chat model (image_generate fails until one is picked).
+        const isImage = n === "image";
         const value = isDefault ? model || null : (spec.model ?? null);
         return (
           <div key={n} className="row role-row">
@@ -250,9 +252,14 @@ function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles:
               <b>{n}</b>
               {ROLE_HINT[n] && <div className="muted small">{ROLE_HINT[n]}</div>}
             </div>
-            <ModelPicker value={value} placeholder={isDefault ? "pick the bot's model" : "default role's model"} onChange={(ref) => (isDefault ? onModel(ref) : update(n, { model: ref }))} />
-            {!isDefault && spec.model && <button type="button" className="ghost small" title="Use the default role's model" onClick={() => update(n, { model: null })}><Icon name="undo" /> reset</button>}
-            <label className="row">
+            <ModelPicker
+              value={value}
+              kind={isImage ? "image" : undefined}
+              placeholder={isDefault ? "pick the bot's model" : isImage ? "pick an image model" : "default role's model"}
+              onChange={(ref) => (isDefault ? onModel(ref) : update(n, { model: ref }))}
+            />
+            {!isDefault && spec.model && <button type="button" className="ghost small" title={isImage ? "Clear the image model" : "Use the default role's model"} onClick={() => update(n, { model: null })}><Icon name="undo" /> reset</button>}
+            {!isImage && <label className="row">
               <Icon name="brain" />
               <select value={spec.effort ?? ""} aria-label={`${n} reasoning effort`} onChange={(e) => update(n, { effort: (e.target.value || null) as Effort | null })}>
                 <option value="">{isDefault ? "unset (no reasoning request)" : "same as default"}</option>
@@ -260,7 +267,7 @@ function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles:
                 <option value="medium">medium</option>
                 <option value="high">high</option>
               </select>
-            </label>
+            </label>}
             {!isBuiltin(n) && <button type="button" className="ghost danger small" aria-label={`Remove role ${n}`} title="Remove" onClick={() => remove(n)}><Icon name="trash" /></button>}
           </div>
         );

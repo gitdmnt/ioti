@@ -272,17 +272,60 @@ function ToolBlock({ name, args, rawArgs, result, running }: { name: string; arg
   const a = args as { command?: unknown } | undefined;
   const shown = typeof a?.command === "string" ? a.command : rawArgs ?? (args === undefined ? null : JSON.stringify(args, null, 2));
   const out = result?.content.map((c) => (c.type === "text" ? c.text : `[${c.type}]`)).join("\n");
+  const icon = name === "bash" ? "terminal" : name === "image_generate" ? "picture" : "tools";
   return (
-    <details className={`block tool ${result?.is_error ? "err" : ""}`}>
-      <summary>
-        <Icon name={name === "bash" ? "terminal" : "tools"} /> <b>{name}</b> <code className="ellipsis">{preview(args)}</code>
-        {result?.is_error && <span className="tag bad">error</span>}
-        {running && <span className="muted">…</span>}
-      </summary>
-      {shown != null && <pre className="tool-args">{shown}</pre>}
-      {out != null && <pre className="tool-out">{out || "(empty)"}</pre>}
-    </details>
+    <>
+      <details className={`block tool ${result?.is_error ? "err" : ""}`}>
+        <summary>
+          <Icon name={icon} /> <b>{name}</b> <code className="ellipsis">{preview(args)}</code>
+          {result?.is_error && <span className="tag bad">error</span>}
+          {running && <span className="muted">…</span>}
+        </summary>
+        {shown != null && <pre className="tool-args">{shown}</pre>}
+        {out != null && <pre className="tool-out">{out || "(empty)"}</pre>}
+      </details>
+      {name === "image_generate" && result && !result.is_error && <GeneratedImages result={result} />}
+    </>
   );
+}
+
+/** Saved image paths in an `image_generate` result (the tool-outputs copies; `dir` copies are not repeated). */
+const GENERATED = /^\/.*\/tool-outputs\/.+\.(png|jpe?g|webp|gif)$/i;
+const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
+
+/** The images an `image_generate` call saved, shown under its tool block. */
+function GeneratedImages({ result }: { result: ToolResult }) {
+  const paths = result.content
+    .flatMap((c) => (c.type === "text" ? c.text.split("\n") : []))
+    .map((l) => l.trim())
+    .filter((l) => GENERATED.test(l));
+  if (paths.length === 0) return null;
+  return <div className="gen-images">{paths.map((p) => <GeneratedImage key={p} path={p} />)}</div>;
+}
+
+function GeneratedImage({ path }: { path: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let url: string | null = null;
+    let live = true;
+    const type = MIME[path.split(".").pop()!.toLowerCase()];
+    api.toolOutputImage(path).then(
+      (buf) => {
+        if (!live) return;
+        url = URL.createObjectURL(new Blob([buf], { type }));
+        setSrc(url);
+      },
+      (e) => live && setError(errText(e)),
+    );
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [path]);
+  // A forgotten or deleted image only leaves its path behind.
+  if (error) return <div className="gen-missing muted small" title={error}><Icon name="picture" /> image unavailable</div>;
+  return src ? <img className="gen-img" src={src} alt="generated image" title={path} /> : <div className="gen-img gen-loading" />;
 }
 
 /** Message box: plain Enter is a newline, Ctrl/Cmd+Enter sends. Grows with its text up to 40vh. `onStop` shows a Stop button. */

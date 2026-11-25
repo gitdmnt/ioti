@@ -2,6 +2,7 @@
 
 mod bots;
 mod forget;
+mod images;
 mod issues;
 mod router;
 mod settings;
@@ -53,6 +54,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             bots::bot_prewarm,
             bots::tool_names,
             bots::thread_events,
+            images::tool_output_image,
             bots::memory_list,
             bots::memory_add,
             bots::memory_update,
