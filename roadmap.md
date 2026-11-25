@@ -1,0 +1,249 @@
+# my-herness ロードマップ
+
+Tauri v2 + React で作るデスクトップ LLM ハーネス。
+Grok Bot 型の永続 Bot が、プロジェクトに発行された issue を自動で消化する。
+進捗とコストは統計で、完了や要対応は通知で把握する。
+
+## 決定事項
+
+| 項目 | 決定 | 根拠 |
+|---|---|---|
+| アプリ基盤 | Tauri v2 + React (Vite、TypeScript、bun) | 指定 |
+| wire 層 | `genai` 0.7.5 (Rust、MIT/Apache-2.0) | 「model router の方針」を参照 |
+| omp から移植するもの | モデルカタログ、サブスク OAuth 5種、Gemini CLI 用アダプタ、プロバイダ間の履歴変換、quota 取得 | genai に無い部分だけを移植する |
+| OAuth 対象 | Claude Pro/Max、ChatGPT (Codex)、GitHub Copilot、Gemini CLI / Antigravity、xAI | 指定 |
+| 永続コンテキストの単位 | Bot ロスター (Bot ごとに名前、記憶、永続スレッドを持つ) | 指定 |
+| 忘却 | 物理削除。プレビューを承認してから実行し、取り消しはできない | 指定 |
+| 永続化 | SQLite (`rusqlite` bundled、FTS5、WAL、`PRAGMA secure_delete=ON`) | 単一ファイルで全文検索ができ、削除ページがゼロ埋めされる |
+| 統計 | 数値とIDだけを記録し、本文は保存しない | 忘却の対象を統計 DB に広げずに済む |
+
+## model router の方針
+
+当初案は omp の `pi-ai`、`pi-catalog`、`pi-wire` を Rust へ移植するものだった。
+実測すると TypeScript で約19.3万行あり (providers だけで約7.1万行)、upstream の更新 (omp 18.22.0 時点) に追従し続けられる規模ではない。
+wire 層は既存ライブラリに任せ、ライブラリに無い部分だけを omp から移植する。
+
+| 候補 | 内容 | 判断 |
+|---|---|---|
+| `genai` 0.7.5 (2026-10) | native protocol で OpenAI Chat、OpenAI Responses、Anthropic、Gemini、Vertex、Bedrock (API key と SigV4)、Ollama、OpenRouter、xAI、DeepSeek、Groq など約40 adapter。tool call、thought signature、reasoning の往復、メッセージ単位の `CacheControl` (5m/1h)、`prompt_cache_key`、`extra_headers`、`extra_body`、非同期 `AuthResolver`、`ServiceTargetResolver` (endpoint、認証、adapter の差し替え)、raw frame sink、OpenTelemetry に対応 | 採用 |
+| `rig` (rig-core 0.47) | 20以上の provider に加え、Agent、RAG、vector store まで含むフレームワーク | 不採用。agent ループは自前で持つため、上位の抽象が使われずに残る |
+| pi-ai を sidecar で同梱 | `bun build --compile` で単一バイナリ化し、動作を確認した | 不採用。本体 91MB に加え、必須のネイティブアドオンが 113MB ある |
+| 全面移植 | 約19.3万行 | 不採用 |
+
+検証済み：genai 0.7.5 を `ServiceTargetResolver` で任意 endpoint の Anthropic adapter に向け、`CacheControl::Ephemeral1h` と tool 定義を付けたストリーミング呼び出しがコンパイルでき、実行時に指定 endpoint へ接続しにいくことを確認した。
+
+omp の同梱カタログ (85 provider、6,296 model) を wire API 別に数えると、genai でカバーできる範囲は次のとおり。
+
+| wire API (omp) | model 数 | genai での扱い |
+|---|---:|---|
+| openai-completions | 3,853 | `OpenAI` adapter + provider ごとの base_url |
+| anthropic-messages | 718 | `Anthropic` adapter |
+| openrouter | 622 | `OpenRouter` adapter |
+| openai-responses | 244 | `OpenAIResp` adapter |
+| bedrock-converse-stream | 229 | `BedrockSigv4` adapter |
+| google-generative-ai / google-vertex | 78 | `Gemini` / `Vertex` adapter |
+| ollama-chat | 60 | `OllamaCloud` adapter |
+| azure-openai-responses | 44 | `OpenAIResp` + endpoint と認証の差し替え |
+| openai-codex-responses | 9 | `OpenAIResp` + Codex endpoint と header [要検証] |
+| google-gemini-cli (Gemini CLI、Antigravity) | 29 | 自前アダプタ (cloudcode-pa はリクエストを `{project, model, request}` で包むため genai では送れない) |
+| cursor-agent、devin-agent、gitlab-duo-agent、antigravity-acp | 132 | 対象外 (各社独自のエージェントプロトコル) |
+
+genai に無く、omp から移植するもの：
+
+- **モデルカタログ**：context window、max tokens、価格 (cache read/write を含む)、reasoning 対応、入力モダリティ。圧縮の閾値とコスト計算に使う。`pi-catalog` をビルド時に JSON へダンプして同梱する。
+- **API キー解決**：provider から環境変数名への対応表 (`env-api-key.ts`)。
+- **サブスク OAuth**：ログインフロー、トークン更新、資格情報の保存。genai には `AuthResolver` と `extra_headers` で渡す。
+- **Gemini CLI / Antigravity アダプタ**：`google-gemini-cli.ts` と `google-shared.ts` の該当部分。
+- **プロバイダ間の履歴変換**：途中でモデルを切り替えたときに、他社の thinking signature を落とし、tool call ID の形式を揃える (`transform-messages.ts`)。
+- **quota 取得**：サブスクの残量と利用枠のリセット時刻 (`usage/*`)。
+
+依存リスクへの対処：永続化するメッセージは自前の型で持ち、genai の型はリクエスト直前の変換にだけ使う。genai に足りない機能が出たら upstream に PR を出すか、該当 provider だけ自前アダプタに切り替える。
+
+## アーキテクチャ
+
+```mermaid
+flowchart LR
+  UI[React UI] <-->|Tauri command / event| Core
+  subgraph Core[src-tauri]
+    Bots[Bot runtime]
+    Issues[Issue scheduler]
+    Memory[Memory]
+    Forget[Forget agent]
+    Stats[Stats]
+    Notify[Notifier]
+  end
+  Core --> Router
+  subgraph Router[crates/router]
+    Catalog[Catalog]
+    Auth[API key / OAuth]
+    Convert[Message conversion]
+  end
+  Router --> Genai[genai] --> Providers[(LLM providers)]
+  Router --> GeminiCli[Gemini CLI adapter] --> Providers
+  Core --> Tools[Tool executor] --> Worktrees[(git worktrees)]
+  Core --> DB[(SQLite)]
+  Notify --> Channels[OS 通知 / Dock バッジ / Discord]
+```
+
+ディレクトリ構成：
+
+- `crates/router`：カタログ、認証、モデル解決、メッセージ変換。Tauri に依存しないので単体でテストできる。
+- `src-tauri`：Bot、記憶、issue、統計、通知、忘却。
+- `src`：React UI。
+- `scripts/dump-catalog.ts`：`pi-catalog` からカタログ JSON を生成する。
+
+ウィンドウを閉じても issue の消化を続けるため、アプリはトレイに常駐させる。
+core は Tauri から切り離せる構成にしておき、常駐デーモンやリモートサーバへの移設に備える。
+
+## マイルストーン
+
+依存順に並べる。
+統計の生データは後から復元できないため、記録は M1 から始める。
+
+### M0 基盤
+
+- [ ] `create-tauri-app` (react-ts、bun) で雛形を作り、Cargo workspace (`crates/router`、`src-tauri`) にする
+- [ ] SQLite のスキーマとマイグレーション (FTS5、WAL、`secure_delete=ON`)
+- [ ] データディレクトリの構成、`tracing` によるログ
+- [ ] トレイ常駐 (ウィンドウを閉じても終了しない)
+- [ ] CI：`cargo fmt`、`cargo clippy`、`cargo test`、`tsc`
+
+### M1 model router
+
+- [ ] `scripts/dump-catalog.ts`：`getBundledProviders` と `getBundledModels` の結果を JSON に出力し、`crates/router` に同梱する
+- [ ] モデルのメタデータ型 (context window、max tokens、価格、reasoning、入力モダリティ、base_url、header)
+- [ ] omp の wire API から genai の `AdapterKind` への対応表 (上の表)
+- [ ] API キー：環境変数 (`env-api-key.ts` の移植) と macOS Keychain への保存
+- [ ] OAuth：Claude Pro/Max (PKCE)
+- [ ] OAuth：ChatGPT Codex (PKCE、localhost callback) と Codex endpoint への送信
+- [ ] OAuth：GitHub Copilot (device flow、Copilot token への交換、`api.githubcopilot.com`。genai の `github_copilot` は PAT で使う GitHub Models 向けなので別物)
+- [ ] OAuth：Gemini CLI / Antigravity (Google OAuth) と cloudcode-pa 用の自前アダプタ
+- [ ] OAuth：xAI
+- [ ] トークンの自動更新と、失効時の再ログイン導線
+- [ ] 自前メッセージ型と genai `ChatRequest` の相互変換、プロバイダ間の履歴変換
+- [ ] カスタムモデル (OpenAI 互換 endpoint。llama.cpp、LM Studio、vLLM)
+- [ ] リトライと 429 のバックオフ、rate limit header の取得
+- [ ] サブスク quota の取得 (Claude、Codex、Copilot、Gemini、xAI)
+- [ ] リクエストごとの統計記録 (M5 のスキーマで記録だけ先に始める)
+- [ ] UI：provider の資格情報管理、モデルピッカー (provider、価格、context、能力で絞り込み)
+- [ ] 受け入れ条件：対応する wire API ごとに、tool call を含む1往復を録画済みの応答で再生するテストと、キーがある provider での実呼び出し
+
+### M2 永続 Bot (Grok Bot 型)
+
+- [ ] Bot：名前、アバター、肩書き、役割プロンプト、既定モデル、使えるツール
+- [ ] Bot ごとの永続スレッド (追記のみのイベントログ)
+- [ ] 固定プレフィックス：ツール定義、システムプロンプト、profile 記憶を圧縮エポックごとにレンダリングして凍結し、エポック内ではバイト単位で同一に保つ
+- [ ] プレフィックスのセクションごとのハッシュをリクエストごとに記録する (キャッシュミスの原因特定に使う)
+- [ ] 階層記憶：profile (常にプロンプトに入れる。上限 100 件、4,000 文字)、log (日付付きの出来事。関連する直近 30 件)、notes (短期。減衰する)、archive (FTS5 で検索ツールから引く)
+- [ ] ターン後の記憶更新パス (提示された事実しか削除できない)
+- [ ] 圧縮：閾値を超えたら provider のキャッシュが温かいうちに同じプレフィックスで要約し、直近のやりとりは原文のまま残してエポックを進める
+- [ ] Bot ごとのメッセージキュー：ユーザーの発言は実行中のターンに割り込み、それ以外はまとめて1ターンにする
+- [ ] ターンの journal：アプリが落ちても途中のステップから再開する
+- [ ] Anthropic のキャッシュの事前ウォームアップ (チャットを開いたときと入力中)
+- [ ] Routine：cron 形式の定期実行
+- [ ] UI：Bot ロスター (アバターで状態を表示する。待機、作業中、入力待ち、ブロック、完了)、チャット、記憶ビューア
+
+### M3 プロジェクトと issue の自動消化
+
+- [ ] Project：ローカルの git リポジトリ、既定ブランチ、テストと lint のコマンド、担当 Bot、予算、同時実行数
+- [ ] Issue：タイトル、本文、受け入れ条件、優先度、ラベル、依存 issue
+- [ ] Issue の状態遷移：`open` → `queued` → `running` → `needs_input` / `review` → `done` / `failed` / `cancelled`
+- [ ] Scheduler：優先度、依存関係の DAG、プロジェクト単位と全体の同時実行上限、予算の上限
+- [ ] Worker：issue ごとに git worktree とブランチ (`herness/issue-<n>`) を作り、計画、実装、検証 (プロジェクトのテストコマンド)、別エージェントによるレビュー、commit の順に進める
+- [ ] 担当 Bot は worker から短い報告だけを受け取り、学んだことをプロジェクトの記憶に書き込む
+- [ ] `needs_input`：エージェントが質問したら通知し、UI での回答を受けて再開する
+- [ ] 失敗時の方針：別モデルでの再試行、最大試行回数、人へのエスカレーション
+- [ ] 成果物：diff ビュー、`gh` による PR 作成、マージ操作
+- [ ] GitHub Issues との同期 (指定ラベルの issue を取り込み、コメントを双方向に反映する)
+- [ ] `roadmap.md` のチェックボックスを issue として取り込む (このロードマップ自体を消化させる)
+- [ ] UI：プロジェクト一覧、issue ボード (状態別)、issue 詳細 (実行ログ、diff、コスト)
+
+### M4 忘却エージェント
+
+- [ ] UI：消したい対象を自然言語で指定する (例：「X に関する記憶をすべて」)
+- [ ] 忘却エージェント：Bot とは別のコンテキストで動き、読み取り専用の検索ツールで記憶の全階層、永続スレッド、圧縮要約、issue の実行ログを調べ、削除計画を作る
+- [ ] 削除計画の中身：記憶の行の削除、イベントの削除または書き換え、要約の書き換え
+- [ ] プレビュー：削除と書き換えを diff で表示し、承認を受けてから実行する
+- [ ] 適用は1トランザクションで行い、次の不変条件を守る
+  - [ ] tool call と tool result の対応を壊さない (片方を消したらもう片方も消す)
+  - [ ] 書き換えた assistant メッセージの署名付き thinking ブロックは削除する (署名が内容と一致しなくなるため)
+  - [ ] FTS5 のインデックスを更新する
+  - [ ] エポックを進め、凍結プレフィックスを再生成する
+  - [ ] WAL を checkpoint し、`VACUUM` で空きページを詰める
+- [ ] 検証パス：別のエージェントが同じ対象を再検索し、残存がゼロであることを報告する
+- [ ] 監査ログには件数と日時だけを残し、消した内容は残さない
+- [ ] 範囲外と明記するもの：git の履歴と作業ツリーのファイル (記憶ではなく成果物として扱う)、provider 側に残るデータ (Anthropic のプロンプトキャッシュは最長 1h で失効する。OpenAI Responses は常に `store: false` で送る)
+
+### M5 統計 (omp-stats を超える)
+
+omp-stats が持つもの (基準線)：リクエストごとの token (input、output、cache read/write)、コスト内訳、キャッシュ率と節約額、TTFT、所要時間、tokens/s、エラー率、premium request、model、provider、プロジェクト、エージェント種別ごとの集計、tool call の回数、エラー、引数と結果のサイズ、コスト按分、セッション単位の集計、ユーザーの苛立ち判定、出力整形の節約量、トレース。
+
+追加するもの：
+
+- [ ] Issue の成果：成功率、完了までの時間、issue あたりのコスト、試行回数、人の介入回数 (`needs_input`)、レビュー差し戻し、マージされた issue あたりのコスト
+- [ ] 自分のタスクでのモデル比較：同じ種類の issue における成功率、コスト、所要時間のリーダーボード
+- [ ] キャッシュ診断：プレフィックスのセクションハッシュから、どのセクションの変化がキャッシュを壊したかを特定する。ミスで失った金額、Bot とエポックごとのヒット率、圧縮がキャッシュの温かいうちに走ったか
+- [ ] コンテキスト構成：リクエストごとの token をセクション別 (システム、ツール定義、記憶、履歴、tool result) に分解し、context window の使用率を時系列で表示する。圧縮前後の token
+- [ ] ツール：レイテンシ (p50、p95)、エラーの分類、出力サイズと切り詰めの発生
+- [ ] Provider の健全性：429 と 5xx の率、リトライ回数、provider ごとのレイテンシ
+- [ ] サブスク quota：残量、リセットまでの時間、消費ペースからの枯渇予測
+- [ ] 予算：プロジェクト、日、月ごとの上限と、超過時の通知
+- [ ] 記憶：階層ごとの件数、検索のヒット、忘却の実行回数
+- [ ] エクスポート：CSV、OpenTelemetry
+- [ ] 保存形式：リクエスト単位の行と時間バケットの集計表 (omp-stats と同じ構成)。本文は保存しない
+- [ ] UI：ダッシュボード、期間とフィルタの切り替え、リクエスト詳細のドロワー
+
+### M6 通知
+
+- [ ] 通知するイベント：issue の完了、失敗、`needs_input`、レビュー待ち、予算超過、quota の残量低下、Routine の結果、指定時間を超えた長時間タスクの終了
+- [ ] 通知の中身：タイトル、結果の要約 (1〜3行)、コスト、所要時間、変更ファイル数、アプリ内の該当画面へのディープリンク (`herness://issue/<n>`)
+- [ ] チャネル：OS の通知 (`tauri-plugin-notification`、音付き)、Dock バッジ (対応待ちの件数)、Discord webhook (Mac から離れているときにスマートフォンで受け取るため)
+- [ ] 配信ポリシー：イベントごとのチャネル振り分け、重複の抑制
+- [ ] エスカレーション：`needs_input` に一定時間応答がなければ Discord にも送る
+- [ ] アプリを操作中は OS 通知を抑え、アプリ内表示に切り替える
+- [ ] 配信ログ、Discord 送信失敗時の再送、テスト送信
+
+## 別途検討する設計
+
+ここに挙げる項目は、方式を決めてから該当マイルストーンのタスクに落とす。
+
+### ツール
+
+- [ ] ツールの種類 (read、edit、write、bash、grep、glob、web、ブラウザ、LSP、記憶)
+- [ ] ツールの出し方：プロンプトには名前だけを置き、定義は必要になったときに読み込む (tool search)
+- [ ] ターン間でツールを増減させない。使えないツールは明確なエラーを返す
+- [ ] 説明とスキーマは 4,000 文字以内。エラーには次に取るべき行動を書く
+- [ ] 大きな出力 (例：12KB 超) はファイルに書き出してパスだけを返し、読んだかどうかを追跡する
+- [ ] 実行の隔離と権限 (worktree、コマンドの許可リスト、ネットワーク)
+- [ ] ユーザーへの出力を `send_to_user` ツールに限定するか、ストリーミングしたテキストをそのまま表示するか
+
+### キャッシュ
+
+- [ ] Anthropic の `cache_control` ブレークポイント (最大4つ) の置き場所と、TTL (5m と 1h) の使い分け
+- [ ] OpenAI の `prompt_cache_key`、Gemini の context caching
+- [ ] シリアライズの決定性 (ツールをソートし、JSON のキー順を固定する)
+- [ ] 事前ウォームアップを打つ条件
+
+### コンテキスト管理
+
+- [ ] 圧縮の閾値と要約プロンプト、原文で残す範囲
+- [ ] 復元可能な圧縮 (URL やファイルパスを残し、本文は落とす)
+- [ ] 長いタスクでの todo の書き直しによる目標の再提示、失敗の痕跡を消さない方針、同じ形の繰り返しによる固着を避ける工夫
+- [ ] 記憶への書き込み方針 (何を profile に昇格させるか)
+- [ ] サブエージェントの報告の形式
+
+## 未決事項
+
+- 実行場所：当面はトレイ常駐のデスクトップアプリで動かす。Mac を閉じても動かし続けたくなったら、core を常駐デーモンかリモートサーバに移す。
+- Codex endpoint を genai の `OpenAIResp` adapter で送れるか (`instructions` と `store: false` の要件) [要検証]。
+- Claude Pro/Max の Bearer 認証と必要な header を `ServiceTargetResolver` の `RequestOverride` で付けられるか [要検証]。
+
+## 参考
+
+- [Designing Grok Bot for a world of persistent agents (xAI)](https://x.ai/news/designing-grok-bot)
+- [How Grok Bot Works: Inside an Always-On AI Agent](https://apurvkhare.com/articles/ai/how-grok-bot-works/)
+- [Grok Bot Leak: Why an Agent's System Prompt Must Be Frozen](https://yage.ai/share/grok-bot-context-engineering-en-20260827.html)
+- [Context Engineering for AI Agents: Lessons from Building Manus](https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus)
+- [jeremychone/rust-genai](https://github.com/jeremychone/rust-genai)
+- [0xPlaygrounds/rig](https://github.com/0xplaygrounds/rig)
+- [can1357/oh-my-pi](https://github.com/can1357/oh-my-pi) (`pi-ai`、`pi-catalog`、`omp-stats`)
