@@ -94,6 +94,12 @@ export function ThreadLog({ threadId }: { threadId: number }) {
     else if (ev.type === "tool_call_start") at(ev.index, "tool", ev.name);
     else if (ev.type === "tool_call_delta") at(ev.index, "tool").text += ev.delta;
     liveTick.current?.();
+  }, () => {
+    // Deltas were dropped: the live turn would be garbled (or never end), so drop it; the stored messages
+    // come from the reload, and the next request starts a fresh live turn.
+    liveBuf.current = [];
+    setLive(false);
+    loadLatest();
   });
 
   const loadOlder = () =>

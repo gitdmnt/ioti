@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { onCoreEvent, type CoreEvent } from "./api";
+import { onCoreEvent, onResync, type CoreEvent } from "./api";
 import { locale, t } from "./i18n";
 
 // Number and date formats follow the UI language (`locale` is a live binding, read at call time).
@@ -104,13 +104,18 @@ export function useAsync<T>(fetch: () => Promise<T>, deps: unknown[]) {
   return { data, error, reload, setData };
 }
 
-/** Subscribes to `core-event` for the component lifetime. */
-export function useCoreEvent(f: (e: CoreEvent) => void) {
-  const ref = useRef(f);
-  ref.current = f;
+/** Subscribes to `core-event` for the component lifetime. `resync` runs when the backend dropped events
+ *  (`core-resync`): it re-reads what `f` keeps live, since some of its events never arrived. */
+export function useCoreEvent(f: (e: CoreEvent) => void, resync?: () => void) {
+  const ref = useRef({ f, resync });
+  ref.current = { f, resync };
   useEffect(() => {
-    const un = onCoreEvent((e) => ref.current(e));
-    return () => void un.then((u) => u());
+    const un = onCoreEvent((e) => ref.current.f(e));
+    const unResync = onResync(() => ref.current.resync?.());
+    return () => {
+      void un.then((u) => u());
+      void unResync.then((u) => u());
+    };
   }, []);
 }
 

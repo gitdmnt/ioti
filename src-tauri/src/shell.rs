@@ -143,26 +143,43 @@ pub fn setup_deep_links(app: &AppHandle) {
 }
 
 /// Forwards every CoreEvent to the webview and renders notifications/badge natively.
+///
+/// Runs on a thread of its own, not a tokio task: a task woken by `send` lands in the sender's worker LIFO
+/// slot, so any synchronous work after an emit (DB mutex waits, git) stalled the forwarder until 1024 events
+/// piled up and the rest were dropped. When events are dropped anyway, `core-resync` tells the webview to
+/// re-read its live data and the badge is recomputed.
 pub fn forward_events(app: AppHandle, core: Arc<Core>) {
     let mut rx = core.events.subscribe();
-    tauri::async_runtime::spawn(async move {
-        loop {
-            let ev = match rx.recv().await {
-                Ok(ev) => ev,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                    tracing::warn!(n, "core-event forwarder lagged");
-                    continue;
+    let spawned = std::thread::Builder::new()
+        .name("core-events".into())
+        .spawn(move || {
+            loop {
+                let ev = match rx.blocking_recv() {
+                    Ok(ev) => ev,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                        tracing::warn!(
+                            n,
+                            "core-event forwarder lagged; asking the webview to resync"
+                        );
+                        let _ = app.emit_to(MAIN, "core-resync", ());
+                        if let Err(e) = core_lib::notify::refresh_badge(&core) {
+                            tracing::warn!("badge refresh after lag: {e:#}");
+                        }
+                        continue;
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                };
+                match &ev {
+                    CoreEvent::Notification(n) => notify(&app, n),
+                    CoreEvent::Badge { count } => set_badge(&app, *count),
+                    _ => {}
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            };
-            match &ev {
-                CoreEvent::Notification(n) => notify(&app, n),
-                CoreEvent::Badge { count } => set_badge(&app, *count),
-                _ => {}
+                let _ = app.emit_to(MAIN, "core-event", &ev);
             }
-            let _ = app.emit_to(MAIN, "core-event", &ev);
-        }
-    });
+        });
+    if let Err(e) = spawned {
+        tracing::error!("core-event forwarder thread: {e}");
+    }
 }
 
 fn window_focused(app: &AppHandle) -> bool {

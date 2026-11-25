@@ -16,7 +16,7 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
   const toast = useToast();
   useCoreEvent((e) => {
     if (e.type === "bot_status" && e.bot_id === botId) bot.setData((b) => b && { ...b, status: e.status as Bot["status"] });
-  });
+  }, bot.reload);
   if (bot.error) return <div className="page error">{bot.error}</div>;
   const b = bot.data;
   if (!b) return <div className="page muted">{t.common.loading}</div>;

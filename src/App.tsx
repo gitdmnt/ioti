@@ -27,7 +27,7 @@ function Shell() {
 
   useCoreEvent((e) => {
     if (e.type === "bot_status") bots.setData((bs) => bs && bs.map((b) => (b.id === e.bot_id ? { ...b, status: e.status as Bot["status"] } : b)));
-  });
+  }, bots.reload);
 
   useEffect(() => {
     const go = (link: string | null) => {

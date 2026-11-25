@@ -61,7 +61,7 @@ function useTasks(botId: number | null) {
       // Gone (bot deleted): drop it.
       () => list.setData((ts) => ts && ts.filter((x) => x.id !== e.task_id)),
     );
-  });
+  }, list.reload);
   return list;
 }
 
@@ -179,7 +179,7 @@ export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number
   const now = useNow();
   useCoreEvent((e) => {
     if (e.type === "task_changed" && e.task_id === taskId) task.reload();
-  });
+  }, task.reload);
 
   if (task.error) return <div className="page error">{task.error}</div>;
   const tk = task.data;
