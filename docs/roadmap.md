@@ -10,8 +10,8 @@ Grok Bot 型の永続 Bot が、プロジェクトに発行された issue を�
 |---|---|---|
 | アプリ基盤 | Tauri v2 + React (Vite、TypeScript、bun) | 指定 |
 | wire 層 | 手書き (`crates/router/src/wire/`)。Bedrock だけ `genai` (SigV4) | 「model router の方針」を参照 |
-| omp から移植するもの | モデルカタログ、各プロトコルの送受信、サブスク OAuth 5種、Gemini CLI 用アダプタ、プロバイダ間の履歴変換、quota 取得 | pi-ai を参考に、必要な部分だけを Rust で書く |
-| OAuth 対象 | Claude Pro/Max、ChatGPT (Codex)、GitHub Copilot、Gemini CLI / Antigravity、xAI | 指定 |
+| omp から移植するもの | モデルカタログ、各プロトコルの送受信、サブスク OAuth 5種、cloudcode-pa 用アダプタ (`google-gemini-cli` API)、プロバイダ間の履歴変換、quota 取得 | pi-ai を参考に、必要な部分だけを Rust で書く |
+| OAuth 対象 | Claude Pro/Max、ChatGPT (Codex)、GitHub Copilot、Antigravity、xAI (Gemini CLI は omp 19.1.0 に合わせて外した) | 指定 |
 | 永続コンテキストの単位 | Bot ロスター (Bot ごとに名前、記憶、永続スレッドを持つ) | 指定 |
 | 忘却 | 物理削除。プレビューを承認してから実行し、取り消しはできない | 指定 |
 | 永続化 | SQLite (`rusqlite` bundled、FTS5、WAL、`PRAGMA secure_delete=ON`) | 単一ファイルで全文検索ができ、削除ページがゼロ埋めされる |
@@ -51,7 +51,7 @@ omp の同梱カタログ (85 provider、6,296 model) を wire API 別に数え�
 | ollama-chat | 60 | `wire/ollama.rs` |
 | azure-openai-responses | 44 | `wire/responses.rs` |
 | openai-codex-responses | 9 | `wire/responses.rs` [要検証] |
-| google-gemini-cli (Gemini CLI、Antigravity) | 29 | `gemini_cli.rs` |
+| google-gemini-cli (Antigravity) | 20 | `gemini_cli.rs` |
 | cursor-agent、devin-agent、gitlab-duo-agent、antigravity-acp | 132 | 対象外 (各社独自のエージェントプロトコル) |
 
 omp から移植したもの：
@@ -59,7 +59,7 @@ omp から移植したもの：
 - **モデルカタログ**：context window、max tokens、価格 (cache read/write を含む)、reasoning 対応、入力モダリティ、provider ごとの癖 (Compat)。`pi-catalog` をビルド時に JSON へダンプして同梱する。
 - **API キー解決**：provider から環境変数名への対応表 (`env-api-key.ts`)。
 - **サブスク OAuth**：ログインフロー、トークン更新、資格情報の保存。
-- **Gemini CLI / Antigravity アダプタ**：`google-gemini-cli.ts` と `google-shared.ts` の該当部分。
+- **cloudcode-pa アダプタ (Antigravity)**：`google-gemini-cli.ts` と `google-shared.ts` の該当部分。API の ID `google-gemini-cli` は omp と同じく残る。
 - **プロバイダ間の履歴変換**：途中でモデルを切り替えたときに、他社の thinking signature を落とし、tool call ID の形式を揃える (`transform-messages.ts`)。
 - **quota 取得**：サブスクの残量と利用枠のリセット時刻 (`usage/*`)。
 
@@ -121,13 +121,13 @@ core は Tauri から切り離せる構成にしておき、常駐デーモン�
 - [x] OAuth：Claude Pro/Max (PKCE)
 - [x] OAuth：ChatGPT Codex (PKCE、localhost callback) と Codex endpoint への送信
 - [x] OAuth：GitHub Copilot (device flow、`api.githubcopilot.com`。現行 omp に合わせ Copilot token への交換はせず GitHub token を直接送る)
-- [x] OAuth：Gemini CLI / Antigravity (Google OAuth) と cloudcode-pa 用の自前アダプタ
+- [x] OAuth：Antigravity (Google OAuth) と cloudcode-pa 用の自前アダプタ。Gemini CLI のログインと quota は omp 19.1.0 がプロバイダを外したのに合わせて消した (task #76)。`credentials.json` に残る `google-gemini-cli` の資格情報は読み込み時に無視し、次の保存で消える
 - [x] OAuth：xAI
 - [x] トークンの自動更新と、失効時の再ログイン導線
 - [x] 自前メッセージ型から各プロトコルのリクエストへの直接変換、プロバイダ間の履歴変換
 - [x] カスタムモデル (OpenAI 互換 endpoint。llama.cpp、LM Studio、vLLM)
 - [x] リトライと 429 のバックオフ、rate limit header の取得 (成功時のヘッダは M7 で対応)
-- [x] サブスク quota の取得 (Claude、Codex、Copilot、Gemini、xAI)
+- [x] サブスク quota の取得 (Claude、Codex、Copilot、xAI)
 - [x] リクエストごとの統計記録 (M5 のスキーマで記録だけ先に始める)
 - [x] UI：provider の資格情報管理、モデルピッカー (provider、価格、context、能力で絞り込み)
 - [ ] 受け入れ条件：対応する wire API ごとに、tool call を含む1往復を録画済みの応答で再生するテスト (済み) と、キーがある provider での実呼び出し (未実施)
