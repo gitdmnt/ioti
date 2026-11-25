@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Bot, type BotInput, type Routine, type RoutineInput } from "../api";
+import { api, BUILTIN_ROLES, type Bot, type BotInput, type Effort, type ModelRoles, type Routine, type RoutineInput } from "../api";
 import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useToast } from "../components";
 import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
 import { MemoryView } from "./Memory";
@@ -160,8 +160,8 @@ function Routines({ botId }: { botId: number }) {
 export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => void }) {
   const [f, setF] = useState<BotInput>(
     bot
-      ? { name: bot.name, title: bot.title, avatar: bot.avatar, role_prompt: bot.role_prompt, model: bot.model, tools: bot.tools, tools_tasks_only: bot.tools_tasks_only }
-      : { name: "", title: "", avatar: "", role_prompt: "", model: "", tools: [], tools_tasks_only: false },
+      ? { name: bot.name, title: bot.title, avatar: bot.avatar, role_prompt: bot.role_prompt, model: bot.model, tools: bot.tools, tools_tasks_only: bot.tools_tasks_only, model_roles: bot.model_roles }
+      : { name: "", title: "", avatar: "", role_prompt: "", model: "", tools: [], tools_tasks_only: false, model_roles: {} },
   );
   const tools = useAsync(api.toolNames, []);
   const toast = useToast();
@@ -185,7 +185,7 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
         <label className="grow">Title<input value={f.title} onChange={(e) => set({ title: e.target.value })} /></label>
       </div>
       <AvatarInput value={f.avatar} name={f.name} onChange={(avatar) => set({ avatar })} />
-      <label>Default model <ModelPicker value={f.model || null} onChange={(model) => set({ model })} /></label>
+      <RolesEditor model={f.model} roles={f.model_roles} onModel={(model) => set({ model })} onRoles={(model_roles) => set({ model_roles })} />
       <label>Role prompt<textarea rows={6} value={f.role_prompt} onChange={(e) => set({ role_prompt: e.target.value })} /></label>
       <div>
         <div className="muted small">
@@ -205,5 +205,76 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
         <button type="submit" disabled={!f.name || !f.model}><Icon name={bot ? "disk" : "plus"} /> {bot ? "Save" : "Create bot"}</button>
       </div>
     </form>
+  );
+}
+
+// ---------- model roles ----------
+const ROLE_HINT: Record<string, string> = {
+  default: "this bot's own chat, its tasks without a role, its projects' workers",
+  slow: "strong and deep: hard reasoning, design",
+  smol: "cheap and fast: simple or mechanical work, background memory passes",
+  image: "image generation (M8, not used yet)",
+};
+const isBuiltin = (n: string) => (BUILTIN_ROLES as readonly string[]).includes(n);
+
+/** The bot's role → model table. The `default` row's model is the bot's model itself (`onModel`). */
+function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles: ModelRoles; onModel: (m: string) => void; onRoles: (r: ModelRoles) => void }) {
+  const [name, setName] = useState("");
+  const names = [...BUILTIN_ROLES, ...Object.keys(roles).filter((n) => !isBuiltin(n))];
+  const update = (n: string, patch: { model?: string | null; effort?: Effort | null }) => {
+    const spec = { ...roles[n], ...patch };
+    const clean = Object.fromEntries(Object.entries(spec).filter(([, v]) => v != null));
+    onRoles({ ...roles, [n]: clean });
+  };
+  const remove = (n: string) => onRoles(Object.fromEntries(Object.entries(roles).filter(([k]) => k !== n)));
+  const add = () => {
+    const n = name.trim();
+    if (!n || names.includes(n)) return;
+    onRoles({ ...roles, [n]: {} });
+    setName("");
+  };
+  return (
+    <div>
+      <div className="muted small">
+        Model roles. The bot picks a role when it creates a task; the role sets the task's model and reasoning effort. Unset fields fall back to
+        <code> default</code>, whose model is this bot's model. Effort maps to Anthropic thinking, OpenAI/Codex reasoning effort and Gemini
+        thinking; models without reasoning ignore it.
+      </div>
+      {names.map((n) => {
+        const spec = roles[n] ?? {};
+        const isDefault = n === "default";
+        const value = isDefault ? model || null : (spec.model ?? null);
+        return (
+          <div key={n} className="row role-row">
+            <div className="role-name">
+              <b>{n}</b>
+              {ROLE_HINT[n] && <div className="muted small">{ROLE_HINT[n]}</div>}
+            </div>
+            <ModelPicker value={value} placeholder={isDefault ? "pick the bot's model" : "default role's model"} onChange={(ref) => (isDefault ? onModel(ref) : update(n, { model: ref }))} />
+            {!isDefault && spec.model && <button type="button" className="ghost small" title="Use the default role's model" onClick={() => update(n, { model: null })}><Icon name="undo" /> reset</button>}
+            <label className="row">
+              <Icon name="brain" />
+              <select value={spec.effort ?? ""} aria-label={`${n} reasoning effort`} onChange={(e) => update(n, { effort: (e.target.value || null) as Effort | null })}>
+                <option value="">{isDefault ? "unset (no reasoning request)" : "same as default"}</option>
+                <option value="low">low</option>
+                <option value="medium">medium</option>
+                <option value="high">high</option>
+              </select>
+            </label>
+            {!isBuiltin(n) && <button type="button" className="ghost danger small" aria-label={`Remove role ${n}`} title="Remove" onClick={() => remove(n)}><Icon name="trash" /></button>}
+          </div>
+        );
+      })}
+      <div className="row">
+        <input
+          placeholder="custom role name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
+          autoComplete="off"
+        />
+        <button type="button" disabled={!name.trim() || names.includes(name.trim())} onClick={add}><Icon name="plus" /> Add role</button>
+      </div>
+    </div>
   );
 }

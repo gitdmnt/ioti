@@ -81,9 +81,14 @@ export const onNavigate = (f: (n: Navigate) => void): Promise<UnlistenFn> => lis
 export type BotStatus = "idle" | "thinking" | "working" | "waiting" | "blocked" | "done";
 export interface Bot {
   id: number; name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[]; tools_tasks_only: boolean;
+  /** `model` is the `default` role's model; this table holds its effort and the other roles. */
+  model_roles: ModelRoles;
   status: BotStatus; thread_id: number; created_at: number;
 }
-export interface BotInput { name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[]; tools_tasks_only: boolean }
+export interface BotInput {
+  name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[]; tools_tasks_only: boolean;
+  model_roles: ModelRoles;
+}
 export type EventItem = { kind: "message"; message: Message } | { kind: "summary"; text: string };
 /** `origin` (user-role rows): human, bot (orchestrator → task) or system (routines, reports, workers). */
 export type EventRow = { id: number; epoch: number; created_at: number; origin?: "human" | "bot" | "system" } & EventItem;
@@ -122,7 +127,7 @@ export interface Task {
   created_at: number; updated_at: number; finished_at: number | null;
 }
 
-/** Setting `model_roles`: role name → model and reasoning effort (unset fields fall back to `default`, then the bot's model). */
+/** A bot's `model_roles`: role name → model and reasoning effort (unset fields fall back to `default`, whose model is the bot's model). */
 export type Effort = "low" | "medium" | "high";
 export interface RoleSpec { model?: string; effort?: Effort }
 export type ModelRoles = Record<string, RoleSpec>;
