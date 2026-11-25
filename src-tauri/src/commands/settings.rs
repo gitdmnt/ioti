@@ -15,6 +15,8 @@ const KEYS: &[&str] = &[
     "github_sync_interval_secs",
     // CoreBots
     "max_concurrent_tasks",
+    // CoreBots model roles, see roles::KEY
+    "model_roles",
     // CoreBots memory budget (estimated tokens), see memory::BUDGET_KEYS
     "memory_budget_total",
     "memory_budget_pinned",
