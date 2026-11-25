@@ -385,6 +385,7 @@ export const ja: Messages = {
     other: "その他 (自由記述)",
     submit: "送信",
     answerRecommended: "すべておすすめで回答",
+    explain: (bot) => `この設問の説明を ${bot} にチャットで頼む`,
     dismiss: "回答せずに閉じる",
     confirmDismiss: "このフォームを回答せずに閉じますか？ボットには知らせません。",
     confirmDismissEntry: "このフォームを回答せずに閉じますか？件は判断待ちに戻ります。ボットには知らせません。",

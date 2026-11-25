@@ -387,6 +387,7 @@ export const en = {
     other: "Other (free text)",
     submit: "Submit",
     answerRecommended: "Answer all as recommended",
+    explain: (bot: string) => `Ask ${bot} to explain this question in the chat`,
     dismiss: "Close without answering",
     confirmDismiss: "Close this form without answering? The bot is not told.",
     confirmDismissEntry: "Close this form without answering? Its entry goes back to awaiting; the bot is not told.",

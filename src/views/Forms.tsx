@@ -24,18 +24,19 @@ export function useOpenForms(bots: Bot[], onNew: () => void) {
   });
 }
 
-/** `onClosed(formId)` fires after the user submitted or closed a form here. */
-export function FormCards({ rows, onOpenTask, onClosed }: { rows: ReturnType<typeof useOpenForms>; onOpenTask: (taskId: number) => void; onClosed: (formId: number) => void }) {
+/** `onClosed(formId)` fires after the user submitted or closed a form here; `onOpenBot` shows the chat where
+ * the bot explains a question. */
+export function FormCards({ rows, onOpenTask, onClosed, onOpenBot }: { rows: ReturnType<typeof useOpenForms>; onOpenTask: (taskId: number) => void; onClosed: (formId: number) => void; onOpenBot: (botId: number) => void }) {
   const now = useNow(30_000);
   return (
     <>
-      {rows.map(({ form, bot }) => <FormCard key={form.id} form={form} bot={bot} now={now} onOpenTask={onOpenTask} onClosed={() => onClosed(form.id)} />)}
+      {rows.map(({ form, bot }) => <FormCard key={form.id} form={form} bot={bot} now={now} onOpenTask={onOpenTask} onClosed={() => onClosed(form.id)} onOpenBot={() => onOpenBot(bot.id)} />)}
       {rows.length === 0 && <div className="muted small pad">{t.forms.none}</div>}
     </>
   );
 }
 
-function FormCard({ form, bot, now, onOpenTask, onClosed }: { form: UserForm; bot: Bot; now: number; onOpenTask: (taskId: number) => void; onClosed: () => void }) {
+function FormCard({ form, bot, now, onOpenTask, onClosed, onOpenBot }: { form: UserForm; bot: Bot; now: number; onOpenTask: (taskId: number) => void; onClosed: () => void; onOpenBot: () => void }) {
   const toast = useToast();
   const [draft, setDraftState] = useState<Draft>(() => drafts.get(form.id) ?? {});
   const [busy, setBusy] = useState(false);
@@ -67,6 +68,10 @@ function FormCard({ form, bot, now, onOpenTask, onClosed }: { form: UserForm; bo
     toast.ask(form.entry_id != null ? t.forms.confirmDismissEntry : t.forms.confirmDismiss).then(async (ok) => {
       if (ok && await attempt(() => api.formDismiss(form.id).then(() => drafts.delete(form.id)), toast.error)) onClosed();
     });
+  // The bot explains in its chat, so the chat is shown; the form and its draft stay as they are.
+  const explain = async (questionId: string) => {
+    if (await attempt(() => api.formExplain(form.id, questionId), toast.error)) onOpenBot();
+  };
   const answered = form.questions.some((q) => of(q.id).selected.length > 0 || of(q.id).other.trim() !== "");
   const allRecommended = form.questions.every((q) => q.recommended);
 
@@ -83,7 +88,10 @@ function FormCard({ form, bot, now, onOpenTask, onClosed }: { form: UserForm; bo
       )}
       {form.questions.map((q) => (
         <fieldset key={q.id}>
-          <legend>{q.question}</legend>
+          <legend>
+            {q.question}
+            <button type="button" className="ghost small" title={t.forms.explain(bot.name)} aria-label={t.forms.explain(bot.name)} onClick={() => explain(q.id)}><Icon name="comment-question" /></button>
+          </legend>
           {/* The reason belongs to the recommendation; without one it sits under the question. */}
           {q.reason && !q.recommended && <small className="muted" title={q.reason}>{q.reason}</small>}
           {q.options.map((o) => {
