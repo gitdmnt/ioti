@@ -335,7 +335,7 @@ LLM を使わずに機械が判定する無効化の条件である。
 - Bot の会話が1時間以上止まっていて、pending が立っているか pinned が予算の 80% を超えているときも走らせる。5分ごとに確認し、Bot のキューに積む。そのときキャッシュは冷えているので、凍結したプレフィックスを捨て、次のターンで同じエポックのまま描き直す。
 - 同じ条件で何度も走らないように抑える。pending のときは、失敗の後も含めて1時間に1回までしか走らせない。pending でなく予算を超えているだけのときは、前回の統合の後に会話が動いた場合だけ走らせる。前回の時刻は統合が残す記憶の `created_at` と、プロセス内で最後に試みた時刻から取る。
 - 「今すぐ統合」は `bots::consolidate` (Tauri コマンド `memory_consolidate`) で、Bot のキューに積んで結果を待つ。実行中のターンと、その後の記憶の処理が終わってから走る。プレフィックスはアイドル時と同じく描き直す。
-- モデルは設定 `memory_model` で選ぶ (未設定なら Bot のモデル)。解決は `consolidate::model` の1か所にまとめた。
+- モデルは設定 `memory_model` で選ぶ (未設定ならロール `smol`、それも未設定なら `default`、最後に Bot のモデル)。解決は `consolidate::model` の1か所にまとめた。
 - 入力は Bot と担当する project ごとの pinned と indexed (indexed は新しい 150 件まで)、Bot の search のうち stale のものと失効したもの、pinned と indexed の title と FTS で関連する search のもの (合わせて 30 件まで) である。区分ごとに pinned の使用量と予算を添える。本文は 2,000 文字で切り、切った記憶は merge と rewrite の対象にできない。
 - 操作は merge、rewrite、set_title、demote、promote、expire で、提示した id だけを対象にできる。demote と promote は向きが逆なら拒否し、visibility を省くと1段だけ動かす。expire は search への降格である。merge は同じ区分の記憶だけをまとめられる。
 - 物理削除はしない。merge でまとめられた側は search に降格し、title を `merged into #<id>: <元の title>` に変える。本文はそのまま残る。
@@ -343,11 +343,18 @@ LLM を使わずに機械が判定する無効化の条件である。
 - 実行が終わったら、成功したときだけ pending のフラグを下ろす。統合の書き込みでフラグが立ち直っても、最後に下ろす。
 - 更新パス (と `invalidate_note` の判定)、圧縮、統合は、Bot ごとの非同期の mutex (`Handle::maint`) で直列にする。圧縮しないターンでは、更新パスは従来どおり裏で走り、次のターンを待たせない。圧縮するターンでは、三つが終わるまで次のターンを待たせる。
 
-#### P3 (設計のみ)
+#### P3
 
-- 統合と更新パスで、`invalidate_note` を LLM が判定する。
-- 使用状況の追跡を UI に出す。
-- 記憶ビューで、可視性、トリガー、stale の状態、予算のメーターを表示し、「今すぐ統合」のボタンを置く。
+`invalidate_note` の判定は `invalidate.rs` (`check`) にあり、更新パスの直後に同じ直列化 (`maintain`) の中で走る。
+
+- 対象は、Bot と担当する project の記憶のうち、`invalidate_note` があり、stale でなく、search でないものである。`invalidate_checked_at` (列を追加した) が古い順に 20 件までを1回の呼び出しでまとめて判定する。
+- 呼び出しは Bot ごとに設定 `memory_invalidate_interval` (分、既定 60、0 で止める) に1回までとする。前回の時刻は対象の記憶の `invalidate_checked_at` の最大値から取る。呼び出しの前に時刻を書くので、プロバイダが失敗してもターンごとに再試行しない。
+- 入力は、各記憶の本文と条件、前回の判定以降に終わったタスクと担当 project の issue (初回は7日分)、直近のターンである。条件が明らかに成り立ったものだけを返させる。
+- 判定は `stale` (要確認の印を立てる) と `demote` (search へ降格する) の二つで、提示した id だけに適用する。削除はしない。統計の `memory_ops` には op `invalidate_stale` と `invalidate_demote` で残す。
+- 統合の入力には `invalidate_note` をまだ載せていない。判定は更新パスの後だけで行う。
+- 記憶ビューの上部に予算のカードを置いた。区分 (全体、pinned、関連する本文、索引、project) ごとに、描画した量、予算、全件を出した場合の量を推定 token で示す (`memory::usage`。描画と同じ処理で数える。関連する本文は空の問い合わせ、つまり新しい順で数える)。project のビューでは worker のプロンプトと担当 Bot の project 予算に対して数える。Bot のビューには「今すぐ統合」のボタンを置いた (`memory_consolidate`)。
+- 各記憶には、source、`hit_count` と `last_used_at`、期限、`invalidate_note`、トリガーを表示する。stale のものは枠の色と印で示し、「Reviewed」で印を下ろせる (中身を変えない更新)。
+- 編集では、`invalidate_note`、期限 (日時、消去もできる)、トリガー (追加と削除。Tauri コマンド `memory_triggers`、`memory_trigger_add`、`memory_trigger_delete`) を変えられる。
 
 #### タスク
 
@@ -360,8 +367,45 @@ LLM を使わずに機械が判定する無効化の条件である。
 - [x] P1 忘却：`title` と `invalidate_note` を検索、プレビュー、書き換えの対象にした。書き換えでは両方を置き換える (省略時は title を新しい本文から作り、note は空にする)
 - [x] P1 UI：記憶ビューを可視性のタブに変え、title の表示と編集、可視性の変更をできるようにした
 - [x] P2 統合 (`memory_model`、pending の消化、更新パスと圧縮との直列化、`bots::consolidate` と Tauri コマンド `memory_consolidate`)
-- [ ] P3 `invalidate_note` の判定、使用状況の UI、記憶ビューの拡充、「今すぐ統合」
+- [x] P3 `invalidate_note` の判定 (`invalidate.rs`、設定 `memory_invalidate_interval`)、使用状況の UI、記憶ビューの拡充 (予算のメーター、トリガー、期限、stale の解除)、「今すぐ統合」
 - [ ] 実際の Bot での確認。既存スレッドの凍結プレフィックスは、次のエポックで記憶の区分の書式が変わるため一度だけキャッシュミスになる
+
+### M11 モデルのロール
+
+メインエージェントがタスクを作るときに、モデル名ではなくロール名 (`default`、`slow`、`smol` など) を指定できるようにする。
+ロールがモデルと reasoning effort を決める。
+実装は `roles.rs` にある。
+
+- 設定 `model_roles` は、ロール名から `{model, effort}` への JSON の表である。組み込みのロールは `default`、`slow` (強く深く考える)、`smol` (安く速い)、`image` (M8 用で、まだ使っていない) で、ユーザーが任意のロールを足せる。
+- フィールドごとに解決する。ロールのフィールドが未設定なら `default` の値を使い、`default` のモデルも未設定なら Bot のモデルを使う。effort は最後まで未設定なら reasoning を要求しない。表にない独自のロール名はエラーにし、使えるロールの一覧を返す。
+- `task_create` は任意の引数 `role` を取る。`model` を明示したらロールのモデルより優先し、effort はロールのものを使う。どちらもなければ `default` として扱う。タスクには解決した結果を保存する (`tasks.role`、`tasks.effort`、`tasks.model`)。ロールの設定を後で変えても、作成済みのタスクは変わらない。
+- `task_create` の説明文に、設定したロールの一覧 (名前、モデル、effort) を入れる。ツールの定義はキャッシュされるプレフィックスに入るが、ロールはめったに変わらないので許容した。
+- effort は router の `StreamOptions.reasoning` (`low`、`medium`、`high`) で送る。provider ごとの扱いは次のとおりで、カタログで reasoning に対応しないモデルでは無視する。
+
+| wire | effort の送り方 |
+|---|---|
+| Anthropic (adaptive のモデル) | `thinking: {type: adaptive}` と `output_config.effort` |
+| Anthropic (それ以外) | `thinking.budget_tokens` を 4,096、10,240、24,576 (max_tokens より 1,024 小さい値で頭打ち) |
+| OpenAI Responses、Codex | `reasoning.effort` |
+| Chat Completions | `reasoning_effort`。OpenRouter は `reasoning.effort`、qwen や zai などは thinking を有効にするだけ |
+| Gemini、Vertex、Gemini CLI | Gemini 3 は `thinkingLevel`、それ以前は `thinkingBudget` (2,048、8,192、24,576。pro は 32,768) |
+| Bedrock | `genai` の `ReasoningEffort` |
+| Ollama | 送らない |
+
+- 裏で走る LLM 呼び出しのうち、更新パスと `invalidate_note` の判定は `smol` のモデルを使う。どちらも独自のプロンプトで、Bot のキャッシュを共有しないためである。統合は `memory_model` が未設定なら `smol` を使う。圧縮は温まったプレフィックスのキャッシュを再利用するので、ターンのモデルのままにした。
+- 忘却：`tasks.role` は設定の表にある名前、`tasks.effort` は列挙値で、会話の本文を含まないので忘却の対象にしない。
+
+#### タスク
+
+- [x] `roles.rs` (設定 `model_roles`、解決、`task_create` の説明文)
+- [x] `tasks.role` と `tasks.effort` の列 (既存 DB は `ADDED_COLUMNS` で追加する)、effort をエージェントループの `StreamOptions` に渡す
+- [x] `task_create` の `role` 引数と、結果の文への role、model、effort の表示
+- [x] UI：設定の「model roles」タブ (既存のモデルピッカーと effort の選択、独自ロールの追加と削除)。タスクの画面と右側の一覧に role、model、effort を出す
+- [x] 更新パス、`invalidate_note` の判定、統合の既定を `smol` にした
+- [ ] 裏で走る呼び出しに `smol` の effort を渡す (いまはモデルだけを使い、reasoning は要求しない。`ponytail:` を付けた)
+- [ ] Bot 自身のターンに effort を設定できるようにするか (いまは reasoning を要求しない)
+- [ ] M8 で `image` ロールをアバター生成の既定モデルに使う
+- [ ] 実際のプロバイダでの確認 (特に Anthropic の adaptive thinking と Codex の reasoning effort)
 
 ## 別途検討する設計
 

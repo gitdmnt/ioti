@@ -57,7 +57,7 @@ bun run build
 ```
 
 CI (`.github/workflows/ci.yml`) も同じ内容を実行する。
-直近の結果は、core 115 件 (1 件 ignore)、router 71 件、src-tauri 2 件がすべて通っている。
+直近の結果は、core 126 件 (1 件 ignore)、router 71 件、src-tauri 2 件がすべて通っている。
 
 ### 秘密情報の保存先
 
@@ -97,7 +97,7 @@ debug ビルドでは Keychain の許可ダイアログを避けるため、0600
 ## 現状
 
 M0 から M7 と M9 は実装済みである。
-M10 (記憶 v2) は P1 (可視性、トリガー、予算) と P2 (統合、`consolidate.rs`) を実装した。
+M10 (記憶 v2) は P1 (可視性、トリガー、予算)、P2 (統合、`consolidate.rs`)、P3 (`invalidate_note` の判定、`invalidate.rs`、記憶ビューの拡充) を実装した。
 M8 (画像生成) は未着手で、ユーザーから依頼があったときに始める。
 
 ### 実環境で確認していないこと
