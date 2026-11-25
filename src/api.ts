@@ -125,7 +125,7 @@ export interface ConsolidateReport { merged: number; rewritten: number; retitled
 /** SOUL.md (per bot) or USER.md (shared): its text, path, and the USER.md size cap in characters. */
 export interface PersonaFile { text: string; path: string; max_chars: number | null }
 export interface MemoryPatch { text?: string; visibility?: MemoryVisibility; title?: string; invalidate_note?: string; expires_at?: number | null }
-export interface Routine { id: number; bot_id: number; cron: string; prompt: string; enabled: boolean; last_run_at: number | null }
+export interface Routine { id: number; bot_id: number; cron: string; prompt: string; enabled: boolean; last_run_at: number | null; last_result: string | null }
 export interface RoutineInput { bot_id: number; cron: string; prompt: string; enabled: boolean }
 
 /** A sub-agent task delegated by a bot's orchestrator. `instruction` = first user message; `result` = last assistant text. */
@@ -361,6 +361,7 @@ export const api = {
   statsProviderHealth: (filter: StatsFilter) => invoke<ProviderHealth[]>("stats_provider_health", { filter }),
   statsUsageLimits: () => invoke<UsageLimits>("stats_usage_limits"),
   statsBudgets: () => invoke<BudgetStatus[]>("stats_budgets"),
+  targetSizeOver: () => invoke<TargetOver[]>("target_size_over"),
   statsMemory: (filter: StatsFilter) => invoke<MemoryStats>("stats_memory", { filter }),
   statsRequests: (filter: StatsFilter, limit: number, offset: number) => invoke<RequestRow[]>("stats_requests", { filter, limit, offset }),
   statsRequestDetail: (id: number) => invoke<[RequestRow, ToolCallRow[]] | null>("stats_request_detail", { id }),
@@ -435,6 +436,7 @@ export interface RateLimitWindow {
 }
 export interface RateLimitStatus { provider: string; model: string; windows: RateLimitWindow[] }
 export interface UsageLimits { quota: QuotaStatus[]; rate_limits: RateLimitStatus[] }
+export interface TargetOver { name: string; path: string; gb: number; limit_gb: number }
 export interface BudgetStatus { scope: "daily" | "monthly"; period_start: number; limit_usd: number; spent_usd: number; exceeded: boolean }
 export interface MemoryStats { ops: { op: string; layer: string | null; n: number }[]; layers: [string, number][]; search_hit_rate: number; forget_runs: number }
 export interface RequestRow {

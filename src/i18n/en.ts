@@ -59,6 +59,10 @@ export const en = {
     cancelled: "cancelled",
   } satisfies Record<TaskStatus, string>,
   app: {
+    alerts: "Needs attention",
+    nothingToReport: "Nothing to report",
+    alertBudget: (scope: string, spent: string, limit: string) => `Budget exceeded (${scope}): ${spent} / ${limit}`,
+    alertDisk: (name: string, gb: string, limit: string) => `${name}: target is ${gb} GB (limit ${limit} GB)`,
     bots: "Bots",
     newBot: "New bot",
     forget: "Forget",

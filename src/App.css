@@ -429,6 +429,11 @@ table.projects .tag { margin-left: 6px; }
 .error-banner { position: relative; flex: none; margin: 8px 12px 0; padding: 8px 36px 8px 12px; border: 2px solid var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, var(--panel2)); }
 .main > .error-banner { flex: none; overflow-y: visible; }
 .error-banner > button { position: absolute; top: 6px; right: 6px; }
+.alerts-bar { flex: none; margin: 8px 12px 0; display: flex; flex-direction: column; gap: 4px; }
+.main > .alerts-bar { flex: none; overflow-y: visible; }
+.alert-row { padding: 6px 12px; border: 1px solid var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 8%, var(--panel2)); }
+.alert-row.link { cursor: pointer; }
+.alerts-card { display: flex; flex-direction: column; gap: 6px; max-width: 640px; }
 .banner-error { border-color: var(--accent); border-width: 2px; }
 
 /* stats: activity calendar (one lane per bot, local time left to right) */

@@ -58,6 +58,10 @@ export const ja: Messages = {
     cancelled: "中止",
   },
   app: {
+    alerts: "要対応",
+    nothingToReport: "報告なし",
+    alertBudget: (scope: string, spent: string, limit: string) => `予算を超過しました (${scope}): ${spent} / ${limit}`,
+    alertDisk: (name: string, gb: string, limit: string) => `${name}: target が ${gb} GB です (上限 ${limit} GB)`,
     bots: "ボット",
     newBot: "新しいボット",
     forget: "忘却",

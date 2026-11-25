@@ -179,8 +179,18 @@ pub fn forward_events(app: AppHandle, core: Arc<Core>) {
     }
 }
 
-/// OS notification with sound (shown whether or not the window is focused; there is no in-app toast).
+fn window_focused(app: &AppHandle) -> bool {
+    main_window(app)
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false))
+}
+
+/// OS notification with sound. While the window is in front nothing is sent: every kind already shows
+/// in the app (task tray, bot chat, alerts bar, quota meters), and the Dock badge and Discord are separate.
 pub fn notify(app: &AppHandle, n: &Notification) {
+    if window_focused(app) {
+        tracing::debug!(title = n.title, "notification skipped (window focused)");
+        return;
+    }
     let sound = if cfg!(target_os = "macos") {
         "NSUserNotificationDefaultSoundName"
     } else {

@@ -162,13 +162,14 @@ function Routines({ botId }: { botId: number }) {
       </div>
       {list.error && <div className="error">{list.error}</div>}
       {list.data?.map((r) => (
-        <div key={r.id} className="card row">
+        <div key={r.id} className="card row wrap">
           <input type="checkbox" checked={r.enabled} onChange={() => toggle(r)} title={t.bot.enabled} />
           <code>{r.cron}</code>
           <div className="grow pre">{r.prompt}</div>
           <span className="muted small">{t.bot.lastRun(fmtTime(r.last_run_at))}</span>
           <button className="ghost" onClick={() => setEdit({ id: r.id, input: { bot_id: r.bot_id, cron: r.cron, prompt: r.prompt, enabled: r.enabled } })}><Icon name="pencil" /> {t.common.edit}</button>
           <button className="ghost" onClick={() => attempt(async () => { await api.routineDelete(r.id); list.reload(); }, ui.error)}><Icon name="trash" /> {t.common.delete}</button>
+          {r.last_result && <div className="pre muted small" style={{ flexBasis: "100%" }}>{r.last_result}</div>}
         </div>
       ))}
       {list.data?.length === 0 && <p className="muted">{t.bot.noRoutines}</p>}

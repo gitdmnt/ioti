@@ -114,6 +114,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             stats::stats_provider_health,
             stats::stats_usage_limits,
             stats::stats_budgets,
+            stats::target_size_over,
             stats::stats_memory,
             stats::stats_requests,
             stats::stats_request_detail,

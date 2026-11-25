@@ -101,6 +101,12 @@ pub fn stats_usage_limits(state: State<'_, AppState>) -> Res<UsageLimits> {
     Ok(stats::usage_limits(&state.core)?)
 }
 
+/// Cargo `target` directories over the size limit at the last check (an in-app alert).
+#[tauri::command]
+pub fn target_size_over(state: State<'_, AppState>) -> Res<Vec<core_lib::target_size::Over>> {
+    Ok(core_lib::target_size::over(&state.core)?)
+}
+
 #[tauri::command]
 pub fn stats_budgets(state: State<'_, AppState>) -> Res<Vec<BudgetStatus>> {
     Ok(stats::budgets(&state.core)?)
