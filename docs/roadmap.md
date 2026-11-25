@@ -327,15 +327,21 @@ LLM を使わずに機械が判定する無効化の条件である。
 - led project は、issue の動きと記憶の更新が新しい順に並べ、先頭の `memory_project_full` 件だけ pinned を全文で出す。残りの project は索引の行だけを出す。
 - worker のプロンプトに入れるプロジェクトの記憶も、同じ規則で pinned と索引の予算に収める。
 
-#### 統合 (P2、設計のみ)
+#### 統合 (P2)
 
-- 圧縮でエポックが変わるときに走らせる。加えて、pending の Bot が1時間以上アイドルなら走らせる。そのときキャッシュは冷えているので、プレフィックスを描き直しても損がない。
-- モデルは設定 `memory_model` で選ぶ (既定は Bot のモデル)。
-- 入力は pinned、indexed、stale のもの、失効した候補、それらと FTS で関連する search のもの。
-- 操作は merge、rewrite、demote、promote、expire、set_title で、提示した id だけを対象にできる。
-- 物理削除はしない (削除するのは忘却だけ)。実行した内容は1行の記憶 (`source = consolidation`) に残す。
-- 実行が終わったら pending のフラグを下ろす。
-- 更新パス、圧縮、統合の順に直列で実行する。現状は更新パスを spawn しており、`maybe_compact` と競合しうる (`bots.rs`)。
+実装は `consolidate.rs` (`run`、`due`、`model`) と、`bots.rs` の直列化 (`maintain`、`Input::Consolidate`) にある。
+
+- 圧縮でエポックが変わったら、その直後に走らせる。次のターンは統合が終わるのを待ってから新しいエポックのプレフィックスを描くので、統合の結果がすぐに入る。
+- Bot の会話が1時間以上止まっていて、pending が立っているか pinned が予算の 80% を超えているときも走らせる。5分ごとに確認し、Bot のキューに積む。そのときキャッシュは冷えているので、凍結したプレフィックスを捨て、次のターンで同じエポックのまま描き直す。
+- 同じ条件で何度も走らないように抑える。pending のときは、失敗の後も含めて1時間に1回までしか走らせない。pending でなく予算を超えているだけのときは、前回の統合の後に会話が動いた場合だけ走らせる。前回の時刻は統合が残す記憶の `created_at` と、プロセス内で最後に試みた時刻から取る。
+- 「今すぐ統合」は `bots::consolidate` (Tauri コマンド `memory_consolidate`) で、Bot のキューに積んで結果を待つ。実行中のターンと、その後の記憶の処理が終わってから走る。プレフィックスはアイドル時と同じく描き直す。
+- モデルは設定 `memory_model` で選ぶ (未設定なら Bot のモデル)。解決は `consolidate::model` の1か所にまとめた。
+- 入力は Bot と担当する project ごとの pinned と indexed (indexed は新しい 150 件まで)、Bot の search のうち stale のものと失効したもの、pinned と indexed の title と FTS で関連する search のもの (合わせて 30 件まで) である。区分ごとに pinned の使用量と予算を添える。本文は 2,000 文字で切り、切った記憶は merge と rewrite の対象にできない。
+- 操作は merge、rewrite、set_title、demote、promote、expire で、提示した id だけを対象にできる。demote と promote は向きが逆なら拒否し、visibility を省くと1段だけ動かす。expire は search への降格である。merge は同じ区分の記憶だけをまとめられる。
+- 物理削除はしない。merge でまとめられた側は search に降格し、title を `merged into #<id>: <元の title>` に変える。本文はそのまま残る。
+- 実行した内容は1行の search の記憶 (`source = consolidation`) に id と件数だけで残す。この記憶は次の統合の入力に入れない。統計の `memory_ops` には op `consolidate` で適用した件数を入れる。
+- 実行が終わったら、成功したときだけ pending のフラグを下ろす。統合の書き込みでフラグが立ち直っても、最後に下ろす。
+- 更新パス (と `invalidate_note` の判定)、圧縮、統合は、Bot ごとの非同期の mutex (`Handle::maint`) で直列にする。圧縮しないターンでは、更新パスは従来どおり裏で走り、次のターンを待たせない。圧縮するターンでは、三つが終わるまで次のターンを待たせる。
 
 #### P3 (設計のみ)
 
@@ -353,7 +359,7 @@ LLM を使わずに機械が判定する無効化の条件である。
 - [x] P1 更新パス：pinned、関連する indexed、stale のものを見せ、add (visibility、title、expires_in)、replace、set (visibility、title)、remove を返させる
 - [x] P1 忘却：`title` と `invalidate_note` を検索、プレビュー、書き換えの対象にした。書き換えでは両方を置き換える (省略時は title を新しい本文から作り、note は空にする)
 - [x] P1 UI：記憶ビューを可視性のタブに変え、title の表示と編集、可視性の変更をできるようにした
-- [ ] P2 統合 (`memory_model`、pending の消化、更新パスと圧縮との直列化)
+- [x] P2 統合 (`memory_model`、pending の消化、更新パスと圧縮との直列化、`bots::consolidate` と Tauri コマンド `memory_consolidate`)
 - [ ] P3 `invalidate_note` の判定、使用状況の UI、記憶ビューの拡充、「今すぐ統合」
 - [ ] 実際の Bot での確認。既存スレッドの凍結プレフィックスは、次のエポックで記憶の区分の書式が変わるため一度だけキャッシュミスになる
 
