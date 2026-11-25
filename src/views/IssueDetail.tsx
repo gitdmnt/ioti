@@ -70,9 +70,9 @@ export function IssueDetail({ issueId, onBack }: { issueId: number; onBack: (pro
           {i.labels.length > 0 && ` · labels ${i.labels.join(", ")}`}
         </div>
       </details>
-      <div className="tabs pad-x">
+      <div className="tabs pad-x" role="tablist">
         {([["log", "list"], ["diff", "code-compare"], ["comments", "comments"]] as [Tab, string][]).map(([t, icon]) => (
-          <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}><Icon name={icon} /> {t}</button>
+          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}><Icon name={icon} /> {t}</button>
         ))}
         {tab === "log" && threads.data && threads.data.length > 0 && (
           <select value={threadId ?? ""} onChange={(e) => setThreadId(+e.target.value)}>

@@ -59,11 +59,11 @@ export function MemoryView({ scope }: { scope: Scope }) {
     <div className="page">
       {usage.data && <BudgetCard scope={scope} usage={usage.data} onDone={refresh} />}
       <div className="row">
-        <div className="tabs">
+        <div className="tabs" role="tablist">
           {VISIBILITIES.map((v) => (
-            <button key={v.id} title={v.hint} className={visibility === v.id ? "active" : ""} onClick={() => { setVisibility(v.id); setSearched(null); }}><Icon name={v.icon} /> {v.id}</button>
+            <button key={v.id} title={v.hint} role="tab" aria-selected={visibility === v.id} onClick={() => { setVisibility(v.id); setSearched(null); }}><Icon name={v.icon} /> {v.id}</button>
           ))}
-          <button className={visibility === null ? "active" : ""} onClick={() => { setVisibility(null); setSearched(null); }}><Icon name="apps" /> all</button>
+          <button role="tab" aria-selected={visibility === null} onClick={() => { setVisibility(null); setSearched(null); }}><Icon name="apps" /> all</button>
         </div>
         <div className="spacer" />
         <form className="row" onSubmit={(e) => { e.preventDefault(); search(); }}>

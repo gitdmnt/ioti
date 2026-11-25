@@ -31,8 +31,8 @@ export function StatsView({ bots, projects }: { bots: Bot[]; projects: Project[]
     <div className="stats-view">
       <header className="view-head wrap">
         <h2>Stats</h2>
-        <div className="tabs">
-          {RANGES.map((r, i) => <button key={r.label} className={range === i ? "active" : ""} onClick={() => setRange(i)}>{r.label}</button>)}
+        <div className="tabs" role="tablist">
+          {RANGES.map((r, i) => <button key={r.label} role="tab" aria-selected={range === i} onClick={() => setRange(i)}>{r.label}</button>)}
         </div>
         <select value={f.project_id ?? ""} onChange={(e) => set({ project_id: e.target.value ? +e.target.value : null })}>
           <option value="">all projects</option>
@@ -52,8 +52,8 @@ export function StatsView({ bots, projects }: { bots: Bot[]; projects: Project[]
         <button className="ghost" onClick={() => exportCsv("requests")}><Icon name="download" /> Export requests CSV</button>
         <button className="ghost" onClick={() => exportCsv("tool_calls")}><Icon name="download" /> Export tool calls CSV</button>
       </header>
-      <div className="tabs pad-x">
-        {TABS.map((t) => <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>)}
+      <div className="tabs pad-x" role="tablist">
+        {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}
       </div>
       <div className="page">
         {tab === "overview" && <Overview filter={filter} fkey={key} span={span} />}
@@ -130,9 +130,9 @@ function Overview({ filter, fkey, span }: P & { span: number | null }) {
       <div className="card">
         <div className="row">
           <h4>Breakdown by</h4>
-          <div className="tabs">
+          <div className="tabs" role="tablist">
             {(["model", "provider", "project", "bot", "thread_kind"] as BreakdownBy[]).map((b) => (
-              <button key={b} className={by === b ? "active" : ""} onClick={() => setBy(b)}>{b}</button>
+              <button key={b} role="tab" aria-selected={by === b} onClick={() => setBy(b)}>{b}</button>
             ))}
           </div>
         </div>

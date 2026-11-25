@@ -20,7 +20,7 @@ export function SettingsView() {
     <div className="settings-view">
       <header className="view-head">
         <h2>Settings</h2>
-        <div className="tabs">{TABS.map((t) => <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}><Icon name={TAB_ICON[t]} /> {t}</button>)}</div>
+        <div className="tabs" role="tablist">{TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}><Icon name={TAB_ICON[t]} /> {t}</button>)}</div>
       </header>
       <div className="page">
         {tab === "providers" && <Providers />}

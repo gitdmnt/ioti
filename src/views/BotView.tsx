@@ -36,12 +36,12 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
         <div className="spacer" />
         <UsageBadge modelRef={b.model} />
         <ModelPicker value={b.model} onChange={setModel} />
-        <div className="tabs">
+        <div className="tabs" role="tablist">
           {([["chat", "comments"], ["tasks", "list-check"], ["memory", "brain"], ["routines", "calendar-clock"], ["edit", "pencil"]] as [Tab, string][]).map(([t, icon]) => (
-            <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}><Icon name={icon} /> {t}</button>
+            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}><Icon name={icon} /> {t}</button>
           ))}
-          <button onClick={onForget} title="Forget memories of this bot"><Icon name="broom" /> forget…</button>
         </div>
+        <button className="ghost" onClick={onForget} title="Forget memories of this bot"><Icon name="broom" /> forget…</button>
       </header>
       {tab === "chat" && <Chat bot={b} />}
       {tab === "tasks" && <BotTasks botId={b.id} onOpen={onOpenTask} />}

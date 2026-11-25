@@ -31,9 +31,9 @@ export function Board({ projectId, bots, onOpen, onChanged, onDeleted }: {
         <div className="spacer" />
         <button onClick={() => setNewIssue(true)}><Icon name="plus" /> New issue</button>
         <button onClick={() => setImporting(true)}><Icon name="file-import" /> Import roadmap</button>
-        <div className="tabs">
+        <div className="tabs" role="tablist">
           {([["board", "table-columns"], ["memory", "brain"], ["settings", "settings"]] as const).map(([t, icon]) => (
-            <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}><Icon name={icon} /> {t}</button>
+            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}><Icon name={icon} /> {t}</button>
           ))}
         </div>
       </header>
