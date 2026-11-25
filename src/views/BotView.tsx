@@ -5,17 +5,17 @@ import { t } from "../i18n";
 import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
 import { MemoryView } from "./Memory";
 import { SoulEditor } from "./Persona";
-import { ReportsView, useOpenReports } from "./Reports";
+import { useQueued } from "./Queue";
 import { BotTasks } from "./TaskView";
 import { Composer, ThreadLog } from "./Transcript";
 
-type Tab = "chat" | "tasks" | "reports" | "memory" | "routines" | "edit";
+type Tab = "chat" | "tasks" | "memory" | "routines" | "edit";
 
 export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: { botId: number; onChanged: () => void; onDeleted: () => void; onForget: () => void; onOpenTask: (taskId: number) => void }) {
   const [tab, setTab] = useState<Tab>("chat");
   const bot = useAsync(() => api.botGet(botId), [botId]);
   const toast = useToast();
-  const openReports = useOpenReports(botId);
+  const queued = useQueued(botId);
   useCoreEvent((e) => {
     if (e.type === "bot_status" && e.bot_id === botId) bot.setData((b) => b && { ...b, status: e.status as Bot["status"] });
   });
@@ -41,18 +41,17 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
         <UsageBadge modelRef={b.model} />
         <ModelPicker value={b.model} onChange={setModel} />
         <div className="tabs" role="tablist">
-          {([["chat", "comments"], ["tasks", "list-check"], ["reports", "memo"], ["memory", "brain"], ["routines", "calendar-clock"], ["edit", "pencil"]] as [Tab, string][]).map(([k, icon]) => (
+          {([["chat", "comments"], ["tasks", "list-check"], ["memory", "brain"], ["routines", "calendar-clock"], ["edit", "pencil"]] as [Tab, string][]).map(([k, icon]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
               <Icon name={icon} /> {t.bot.tabs[k]}
-              {k === "reports" && openReports > 0 && <span className="tab-badge" title={t.bot.openReports(openReports)}>{openReports}</span>}
+              {k === "tasks" && queued > 0 && <span className="tab-badge" title={t.bot.queued(queued)}>{queued}</span>}
             </button>
           ))}
         </div>
         <button className="ghost" onClick={onForget} title={t.bot.forgetTitle}><Icon name="broom" /> {t.bot.forget}</button>
       </header>
       {tab === "chat" && <Chat bot={b} />}
-      {tab === "tasks" && <BotTasks botId={b.id} onOpen={onOpenTask} />}
-      {tab === "reports" && <ReportsView botId={b.id} onOpenTask={onOpenTask} />}
+      {tab === "tasks" && <BotTasks bot={b} onOpen={onOpenTask} />}
       {tab === "memory" && <MemoryView scope={{ kind: "bot", id: b.id }} />}
       {tab === "routines" && <Routines botId={b.id} />}
       {tab === "edit" && (

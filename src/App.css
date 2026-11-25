@@ -218,38 +218,19 @@ select[multiple] { min-height: 90px; }
 .task-row.active { background: var(--active); }
 .task-row.finished { opacity: 0.55; }
 
-/* Reports tab: document style, one card per topic. Emphasis via full borders or a light background only. */
+/* Report queue (Tasks tab): flat rows under one head line; the raw entry unfolds in place. */
+.queue { display: flex; flex-direction: column; gap: 4px; }
+.queue-entry { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+.queue-entry > summary { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; cursor: pointer; list-style: none; }
+.queue-entry > summary::-webkit-details-marker { display: none; }
+.queue-entry > summary::before { content: "▸"; font-size: 10px; color: var(--muted); }
+.queue-entry[open] > summary::before { content: "▾"; }
+.queue-entry.queued { border-color: var(--accent); }
+.queue-entry.resolved, .queue-entry.dismissed { opacity: 0.7; }
+.queue-entry > pre { margin: 0; padding: 8px; border-top: 1px solid var(--border); max-height: 50vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+.queue-history > summary { cursor: pointer; padding: 2px 0; }
+.queue-history[open] { display: flex; flex-direction: column; gap: 4px; }
 .tab-badge { display: inline-block; min-width: 16px; padding: 0 5px; margin-left: 4px; border-radius: 8px; background: var(--accent); color: var(--panel); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
-/* Reports: the card border is the only frame; inside, spacing (8px / 12px) and one hairline before the form. */
-.reports { max-width: 860px; width: 100%; margin: 0 auto; overflow-y: auto; padding: 12px; gap: 8px; }
-.reports-history { margin: 12px 0 0; text-transform: uppercase; font-size: 11px; letter-spacing: 0.06em; }
-.report { padding: 0 12px; }
-.report[open] { padding-bottom: 12px; }
-.report > summary { cursor: pointer; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 12px; margin: 0 -12px; list-style: none; }
-.report > summary::-webkit-details-marker { display: none; }
-.report > summary::before { content: "▸"; font-size: 10px; color: var(--muted); }
-.report[open] > summary::before { content: "▾"; }
-.report.open > summary .fi { color: var(--accent); }
-.report.answered, .report.dismissed { opacity: 0.8; }
-.report-section + .report-section { margin-top: 12px; }
-.report-byline { text-align: right; opacity: 0.7; font-size: 11px; }
-.report-form, .report-answers { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--border); }
-.report-form { display: flex; flex-direction: column; gap: 12px; }
-.report-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.report-q { font-weight: 600; }
-.report-item textarea { margin-top: 4px; }
-.report-options { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 4px; }
-.report-option { flex-direction: row; align-items: center; gap: 8px; max-width: 100%; color: var(--fg); font-size: 13px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
-.report-option > input { margin: 0; }
-.report-option:hover { background: var(--panel2); }
-.report-option.picked { border-color: var(--accent); background: var(--active); }
-.report-rec { color: var(--ok); font-size: 11px; white-space: nowrap; }
-.report-item textarea.report-note { flex: 1 1 180px; min-width: 0; margin: 0; resize: none; padding: 4px 8px; font-size: 13px; line-height: 1.4; overflow-y: hidden; }
-.report-answer-note { white-space: pre-wrap; word-break: break-word; }
-.report-answers { display: grid; gap: 8px; }
-.report-answers > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
-.report-answers dt { color: var(--muted); }
-.report-answers dd { margin: 0; }
 .task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .task-row .meter { width: 100%; height: 4px; }
 .page > .task-row { background: var(--panel); border-color: var(--border); }

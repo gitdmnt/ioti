@@ -68,7 +68,7 @@ export type CoreEvent =
   | { type: "forget_changed"; job_id: number; state: string }
   | { type: "quota_changed"; provider: string }
   | { type: "task_changed"; task_id: number; bot_id: number; status: TaskStatus }
-  | { type: "report_changed"; report_id: number; bot_id: number; status: ReportStatus };
+  | { type: "report_changed"; report_id: number; bot_id: number; status: QueueStatus };
 
 export type LoginUiEvent =
   | { type: "open_url"; provider: string; url: string }
@@ -97,7 +97,7 @@ export interface BotInput {
   model_roles: ModelRoles;
 }
 export type EventItem = { kind: "message"; message: Message } | { kind: "summary"; text: string };
-/** `origin` (user-role rows): human, bot (orchestrator → task) or system (routines, reports, workers). */
+/** `origin` (user-role rows): human, bot (orchestrator → task) or system (routines, task reports, workers). */
 export type EventRow = { id: number; epoch: number; created_at: number; origin?: "human" | "bot" | "system" } & EventItem;
 
 /** pinned: full text in the prompt; indexed: title + id in the prompt; search: search only. */
@@ -136,24 +136,15 @@ export interface Task {
   created_at: number; updated_at: number; finished_at: number | null;
 }
 
-/** A report to the user (`report_to_user`), one per topic: sections by the bot or its tasks, then decision items. */
-export type ReportStatus = "open" | "answered" | "dismissed";
-export type ReportItemKind = "choice" | "multi_choice" | "text" | "yes_no";
-/** `task_id` null = written by the bot itself. */
-export interface ReportSection { id: number; thread_id: number; task_id: number | null; body: string; created_at: number }
-/** `answer`: the option or text; multi_choice = JSON array string; null = no option. `note`: the user's free text beside
- *  the options (option kinds); alone it is an "other" answer. */
-export interface ReportItem {
-  id: string; section_id: number; thread_id: number; task_id: number | null; question: string; context: string; kind: ReportItemKind;
-  options: string[]; recommended: string | null; default: string | null; required: boolean; answer: string | null; note: string | null;
+/** The report queue (`reports.rs`): one entry = a task's report that carries decisions for the user. Written for the bot. */
+export type QueueStatus = "queued" | "taken" | "resolved" | "dismissed";
+export interface QueueDecision { id: string; question: string; options: string[]; recommended: string | null; reason: string }
+export interface QueueBody { outcome: string; commits: string[]; files: string[]; checks: string[]; risks: string[]; decisions: QueueDecision[] }
+/** `kind`: report (end of a task turn) or ask (while the task works). `raw`: the task's final message. `task_id` null = migrated from a bot's own report. */
+export interface QueueEntry {
+  id: number; bot_id: number; task_id: number | null; task_title: string | null; kind: "report" | "ask"; status: QueueStatus;
+  body: QueueBody; raw: string; note: string; created_at: number; updated_at: number; taken_at: number | null; closed_at: number | null;
 }
-export interface Report {
-  id: number; bot_id: number; title: string; status: ReportStatus; created_at: number; updated_at: number; answered_at: number | null;
-  sections: ReportSection[]; items: ReportItem[];
-}
-export type ReportAnswers = Record<string, string | string[]>;
-/** item id → free text beside the options. */
-export type ReportNotes = Record<string, string>;
 
 /** A bot's `model_roles`: role name → model and reasoning effort (unset fields fall back to `default`, whose model is the bot's model). */
 /** Least to most intensive; a model serves a subset (the router steps an unserved one down). */
@@ -258,10 +249,11 @@ export const api = {
   taskGet: (id: number) => invoke<Task>("task_get", { id }),
   taskSend: (id: number, text: string) => invoke<void>("task_send", { id, text }),
   taskCancel: (id: number) => invoke<void>("task_cancel", { id }),
-  reportsList: (botId: number | null, closed: number) => invoke<Report[]>("reports_list", { botId, closed }),
-  reportsOpenCounts: () => invoke<Record<string, number>>("reports_open_counts"),
-  reportSubmit: (id: number, answers: ReportAnswers, notes: ReportNotes) => invoke<Report>("report_submit", { id, answers, notes }),
-  reportDismiss: (id: number) => invoke<Report>("report_dismiss", { id }),
+  reportsList: (botId: number | null, closed: number) => invoke<QueueEntry[]>("reports_list", { botId, closed }),
+  reportsQueuedCounts: () => invoke<Record<string, number>>("reports_queued_counts"),
+  /** Hands one entry (`id`, or the oldest queued) to the bot's main thread; starts a bot turn. */
+  reportHandOver: (botId: number, id: number | null) => invoke<QueueEntry | null>("report_hand_over", { botId, id }),
+  reportDismiss: (id: number) => invoke<QueueEntry>("report_dismiss", { id }),
 
   projectsList: () => invoke<Project[]>("projects_list"),
   projectGet: (id: number) => invoke<Project>("project_get", { id }),
