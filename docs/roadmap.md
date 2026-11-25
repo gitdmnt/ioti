@@ -336,7 +336,7 @@ LLM を使わずに機械が判定する無効化の条件である。
 - 同じ条件で何度も走らないように抑える。pending のときは、失敗の後も含めて1時間に1回までしか走らせない。pending でなく予算を超えているだけのときは、前回の統合の後に会話が動いた場合だけ走らせる。前回の時刻は統合が残す記憶の `created_at` と、プロセス内で最後に試みた時刻から取る。
 - 「今すぐ統合」は `bots::consolidate` (Tauri コマンド `memory_consolidate`) で、Bot のキューに積んで結果を待つ。実行中のターンと、その後の記憶の処理が終わってから走る。プレフィックスはアイドル時と同じく描き直す。
 - モデルは設定 `memory_model` で選ぶ (未設定ならロール `smol`、それも未設定なら `default`、最後に Bot のモデル)。解決は `consolidate::model` の1か所にまとめた。
-- 入力は Bot と担当する project ごとの pinned と indexed (indexed は新しい 150 件まで)、Bot の search のうち stale のものと失効したもの、pinned と indexed の title と FTS で関連する search のもの (合わせて 30 件まで) である。区分ごとに pinned の使用量と予算を添える。本文は 2,000 文字で切り、切った記憶は merge と rewrite の対象にできない。
+- 入力は Bot と担当する project ごとの pinned と indexed (indexed は新しい 150 件まで)、Bot の search のうち stale のものと失効したもの、pinned と indexed の title と FTS で関連する search のもの (合わせて 30 件まで) である。区分ごとに pinned の使用量と予算を添える。`invalidate_note` があれば添え、条件が満たされたと読めるものは expire か rewrite させる。本文は 2,000 文字で切り、切った記憶は merge と rewrite の対象にできない。
 - 操作は merge、rewrite、set_title、demote、promote、expire で、提示した id だけを対象にできる。demote と promote は向きが逆なら拒否し、visibility を省くと1段だけ動かす。expire は search への降格である。merge は同じ区分の記憶だけをまとめられる。
 - 物理削除はしない。merge でまとめられた側は search に降格し、title を `merged into #<id>: <元の title>` に変える。本文はそのまま残る。
 - 実行した内容は1行の search の記憶 (`source = consolidation`) に id と件数だけで残す。この記憶は次の統合の入力に入れない。統計の `memory_ops` には op `consolidate` で適用した件数を入れる。
