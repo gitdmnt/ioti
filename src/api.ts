@@ -116,7 +116,9 @@ export const TRIGGER_EVENTS: Record<MemoryTrigger["target_kind"], string[]> = {
 /** Estimated tokens: rendered, budget, and what showing every memory of the section would take. */
 export interface MemoryMeter { used: number; budget: number; wanted: number }
 export interface MemoryUsage { total: MemoryMeter; pinned: MemoryMeter; ranked: MemoryMeter; index: MemoryMeter; project: MemoryMeter; hidden: number }
-export interface ConsolidateReport { merged: number; rewritten: number; retitled: number; demoted: number; promoted: number; rejected: number; log_id: number }
+export interface ConsolidateReport { merged: number; rewritten: number; retitled: number; demoted: number; promoted: number; rejected: number; user_md: boolean; log_id: number }
+/** SOUL.md (per bot) or USER.md (shared): its text, path, and the USER.md size cap in characters. */
+export interface PersonaFile { text: string; path: string; max_chars: number | null }
 export interface MemoryPatch { text?: string; visibility?: MemoryVisibility; title?: string; invalidate_note?: string; expires_at?: number | null }
 export interface Routine { id: number; bot_id: number; cron: string; prompt: string; enabled: boolean; last_run_at: number | null }
 export interface RoutineInput { bot_id: number; cron: string; prompt: string; enabled: boolean }
@@ -232,6 +234,10 @@ export const api = {
     invoke<void>("memory_trigger_add", { memoryId, target, event, action }),
   memoryTriggerDelete: (id: number) => invoke<void>("memory_trigger_delete", { id }),
   memoryConsolidate: (botId: number) => invoke<ConsolidateReport>("memory_consolidate", { botId }),
+  soulGet: (botId: number) => invoke<PersonaFile>("soul_get", { botId }),
+  soulSet: (botId: number, text: string) => invoke<void>("soul_set", { botId, text }),
+  userMdGet: () => invoke<PersonaFile>("user_md_get"),
+  userMdSet: (text: string) => invoke<void>("user_md_set", { text }),
   memoryDelete: (id: number) => invoke<void>("memory_delete", { id }),
   memorySearch: (scope: Scope, query: string, visibility?: MemoryVisibility | null) =>
     invoke<Memory[]>("memory_search", { scope, query, visibility: visibility ?? null, limit: 100 }),

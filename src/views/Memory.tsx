@@ -228,7 +228,7 @@ function BudgetCard({ scope, usage, onDone }: { scope: Scope; usage: MemoryUsage
       const r = await api.memoryConsolidate(scope.id);
       toast.push({
         title: "Memory consolidated",
-        body: `merged ${r.merged}, rewritten ${r.rewritten}, retitled ${r.retitled}, demoted ${r.demoted}, promoted ${r.promoted}; log #${r.log_id}`,
+        body: `merged ${r.merged}, rewritten ${r.rewritten}, retitled ${r.retitled}, demoted ${r.demoted}, promoted ${r.promoted}${r.user_md ? ", USER.md updated" : ""}; log #${r.log_id}`,
         kind: "info",
       });
       onDone();

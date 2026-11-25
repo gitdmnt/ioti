@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { api, type Model, type NotificationKind } from "../api";
 import { Icon, ModelPicker, Table, useToast } from "../components";
 import { attempt, fmtTime, fmtUsd, setThemePref, themePref, useAsync, type ThemePref } from "../util";
+import { UserMdEditor } from "./Persona";
 
-const TABS = ["providers", "custom models", "notifications", "budgets & workers", "telemetry", "appearance"] as const;
+const TABS = ["providers", "custom models", "user", "notifications", "budgets & workers", "telemetry", "appearance"] as const;
 const TAB_ICON: Record<(typeof TABS)[number], string> = {
   providers: "key",
+  user: "user",
   "custom models": "cube",
   notifications: "bell",
   "budgets & workers": "coins",
@@ -25,6 +27,7 @@ export function SettingsView() {
       <div className="page">
         {tab === "providers" && <Providers />}
         {tab === "custom models" && <CustomModels />}
+        {tab === "user" && <UserProfile />}
         {tab === "notifications" && <Notifications />}
         {tab === "budgets & workers" && <BudgetsWorkers />}
         {tab === "telemetry" && <Telemetry />}
@@ -319,6 +322,23 @@ function BudgetsWorkers() {
           {forgetModel && <button className="ghost small" onClick={() => saveForgetModel(null)}><Icon name="undo" /> reset</button>}
         </div>
         <p className="muted small">Required when forgetting across all bots.</p>
+      </div>
+    </>
+  );
+}
+
+// ---------- user (USER.md) ----------
+function UserProfile() {
+  const [max, setMax, saveMax] = useSetting<number>("user_md_max_chars", 3000);
+  return (
+    <>
+      <UserMdEditor max={max} />
+      <div className="card form">
+        <h4>USER.md size limit</h4>
+        <div className="row">
+          <label>Max characters<input type="number" min={200} value={max} onChange={(e) => setMax(+e.target.value)} onBlur={() => saveMax()} /></label>
+        </div>
+        <p className="muted small">When a memory pass would push USER.md past this, the bot's smol model tidies it first; consolidation also tidies a file left over the limit.</p>
       </div>
     </>
   );

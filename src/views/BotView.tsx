@@ -3,6 +3,7 @@ import { api, BUILTIN_ROLES, type Bot, type BotInput, type Effort, type ModelRol
 import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useToast } from "../components";
 import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
 import { MemoryView } from "./Memory";
+import { SoulEditor } from "./Persona";
 import { ReportsView, useOpenReports } from "./Reports";
 import { BotTasks } from "./TaskView";
 import { Composer, ThreadLog } from "./Transcript";
@@ -56,6 +57,8 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
       {tab === "edit" && (
         <div className="page">
           <BotEditor bot={b} onSaved={(nb) => { bot.setData(nb); onChanged(); toast.push({ title: "Saved", kind: "info" }); }} />
+          <hr />
+          <SoulEditor botId={b.id} />
           <hr />
           <button
             className="danger"
