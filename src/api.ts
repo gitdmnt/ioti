@@ -68,7 +68,8 @@ export type CoreEvent =
   | { type: "forget_changed"; job_id: number; state: string }
   | { type: "quota_changed"; provider: string }
   | { type: "task_changed"; task_id: number; bot_id: number; status: TaskStatus }
-  | { type: "report_changed"; report_id: number; bot_id: number; status: QueueStatus };
+  | { type: "report_changed"; report_id: number; bot_id: number; status: QueueStatus }
+  | { type: "form_changed"; form_id: number; bot_id: number; status: UserForm["status"] };
 
 export type LoginUiEvent =
   | { type: "open_url"; provider: string; url: string }
@@ -144,6 +145,14 @@ export interface QueueBody { outcome: string; commits: string[]; files: string[]
 export interface QueueEntry {
   id: number; bot_id: number; task_id: number | null; task_title: string | null; kind: "report" | "ask"; status: QueueStatus;
   body: QueueBody; raw: string; note: string; created_at: number; updated_at: number; taken_at: number | null; closed_at: number | null;
+}
+
+/** An answer form (`forms.rs`): decisions a bot puts to the user with `ask_user`. */
+export interface FormQuestion { id: string; question: string; options: string[]; recommended: string | null; reason: string; multi: boolean }
+export interface FormAnswer { id: string; selected: string[]; other: string }
+export interface UserForm {
+  id: number; bot_id: number; entry_id: number | null; task_id: number | null; task_title: string | null; status: "open" | "answered" | "dismissed";
+  title: string; questions: FormQuestion[]; answers: FormAnswer[]; created_at: number; closed_at: number | null;
 }
 
 /** A bot's `model_roles`: role name → model and reasoning effort (unset fields fall back to `default`, whose model is the bot's model). */
@@ -254,6 +263,11 @@ export const api = {
   /** Hands one entry (`id`, or the oldest queued) to the bot's main thread; starts a bot turn. */
   reportHandOver: (botId: number, id: number | null) => invoke<QueueEntry | null>("report_hand_over", { botId, id }),
   reportDismiss: (id: number) => invoke<QueueEntry>("report_dismiss", { id }),
+  /** Open answer forms of the bot (null = every bot). */
+  formsList: (botId: number | null) => invoke<UserForm[]>("forms_list", { botId }),
+  /** Submits a form; the answers go to the bot's main thread and start a bot turn. */
+  formAnswer: (id: number, answers: FormAnswer[]) => invoke<UserForm>("form_answer", { id, answers }),
+  formDismiss: (id: number) => invoke<UserForm>("form_dismiss", { id }),
 
   projectsList: () => invoke<Project[]>("projects_list"),
   projectGet: (id: number) => invoke<Project>("project_get", { id }),

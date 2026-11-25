@@ -72,17 +72,13 @@ export function ReportQueue({ bot, onOpenTask }: { bot: Bot; onOpenTask: (taskId
   if (list.error) return <div className="error">{list.error}</div>;
   // Nothing to show: the section takes no space.
   if (all.length === 0) return null;
-  const hand = (id: number | null) => attempt(() => api.reportHandOver(bot.id, id), toast.error);
+  const hand = (id: number) => attempt(() => api.reportHandOver(bot.id, id), toast.error);
 
   return (
     <section className="queue">
       <div className="row">
         <b>{t.queue.title}</b>
         {queued > 0 && <span className="tab-badge">{queued}</span>}
-        <span className="spacer" />
-        <button className="primary" disabled={queued === 0} onClick={() => hand(null)}>
-          <Icon name="angle-double-right" /> {t.queue.handNext(bot.name)}
-        </button>
       </div>
       {open.map((e) => <EntryRow key={e.id} entry={e} onOpenTask={onOpenTask} onHand={() => hand(e.id)} handTitle={t.queue.hand(bot.name)} />)}
       {closed.length > 0 && (
