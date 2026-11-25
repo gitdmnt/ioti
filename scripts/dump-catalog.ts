@@ -123,6 +123,8 @@ for (const provider of getBundledProviders()) {
 				compat.reasoning_field = c.reasoningContentField;
 			}
 			if (c.supportsReasoningEffort === false) compat.no_reasoning_effort = true;
+			// Host takes no reasoning parameter at all, on or off (GitHub Copilot's Chat Completions models).
+			if (c.supportsReasoningParams === false) compat.no_reasoning_params = true;
 			if (c.supportsStrictMode) compat.strict_tools = true;
 			// Qwen 3.8+ templates read the level as `reasoning_effort` next to the thinking switch.
 			if (c.qwenTemplateReasoningEffort) compat.qwen_template_effort = true;
