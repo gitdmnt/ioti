@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, onResync, type Content, type EventRow, type Message, type Usage } from "../api";
+import { api, onResync, type Content, type EventRow, type Message, type Origin, type Usage } from "../api";
 import { Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, errText, fmtTime, fmtUsd, useCoreEvent } from "../util";
@@ -203,11 +203,12 @@ function LiveTurn({ buf, tick, onGrow }: { buf: { current: LivePart[] }; tick: {
 const SYSTEM_INPUT = /<system-input>\n?([\s\S]*?)\n?<\/system-input>/g;
 
 /** The human's own input is a "you" callout; input from the orchestrator, routines and task reports is a collapsed block. */
-function UserBlock({ msg, origin }: { msg: Message; origin: "human" | "bot" | "system" }) {
+function UserBlock({ msg, origin }: { msg: Message; origin: Origin }) {
   const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
   const images = msg.content.filter((c) => c.type === "image").map((c, i) => <ContentView key={`i${i}`} c={c} />);
-  if (origin === "human") {
-    return <div className="block you"><div className="who"><Icon name="user" /> {t.transcript.you}</div><Md text={text} />{images}</div>;
+  if (origin === "human" || origin === "discord") {
+    const who = origin === "discord" ? <><Icon name="mobile-notch" /> {t.transcript.youDiscord}</> : <><Icon name="user" /> {t.transcript.you}</>;
+    return <div className="block you"><div className="who">{who}</div><Md text={text} />{images}</div>;
   }
   // bots.rs wraps each queued input in <system-input>; a batch shares one message.
   const parts = [...text.matchAll(SYSTEM_INPUT)].map((m) => m[1]);

@@ -70,7 +70,8 @@ export type CoreEvent =
   | { type: "limit_wait"; thread_id: number; until: number | null }
   | { type: "task_changed"; task_id: number; bot_id: number; status: TaskStatus }
   | { type: "report_changed"; report_id: number; bot_id: number; status: QueueStatus }
-  | { type: "form_changed"; form_id: number; bot_id: number; status: UserForm["status"] };
+  | { type: "form_changed"; form_id: number; bot_id: number; status: UserForm["status"] }
+  | { type: "discord_changed"; bot_id: number };
 
 export type LoginUiEvent =
   | { type: "open_url"; provider: string; url: string }
@@ -101,8 +102,14 @@ export interface BotInput {
   model_roles: ModelRoles;
 }
 export type EventItem = { kind: "message"; message: Message } | { kind: "summary"; text: string };
-/** `origin` (user-role rows): human, bot (orchestrator → task) or system (routines, task reports). */
-export type EventRow = { id: number; epoch: number; created_at: number; origin?: "human" | "bot" | "system" } & EventItem;
+/** `origin` (user-role rows): human (typed in the app), discord (the user wrote in Discord), bot (orchestrator → task) or system (routines, task reports). */
+export type Origin = "human" | "discord" | "bot" | "system";
+export type EventRow = { id: number; epoch: number; created_at: number; origin?: Origin } & EventItem;
+
+/** A bot's Discord connection (`core_lib::discord::Status`). `error`: the last problem, English. */
+export interface DiscordStatus { state: "off" | "connecting" | "online" | "error"; user: string | null; invite_url: string | null; guilds: number; error: string | null }
+/** One entry of the `discord_bots` setting, keyed by bot id. */
+export interface DiscordConfig { allowed_users: string[]; server_mentions: boolean }
 
 /** pinned: full text in the prompt; indexed: title + id in the prompt; search: search only. */
 export type MemoryVisibility = "pinned" | "indexed" | "search";
@@ -303,6 +310,10 @@ export const api = {
   routineCreate: (input: RoutineInput) => invoke<Routine>("routine_create", { input }),
   routineUpdate: (id: number, input: RoutineInput) => invoke<Routine>("routine_update", { id, input }),
   routineDelete: (id: number) => invoke<void>("routine_delete", { id }),
+  discordStatus: (botId: number) => invoke<DiscordStatus>("discord_status", { botId }),
+  discordTokenSet: (botId: number, token: string) => invoke<DiscordStatus>("discord_token_set", { botId, token }),
+  discordTokenRemove: (botId: number) => invoke<void>("discord_token_remove", { botId }),
+  discordReconnect: (botId: number) => invoke<DiscordStatus>("discord_reconnect", { botId }),
   tasksList: (botId: number | null, includeFinished: boolean) => invoke<Task[]>("tasks_list", { botId, includeFinished }),
   taskGet: (id: number) => invoke<Task>("task_get", { id }),
   taskSend: (id: number, text: string) => invoke<void>("task_send", { id, text }),

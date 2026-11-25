@@ -3,6 +3,7 @@ import { api, BUILTIN_ROLES, EFFORTS, type Bot, type BotInput, type Effort, type
 import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
+import { DiscordSettings } from "./Discord";
 import { MemoryView } from "./Memory";
 import { SoulEditor } from "./Persona";
 import { BotTasks } from "./TaskView";
@@ -56,6 +57,8 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
           <BotEditor bot={b} onSaved={(nb) => { bot.setData(nb); onChanged(); }} />
           <hr />
           <SoulEditor botId={b.id} />
+          <hr />
+          <DiscordSettings botId={b.id} botName={b.name} />
           <hr />
           <button
             className="primary"
