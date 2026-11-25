@@ -40,7 +40,8 @@ const KEYS: &[&str] = &[
     "budget_daily_usd",
     "budget_monthly_usd",
     "otlp_endpoint",
-    // UI language ("ja", "en" or "system"; unset = system), read by the webview only (src/i18n)
+    // UI language ("ja", "en" or "system"; unset = system), read by the webview (src/i18n) and by
+    // core_lib::i18n (notifications, Discord, the tray menu)
     "ui_language",
 ];
 
@@ -56,9 +57,18 @@ pub fn settings_get(state: State<'_, AppState>, key: String) -> Res<Option<Value
 }
 
 #[tauri::command]
-pub fn settings_set(state: State<'_, AppState>, key: String, value: Value) -> Res<()> {
+pub fn settings_set(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    key: String,
+    value: Value,
+) -> Res<()> {
     check(&key)?;
-    Ok(state.core.db.set_setting(&key, &value)?)
+    state.core.db.set_setting(&key, &value)?;
+    if key == core_lib::i18n::LANG_KEY {
+        crate::shell::refresh_tray(&app);
+    }
+    Ok(())
 }
 
 /// Opens an http(s) URL (PR links, provider dashboards) in the default browser.
@@ -79,5 +89,6 @@ mod tests {
         }
         assert!(super::KEYS.contains(&core_lib::invalidate::INTERVAL_KEY));
         assert!(super::KEYS.contains(&core_lib::persona::USER_MAX_KEY));
+        assert!(super::KEYS.contains(&core_lib::i18n::LANG_KEY));
     }
 }

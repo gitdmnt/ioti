@@ -1,7 +1,8 @@
 //! Desktop shell: tray residency, hide-on-close, deep links, CoreEvent forwarding, OS notifications and Dock badge.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use core_lib::i18n::{self, Lang, Msg};
 use core_lib::{Core, CoreEvent, Notification};
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem};
@@ -11,6 +12,10 @@ use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_notification::NotificationExt;
 
 pub const MAIN: &str = "main";
+const TRAY: &str = "main";
+
+/// The language the tray menu was last built in.
+static TRAY_LANG: Mutex<Option<Lang>> = Mutex::new(None);
 
 /// Payload of the `navigate` event (deep links). `id` is None for `harness://stats`.
 #[derive(Clone, Serialize)]
@@ -31,11 +36,22 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
+fn tray_menu(app: &AppHandle, lang: Lang) -> tauri::Result<Menu<tauri::Wry>> {
+    let show = MenuItem::with_id(app, "show", Msg::TrayShow.text(lang), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", Msg::TrayQuit.text(lang), true, None::<&str>)?;
+    Menu::with_items(app, &[&show, &quit])
+}
+
+fn ui_lang(app: &AppHandle) -> Lang {
+    app.try_state::<crate::AppState>()
+        .map_or_else(i18n::system_lang, |s| i18n::lang(&s.core))
+}
+
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "Show my-harness", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &quit])?;
-    let mut tray = TrayIconBuilder::with_id("main")
+    let lang = ui_lang(app);
+    let menu = tray_menu(app, lang)?;
+    *TRAY_LANG.lock().unwrap_or_else(|e| e.into_inner()) = Some(lang);
+    let mut tray = TrayIconBuilder::with_id(TRAY)
         .tooltip("my-harness")
         .menu(&menu)
         .show_menu_on_left_click(true)
@@ -51,13 +67,35 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Rebuilds the tray menu when the UI language changed: after `ui_language` is set, and when the main window
+/// gains focus (under `system`, the OS language may have changed meanwhile).
+pub fn refresh_tray(app: &AppHandle) {
+    let lang = ui_lang(app);
+    // The lock is not held while building: menu calls may wait on the main thread.
+    if *TRAY_LANG.lock().unwrap_or_else(|e| e.into_inner()) == Some(lang) {
+        return;
+    }
+    let Some(tray) = app.tray_by_id(TRAY) else {
+        return;
+    };
+    match tray_menu(app, lang).and_then(|m| tray.set_menu(Some(m))) {
+        Ok(()) => *TRAY_LANG.lock().unwrap_or_else(|e| e.into_inner()) = Some(lang),
+        Err(e) => tracing::warn!("tray menu: {e}"),
+    }
+}
+
 /// Closing the main window hides it; the app keeps consuming issues in the tray.
 pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
-    if let WindowEvent::CloseRequested { api, .. } = event
-        && window.label() == MAIN
-    {
-        api.prevent_close();
-        let _ = window.hide();
+    if window.label() != MAIN {
+        return;
+    }
+    match event {
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            let _ = window.hide();
+        }
+        WindowEvent::Focused(true) => refresh_tray(window.app_handle()),
+        _ => {}
     }
 }
 
