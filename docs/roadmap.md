@@ -543,6 +543,28 @@ omp から移植しなかったもの：
 - [ ] 実際のモデルでの確認 (パッチ言語を正しく書けるか、拒否から自力で回復できるか)
 - [ ] 構文ブロックの指定を足すか
 
+### M15 サブスクの利用枠 (5 時間と週間)
+
+Claude (Pro、Max) と Codex (ChatGPT) のサブスクには、5 時間ごとの枠と週間の枠がある。
+これまでは usage エンドポイントを 10 分ごとに叩くだけだったので、使っている最中の値が遅れ、枠に達しても通知が出なかった。
+omp 18.22.0 と同じく、モデルの応答ヘッダーから枠の値を毎回取り、usage エンドポイントの値と同じ行にまとめる。
+
+- 取得：Claude は `anthropic-ratelimit-unified-{5h,7d,7d_oi,7d_opus,7d_sonnet}-{utilization,reset,status}` と、全体の `anthropic-ratelimit-unified-{status,reset,representative-claim}`。Codex は `x-codex-{primary,secondary}-{used-percent,window-minutes,reset-at,reset-after-seconds}` (移植元は omp の `parseClaudeRateLimitHeaders` と `parseCodexRateLimitHeaders`)。窓の名前は usage エンドポイントと同じ (`5h`、`weekly`、`weekly-fable` など) にして、どちらの経路も同じ行を更新する。実装は `router::quota::from_headers`
+- 保存：ヘッダーの値は `RequestMetrics.quota` で core に渡り、`stats::record_quota_headers` が `quota_snapshots` に入れる。前の値から変わったとき (使用率が 0.5 ポイント以上、制限の状態、リセット時刻) か、前の記録から 5 分たったときだけ書く。保存するのは数値だけで、本文は入れない。`quota_snapshots.limited` は、その窓が制限に達して要求を断っている状態を表す
+- 制限に達したとき：Claude は 429 とともに `anthropic-ratelimit-unified-status: rejected` と、どの窓かを示す `representative-claim` が届く。Codex は 429 の本文が `{"error":{"type":"usage_limit_reached","resets_at":<秒>}}` になる (codex-rs の `api_bridge.rs`)。どちらも再試行せず、`HTTP 429: usage limit reached (<provider> <窓>, resets <UTC 時刻>)` で始まるエラーにする
+- 通知：`quota_exhausted` (表示名は Usage limit reached) を足した。通知のループが 30 秒ごとに見て、枠ごと、リセットの周期ごとに一度だけ、OS と Discord に送る。重複を防ぐキーはリセット時刻を時間単位に丸める (usage エンドポイントとヘッダーで数秒ずれるため)。`quota_low` も同じキーにした
+- 表示：サイドバーの下に、サブスクごとの 5 時間と週間のバー、使用率、リセットまでの残り時間を常に出す。押すと Stats の limits & budgets タブを開く。Stats の行は、制限に達した窓に limit reached、リセット済みの窓に reset を表示する
+- 設定：`quota_poll_min` (usage エンドポイントを叩く間隔、既定 10 分、0 は起動時だけ)
+
+#### タスク
+
+- [x] ヘッダーの解析 (Claude、Codex) と、制限に達した 429 の扱い
+- [x] 保存、`QuotaChanged` イベント、`quota_exhausted` の通知
+- [x] サイドバーの常時表示と Stats の表示
+- [x] テスト (ヘッダーの解析、429 の本文、記録の間引き、通知の重複防止)
+- [ ] 制限に達したときにタスクをどう扱うか (リセットまで待つ、ほかのモデルに切り替える、止めて知らせる)。今は止めて知らせるだけ
+- [ ] 複数のアカウント。OAuth は provider ごとに一つなので、今は provider を単位にしている
+
 ## 別途検討する設計
 
 ここに挙げる項目は、方式を決めてから該当マイルストーンのタスクに落とす。
