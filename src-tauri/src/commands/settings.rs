@@ -13,7 +13,7 @@ const KEYS: &[&str] = &[
     "max_concurrent_issues",
     "fallback_models",
     "github_sync_interval_secs",
-    // CoreBots
+    // CoreBots (applied when saved, see tasks::apply_concurrency)
     "max_concurrent_tasks",
     // CoreBots memory budget (estimated tokens), see memory::BUDGET_KEYS
     "memory_budget_total",
@@ -69,6 +69,9 @@ pub fn settings_set(
     state.core.db.set_setting(&key, &value)?;
     if key == core_lib::i18n::LANG_KEY {
         crate::shell::refresh_tray(&app);
+    }
+    if key == "max_concurrent_tasks" {
+        core_lib::tasks::apply_concurrency(&state.core);
     }
     Ok(())
 }
