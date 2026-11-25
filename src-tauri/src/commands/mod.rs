@@ -4,6 +4,7 @@ mod bots;
 mod forget;
 mod images;
 mod issues;
+mod reports;
 mod router;
 mod settings;
 pub mod stats;
@@ -73,6 +74,10 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             tasks::task_get,
             tasks::task_send,
             tasks::task_cancel,
+            reports::reports_list,
+            reports::reports_open_counts,
+            reports::report_submit,
+            reports::report_dismiss,
             issues::projects_list,
             issues::project_get,
             issues::project_create,
