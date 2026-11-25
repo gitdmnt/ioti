@@ -6,6 +6,7 @@ mod issues;
 mod router;
 mod settings;
 pub mod stats;
+mod tasks;
 
 use serde::Serialize;
 
@@ -61,6 +62,10 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             bots::routine_create,
             bots::routine_update,
             bots::routine_delete,
+            tasks::tasks_list,
+            tasks::task_get,
+            tasks::task_send,
+            tasks::task_cancel,
             issues::projects_list,
             issues::project_get,
             issues::project_create,

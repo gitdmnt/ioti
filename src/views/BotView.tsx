@@ -3,10 +3,11 @@ import { api, type Bot, type BotInput, type Content, type EventRow, type Message
 import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useToast } from "../components";
 import { attempt, errText, fmtTime, fmtUsd, useAsync, useCoreEvent } from "../util";
 import { MemoryView } from "./Memory";
+import { BotTasks } from "./TaskView";
 
-type Tab = "chat" | "memory" | "routines" | "edit";
+type Tab = "chat" | "tasks" | "memory" | "routines" | "edit";
 
-export function BotView({ botId, onChanged, onDeleted, onForget }: { botId: number; onChanged: () => void; onDeleted: () => void; onForget: () => void }) {
+export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: { botId: number; onChanged: () => void; onDeleted: () => void; onForget: () => void; onOpenTask: (taskId: number) => void }) {
   const [tab, setTab] = useState<Tab>("chat");
   const bot = useAsync(() => api.botGet(botId), [botId]);
   const toast = useToast();
@@ -35,13 +36,14 @@ export function BotView({ botId, onChanged, onDeleted, onForget }: { botId: numb
         <UsageBadge modelRef={b.model} />
         <ModelPicker value={b.model} onChange={setModel} />
         <div className="tabs">
-          {([["chat", "comments"], ["memory", "brain"], ["routines", "calendar-clock"], ["edit", "pencil"]] as [Tab, string][]).map(([t, icon]) => (
+          {([["chat", "comments"], ["tasks", "list-check"], ["memory", "brain"], ["routines", "calendar-clock"], ["edit", "pencil"]] as [Tab, string][]).map(([t, icon]) => (
             <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}><Icon name={icon} /> {t}</button>
           ))}
           <button onClick={onForget} title="Forget memories of this bot"><Icon name="broom" /> forget…</button>
         </div>
       </header>
       {tab === "chat" && <Chat bot={b} />}
+      {tab === "tasks" && <BotTasks botId={b.id} onOpen={onOpenTask} />}
       {tab === "memory" && <MemoryView scope={{ kind: "bot", id: b.id }} />}
       {tab === "routines" && <Routines botId={b.id} />}
       {tab === "edit" && (
@@ -143,7 +145,6 @@ export function ThreadLog({ threadId }: { threadId: number }) {
 const lastWarm = new Map<number, number>();
 
 function Chat({ bot }: { bot: Bot }) {
-  const [input, setInput] = useState("");
   const toast = useToast();
   const busy = ["thinking", "working"].includes(bot.status);
   const busyRef = useRef(busy);
@@ -166,39 +167,53 @@ function Chat({ bot }: { bot: Bot }) {
     return () => window.removeEventListener("focus", prewarmOnAttention);
   }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  return (
+    <div className="chat">
+      <ThreadLog threadId={bot.thread_id} />
+      <Composer
+        placeholder={`Message ${bot.name}…`}
+        onSend={(text) => attempt(() => api.botSend(bot.id, text), toast.error)}
+        onStop={busy ? () => api.botCancel(bot.id) : undefined}
+        onFocus={prewarmOnAttention}
+        // Typing: at most once per 4 min per bot, so the cache stays warm within its 5 min TTL.
+        onType={() => prewarm(240_000)}
+      />
+    </div>
+  );
+}
+
+/** Message box: plain Enter is a newline, Ctrl/Cmd+Enter sends. `onStop` shows a Stop button. */
+export function Composer({ placeholder, onSend, onStop, onFocus, onType }: { placeholder: string; onSend: (text: string) => void; onStop?: () => void; onFocus?: () => void; onType?: () => void }) {
+  const [input, setInput] = useState("");
   const send = () => {
     const text = input.trim();
     if (!text) return;
     setInput("");
-    attempt(() => api.botSend(bot.id, text), toast.error);
+    onSend(text);
   };
-
   return (
-    <div className="chat">
-      <ThreadLog threadId={bot.thread_id} />
-      <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <textarea
-          value={input}
-          placeholder={`Message ${bot.name}… (Enter to send, Shift+Enter newline)`}
-          onFocus={prewarmOnAttention}
-          onChange={(e) => {
-            // Typing: at most once per 4 min per bot, so the cache stays warm within its 5 min TTL.
-            prewarm(240_000);
-            setInput(e.target.value);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              send();
-            }
-          }}
-        />
-        <div className="col">
-          <button type="submit" disabled={!input.trim()}><Icon name="paper-plane" /> Send</button>
-          {busy && <button type="button" className="danger" onClick={() => api.botCancel(bot.id)}><Icon name="stop-circle" /> Stop</button>}
-        </div>
-      </form>
-    </div>
+    <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      <textarea
+        value={input}
+        placeholder={`${placeholder} (Ctrl+Enter to send)`}
+        onFocus={onFocus}
+        onChange={(e) => {
+          onType?.();
+          setInput(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          // installImeEnterGuard drops IME commit Enters before they reach here.
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            send();
+          }
+        }}
+      />
+      <div className="col">
+        <button type="submit" disabled={!input.trim()}><Icon name="paper-plane" /> Send</button>
+        {onStop && <button type="button" className="danger" onClick={onStop}><Icon name="stop-circle" /> Stop</button>}
+      </div>
+    </form>
   );
 }
 
@@ -333,7 +348,7 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
       <label>Default model <ModelPicker value={f.model || null} onChange={(model) => set({ model })} /></label>
       <label>Role prompt<textarea rows={6} value={f.role_prompt} onChange={(e) => set({ role_prompt: e.target.value })} /></label>
       <div>
-        <div className="muted small">Tools (fixed for the thread lifetime; none checked = all)</div>
+        <div className="muted small">Sub-agent tools: what this bot's tasks may use (none checked = all). The bot itself orchestrates and always has the task and memory tools.</div>
         <div className="row wrap">
           {tools.data?.map((t) => (
             <label key={t} className="check"><input type="checkbox" checked={allTools || f.tools.includes(t)} onChange={() => toggleTool(t)} /> {t}</label>

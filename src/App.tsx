@@ -8,10 +8,12 @@ import { IssueDetail } from "./views/IssueDetail";
 import { ForgetView } from "./views/Forget";
 import { StatsView } from "./views/Stats";
 import { SettingsView } from "./views/Settings";
+import { TaskTray, TaskView } from "./views/TaskView";
 import "./App.css";
 
 export type Route =
   | { view: "bot"; botId: number }
+  | { view: "task"; taskId: number }
   | { view: "board"; projectId: number }
   | { view: "issue"; issueId: number }
   | { view: "forget"; botId?: number }
@@ -34,8 +36,8 @@ function Shell() {
   useEffect(() => {
     const go = (link: string | null) => {
       if (link === "herness://stats") return setRoute({ view: "stats" });
-      const m = link?.match(/^herness:\/\/(issue|bot)\/(\d+)/);
-      if (m) setRoute(m[1] === "issue" ? { view: "issue", issueId: +m[2] } : { view: "bot", botId: +m[2] });
+      const m = link?.match(/^herness:\/\/(issue|bot|task)\/(\d+)/);
+      if (m) setRoute(m[1] === "issue" ? { view: "issue", issueId: +m[2] } : m[1] === "task" ? { view: "task", taskId: +m[2] } : { view: "bot", botId: +m[2] });
     };
     const a = onNavigate((n) => go(n.kind === "stats" ? "herness://stats" : `herness://${n.kind}/${n.id}`));
     const b = onToast((n) => toast.push({ title: n.title, body: n.body, kind: "info", onClick: () => go(n.link) }));
@@ -83,13 +85,15 @@ function Shell() {
       </nav>
       <main className="main">
         {route.view === "home" && <Home bots={bots.data ?? []} projects={projects.data ?? []} onNewBot={() => setNewBot(true)} onNewProject={() => setNewProject(true)} />}
-        {route.view === "bot" && <BotView key={route.botId} botId={route.botId} onChanged={bots.reload} onForget={() => setRoute({ view: "forget", botId: route.botId })} onDeleted={() => { bots.reload(); setRoute({ view: "home" }); }} />}
+        {route.view === "bot" && <BotView key={route.botId} botId={route.botId} onChanged={bots.reload} onOpenTask={(taskId) => setRoute({ view: "task", taskId })} onForget={() => setRoute({ view: "forget", botId: route.botId })} onDeleted={() => { bots.reload(); setRoute({ view: "home" }); }} />}
+        {route.view === "task" && <TaskView key={route.taskId} taskId={route.taskId} bots={bots.data ?? []} projects={projects.data ?? []} onOpenBot={(botId) => setRoute({ view: "bot", botId })} />}
         {route.view === "board" && <Board key={route.projectId} projectId={route.projectId} bots={bots.data ?? []} onOpen={(issueId) => setRoute({ view: "issue", issueId })} onChanged={projects.reload} onDeleted={() => { projects.reload(); setRoute({ view: "home" }); }} />}
         {route.view === "issue" && <IssueDetail key={route.issueId} issueId={route.issueId} onBack={(projectId) => setRoute({ view: "board", projectId })} />}
         {route.view === "forget" && <ForgetView bots={bots.data ?? []} initialBotId={route.botId} />}
         {route.view === "stats" && <StatsView bots={bots.data ?? []} projects={projects.data ?? []} />}
         {route.view === "settings" && <SettingsView />}
       </main>
+      <TaskTray bots={bots.data ?? []} openTaskId={route.view === "task" ? route.taskId : null} onOpen={(taskId) => setRoute({ view: "task", taskId })} />
       {newBot && (
         <Modal title="New bot" onClose={() => setNewBot(false)}>
           <BotEditor onSaved={(b) => { setNewBot(false); bots.reload(); setRoute({ view: "bot", botId: b.id }); }} />
@@ -109,7 +113,7 @@ function Home({ bots, projects, onNewBot, onNewProject }: { bots: Bot[]; project
   return (
     <div className="page">
       <h2>my-herness</h2>
-      <p className="muted">Persistent bots consume project issues in git worktrees. Pick a bot or project from the sidebar.</p>
+      <p className="muted">Persistent bots orchestrate their work as sub-agent tasks (top right) and consume project issues in git worktrees. Pick a bot or project from the sidebar.</p>
       <div className="row">
         <button onClick={onNewBot}><Icon name="robot" /> New bot</button>
         <button onClick={onNewProject}><Icon name="folder" /> New project</button>

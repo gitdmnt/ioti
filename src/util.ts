@@ -10,6 +10,25 @@ export const fmtMs = (v: number | null | undefined) =>
   v == null ? "—" : v >= 3_600_000 ? `${(v / 3_600_000).toFixed(1)}h` : v >= 60_000 ? `${(v / 60_000).toFixed(1)}m` : v >= 1000 ? `${(v / 1000).toFixed(1)}s` : `${Math.round(v)}ms`;
 export const fmtTime = (ms: number | null | undefined) => (ms == null ? "—" : new Date(ms).toLocaleString());
 export const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e));
+/** Keeps the Enter that commits an IME conversion away from every handler (send, pick, implicit form submit).
+ *  WebKit (the macOS Tauri webview) fires `compositionend` before that keydown, with `isComposing` false and
+ *  keyCode 229, so all three signals are checked. Call once at startup. */
+export function installImeEnterGuard() {
+  let composedAt = -Infinity;
+  window.addEventListener("compositionend", (e) => void (composedAt = e.timeStamp), true);
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      // Only Enter: a 229 keydown also starts a composition, and cancelling that would break typing.
+      if (e.key !== "Enter" && e.code !== "Enter" && e.code !== "NumpadEnter") return;
+      if (!e.isComposing && e.keyCode !== 229 && e.timeStamp - composedAt > 50) return;
+      e.stopImmediatePropagation();
+      // Mid-composition the IME owns the key; afterwards the text is committed, so the default (newline, submit) can go.
+      if (!e.isComposing) e.preventDefault();
+    },
+    true,
+  );
+}
 /** "3h 12m", "4m 05s", "12s"; `ms` ≤ 0 is "now". */
 export const fmtCountdown = (ms: number) => {
   if (ms <= 0) return "now";

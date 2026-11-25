@@ -13,6 +13,8 @@ const KEYS: &[&str] = &[
     "max_concurrent_issues",
     "fallback_models",
     "github_sync_interval_secs",
+    // CoreBots
+    "max_concurrent_tasks",
     // Forget
     "forget_model",
     // StatsNotify

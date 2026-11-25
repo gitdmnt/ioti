@@ -278,6 +278,7 @@ function BudgetsWorkers() {
   const [daily, setDaily, saveDaily] = useSetting<number | null>("budget_daily_usd", null);
   const [monthly, setMonthly, saveMonthly] = useSetting<number | null>("budget_monthly_usd", null);
   const [maxIssues, setMaxIssues, saveMaxIssues] = useSetting<number>("max_concurrent_issues", 2);
+  const [maxTasks, setMaxTasks, saveMaxTasks] = useSetting<number>("max_concurrent_tasks", 4);
   const [sync, setSync, saveSync] = useSetting<number>("github_sync_interval_secs", 300);
   const [fallbacks, , saveFallbacks] = useSetting<string[]>("fallback_models", []);
   const [forgetModel, , saveForgetModel] = useSetting<string | null>("forget_model", null);
@@ -296,6 +297,7 @@ function BudgetsWorkers() {
         <h4>Workers</h4>
         <div className="row">
           <label>Max concurrent issues (all projects)<input type="number" min={1} value={maxIssues} onChange={(e) => setMaxIssues(+e.target.value)} onBlur={() => saveMaxIssues()} /></label>
+          <label>Max concurrent sub-agent tasks (all bots; applies after restart)<input type="number" min={1} value={maxTasks} onChange={(e) => setMaxTasks(+e.target.value)} onBlur={() => saveMaxTasks()} /></label>
           <label>GitHub sync interval (s)<input type="number" min={30} value={sync} onChange={(e) => setSync(+e.target.value)} onBlur={() => saveSync()} /></label>
         </div>
         <div>

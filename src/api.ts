@@ -58,7 +58,8 @@ export type CoreEvent =
   | { type: "issue_changed"; issue_id: number; project_id: number; state: string }
   | ({ type: "notification" } & Notification)
   | { type: "badge"; count: number }
-  | { type: "forget_changed"; job_id: number; state: string };
+  | { type: "forget_changed"; job_id: number; state: string }
+  | { type: "task_changed"; task_id: number; bot_id: number; status: TaskStatus };
 
 export type LoginUiEvent =
   | { type: "open_url"; provider: string; url: string }
@@ -67,7 +68,7 @@ export type LoginUiEvent =
   | { type: "prompt_closed"; provider: string; id: number }
   | { type: "done"; provider: string };
 
-export type Navigate = { kind: "issue" | "bot"; id: number } | { kind: "stats"; id: null };
+export type Navigate = { kind: "issue" | "bot" | "task"; id: number } | { kind: "stats"; id: null };
 
 export const onCoreEvent = (f: (e: CoreEvent) => void): Promise<UnlistenFn> => listen<CoreEvent>("core-event", (e) => f(e.payload));
 export const onToast = (f: (n: Notification) => void): Promise<UnlistenFn> => listen<Notification>("toast", (e) => f(e.payload));
@@ -92,6 +93,15 @@ export interface Memory {
 }
 export interface Routine { id: number; bot_id: number; cron: string; prompt: string; enabled: boolean; last_run_at: number | null }
 export interface RoutineInput { bot_id: number; cron: string; prompt: string; enabled: boolean }
+
+/** A sub-agent task delegated by a bot's orchestrator. `instruction` = first user message; `result` = last assistant text. */
+export type TaskStatus = "queued" | "thinking" | "working" | "done" | "failed" | "cancelled";
+export const isTaskActive = (s: TaskStatus) => s === "queued" || s === "thinking" || s === "working";
+export interface Task {
+  id: number; bot_id: number; thread_id: number; project_id: number | null; title: string; model: string; status: TaskStatus;
+  note: string; percent: number | null; instruction: string; result: string | null; activity: string | null;
+  created_at: number; updated_at: number; finished_at: number | null;
+}
 
 // ---------- projects / issues ----------
 export interface Project {
@@ -164,6 +174,10 @@ export const api = {
   routineCreate: (input: RoutineInput) => invoke<Routine>("routine_create", { input }),
   routineUpdate: (id: number, input: RoutineInput) => invoke<Routine>("routine_update", { id, input }),
   routineDelete: (id: number) => invoke<void>("routine_delete", { id }),
+  tasksList: (botId: number | null, includeFinished: boolean) => invoke<Task[]>("tasks_list", { botId, includeFinished }),
+  taskGet: (id: number) => invoke<Task>("task_get", { id }),
+  taskSend: (id: number, text: string) => invoke<void>("task_send", { id, text }),
+  taskCancel: (id: number) => invoke<void>("task_cancel", { id }),
 
   projectsList: () => invoke<Project[]>("projects_list"),
   projectGet: (id: number) => invoke<Project>("project_get", { id }),

@@ -41,10 +41,11 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
     })
 }
 
-/// Spawns every core background task (bots runtime, routines, scheduler, notify escalation + badge, OTLP export).
+/// Spawns every core background task (bots + tasks runtime, routines, scheduler, notify escalation + badge, OTLP export).
 fn start_core(core: Arc<Core>) {
     tauri::async_runtime::spawn(async move {
         core_lib::bots::start(core.clone());
+        core_lib::tasks::start(core.clone());
         core_lib::routines::start(core.clone());
         core_lib::scheduler::start(core.clone());
         core_lib::stats::start_otlp(core.clone());

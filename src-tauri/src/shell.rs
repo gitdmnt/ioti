@@ -61,7 +61,7 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     }
 }
 
-/// `herness://issue/<id>`, `herness://bot/<id>`, `herness://stats`.
+/// `herness://issue/<id>`, `herness://bot/<id>`, `herness://task/<id>`, `herness://stats`.
 pub fn parse_link(url: &str) -> Option<Navigate> {
     let rest = url.strip_prefix("herness://")?.trim_end_matches('/');
     if rest == "stats" {
@@ -71,7 +71,7 @@ pub fn parse_link(url: &str) -> Option<Navigate> {
         });
     }
     let (kind, id) = rest.split_once('/')?;
-    if kind != "issue" && kind != "bot" {
+    if !matches!(kind, "issue" | "bot" | "task") {
         return None;
     }
     Some(Navigate {
@@ -215,6 +215,8 @@ mod tests {
         assert_eq!((n.kind.as_str(), n.id), ("issue", Some(12)));
         let n = parse_link("herness://bot/3/").unwrap();
         assert_eq!((n.kind.as_str(), n.id), ("bot", Some(3)));
+        let n = parse_link("herness://task/7").unwrap();
+        assert_eq!((n.kind.as_str(), n.id), ("task", Some(7)));
         assert_eq!(parse_link("herness://stats").unwrap().id, None);
         assert!(parse_link("herness://foo/1").is_none());
         assert!(parse_link("https://issue/1").is_none());
