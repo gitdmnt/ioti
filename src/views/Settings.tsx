@@ -90,12 +90,12 @@ function Providers() {
             <div key={p.id} className="row provider-row">
               <b className="grow">{p.name}</b>
               {s ? (
-                <span className="ok small"><Icon name="check" /> {s.email ?? t.settings.loggedIn}{s.expires_at && `${t.common.sep}${t.settings.tokenUntil(fmtTime(s.expires_at))}`}</span>
+                <span className="small"><Icon name="check" /> {s.email ?? t.settings.loggedIn}{s.expires_at && `${t.common.sep}${t.settings.tokenUntil(fmtTime(s.expires_at))}`}</span>
               ) : (
                 <span className="muted small">{t.settings.notLoggedIn}</span>
               )}
               <button disabled={busy != null} onClick={() => login(p.id, p.name, p.warning)}><Icon name="sign-in-alt" /> {busy === p.id ? t.settings.waitingBrowser : s ? t.settings.relogin : t.settings.login}</button>
-              {s && <button className="ghost danger" onClick={() => attempt(async () => { await api.authRemove(p.id); status.reload(); }, toast.error)}><Icon name="sign-out-alt" /> {t.settings.logout}</button>}
+              {s && <button className="ghost" onClick={() => attempt(async () => { await api.authRemove(p.id); status.reload(); }, toast.error)}><Icon name="sign-out-alt" /> {t.settings.logout}</button>}
             </div>
           );
         })}
@@ -124,7 +124,7 @@ function Providers() {
           { h: t.settings.colSource, f: (r) => (r.source === "env" ? `env ${r.env_var ?? ""}` : r.source) },
           { h: t.settings.colAccount, f: (r) => r.email ?? "" },
           { h: t.settings.colExpires, f: (r) => (r.expires_at ? fmtTime(r.expires_at) : "") },
-          { h: "", f: (r) => r.source !== "env" && <button className="ghost danger small" aria-label={t.settings.removeCredential(r.provider)} title={t.common.delete} onClick={() => attempt(async () => { await api.authRemove(r.provider); status.reload(); }, toast.error)}><Icon name="trash" /></button> },
+          { h: "", f: (r) => r.source !== "env" && <button className="ghost small" aria-label={t.settings.removeCredential(r.provider)} title={t.common.delete} onClick={() => attempt(async () => { await api.authRemove(r.provider); status.reload(); }, toast.error)}><Icon name="trash" /></button> },
         ]} />
       </div>
     </>
@@ -158,7 +158,7 @@ function CustomModels() {
           { h: "", f: (r) => (
             <span className="row">
               <button className="ghost small" aria-label={t.settings.editModel} title={t.common.edit} onClick={() => setM(r)}><Icon name="pencil" /></button>
-              <button className="ghost danger small" aria-label={t.settings.removeModel} title={t.common.delete} onClick={() => attempt(async () => { await api.customModelRemove(`${r.provider}/${r.id}`); list.reload(); }, toast.error)}><Icon name="trash" /></button>
+              <button className="ghost small" aria-label={t.settings.removeModel} title={t.common.delete} onClick={() => attempt(async () => { await api.customModelRemove(`${r.provider}/${r.id}`); list.reload(); }, toast.error)}><Icon name="trash" /></button>
             </span>
           ) },
         ]} />

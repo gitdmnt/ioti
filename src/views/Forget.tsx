@@ -93,7 +93,7 @@ function JobPanel({ job, onChanged }: { job: ForgetJob; onChanged: () => void })
             <div className="spacer" />
             <button className="ghost" onClick={() => attempt(async () => { await api.forgetDiscard(job.id); onChanged(); }, toast.error)}><Icon name="cross-small" /> {t.forget.discard}</button>
             <button
-              className="danger"
+              className="primary"
               disabled={!preview.data?.length}
               onClick={() => toast.ask(t.forget.confirmApply).then((ok) => ok && attempt(async () => { await api.forgetApply(job.id); onChanged(); }, toast.error))}
             >
@@ -125,7 +125,7 @@ function JobPanel({ job, onChanged }: { job: ForgetJob; onChanged: () => void })
             <Kpi label={t.forget.residualHits} v={job.audit.residual_hits} bad={job.audit.residual_hits > 0} />
           </div>
           {job.residuals.length === 0 ? (
-            <p className="ok"><Icon name="check-circle" /> {t.forget.noResiduals}</p>
+            <p><Icon name="check-circle" /> {t.forget.noResiduals}</p>
           ) : (
             <ul>
               {job.residuals.map((r, n) => <li key={n}>{r.kind}{r.id != null && ` #${r.id}`}{r.path && ` ${r.path}`}</li>)}

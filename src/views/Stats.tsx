@@ -176,7 +176,7 @@ function Cache({ filter, fkey }: P) {
                 { h: t.stats.colWhen, f: (r) => fmtTime(r.ts) },
                 { h: t.stats.colThread, f: (r) => r.thread_id },
                 { h: t.stats.colGap, f: (r) => fmtMs(r.gap_ms), num: true },
-                { h: t.stats.colWarm, f: (r) => (r.warm ? <span className="ok"><Icon name="check" /> {t.stats.warm}</span> : <span className="error"><Icon name="cross-small" /> {t.stats.cold}</span>) },
+                { h: t.stats.colWarm, f: (r) => (r.warm ? <span><Icon name="check" /> {t.stats.warm}</span> : <span className="muted"><Icon name="cross-small" /> {t.stats.cold}</span>) },
               ]} />
             </div>
           </div>

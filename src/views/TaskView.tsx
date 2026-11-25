@@ -212,7 +212,7 @@ export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number
         {tk.percent != null && <Progress percent={tk.percent} />}
         <div className="spacer" />
         {active && (
-          <button className="danger" onClick={() => attempt(() => api.taskCancel(tk.id), toast.error)}><Icon name="stop-circle" /> {t.common.cancel}</button>
+          <button onClick={() => attempt(() => api.taskCancel(tk.id), toast.error)}><Icon name="stop-circle" /> {t.common.cancel}</button>
         )}
       </header>
       <details className="card instruction" open>

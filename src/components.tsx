@@ -42,7 +42,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <p className="pre">{question.message}</p>
           <div className="row end">
             <button className="ghost" onClick={() => answer(false)}>{t.common.cancel}</button>
-            <button className="danger" autoFocus onClick={() => answer(true)}>{t.common.ok}</button>
+            <button className="primary" autoFocus onClick={() => answer(true)}>{t.common.ok}</button>
           </div>
         </Modal>
       )}
@@ -226,7 +226,7 @@ export function AvatarInput({ value, name, onChange }: { value: string; name: st
           <div className="col">
             <div className="row">
               <button type="button" onClick={() => fileInput.current?.click()}><Icon name="picture" /> {t.avatar.choose}</button>
-              {isImageAvatar(value) && <button type="button" className="ghost danger" onClick={() => onChange("")}><Icon name="trash" /> {t.common.remove}</button>}
+              {isImageAvatar(value) && <button type="button" className="ghost" onClick={() => onChange("")}><Icon name="trash" /> {t.common.remove}</button>}
             </div>
             <span className="muted small">{t.avatar.dropHint(AVATAR_PX)}</span>
           </div>

@@ -430,7 +430,7 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
       <div className="composer-actions">
         <span className="muted small">{t.transcript.sendHint}</span>
         <span className="spacer" />
-        {onStop && <button type="button" className="danger small" onClick={onStop}><Icon name="stop-circle" /> {t.transcript.stop}</button>}
+        {onStop && <button type="button" className="small" onClick={onStop}><Icon name="stop-circle" /> {t.transcript.stop}</button>}
         <button type="submit" className="small" disabled={!input.trim()}><Icon name="paper-plane" /> {t.transcript.send}</button>
       </div>
       </div>

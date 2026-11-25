@@ -137,7 +137,7 @@ export function MemoryView({ scope }: { scope: Scope }) {
                 className="ghost" aria-label={t.memory.editMemory} title={t.memory.editMemory}
                 onClick={() => setEditing({ id: m.id, text: m.text, title: m.title, note: m.invalidate_note, expires: toLocalInput(m.expires_at) })}
               ><Icon name="pencil" /></button>
-              <button className="ghost danger" aria-label={t.memory.deleteMemory} title={t.memory.deleteMemory} onClick={() => toast.ask(t.memory.confirmDelete).then((ok) => ok && attempt(async () => { await api.memoryDelete(m.id); refresh(); }, toast.error))}><Icon name="trash" /></button>
+              <button className="ghost" aria-label={t.memory.deleteMemory} title={t.memory.deleteMemory} onClick={() => toast.ask(t.memory.confirmDelete).then((ok) => ok && attempt(async () => { await api.memoryDelete(m.id); refresh(); }, toast.error))}><Icon name="trash" /></button>
             </div>
           )}
         </div>
@@ -185,7 +185,7 @@ function TriggerEditor({ memoryId, triggers, onChange }: { memoryId: number; tri
       {triggers.map((tr) => (
         <div key={tr.id} className="row">
           <TriggerTag tr={tr} />
-          <button className="ghost small danger" aria-label={t.memory.removeTrigger} title={t.memory.removeTrigger} onClick={() => attempt(async () => { await api.memoryTriggerDelete(tr.id); onChange(); }, toast.error)}><Icon name="cross-small" /></button>
+          <button className="ghost small" aria-label={t.memory.removeTrigger} title={t.memory.removeTrigger} onClick={() => attempt(async () => { await api.memoryTriggerDelete(tr.id); onChange(); }, toast.error)}><Icon name="cross-small" /></button>
         </div>
       ))}
       <div className="row wrap">

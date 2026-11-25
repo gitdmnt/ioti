@@ -75,12 +75,10 @@ button { cursor: pointer; background: var(--btn); display: inline-flex; align-it
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: 0.45; cursor: default; }
 button.ghost { background: transparent; }
-button.danger, .danger { color: var(--bad); }
 button.small, .small { font-size: 11px; }
 button.small { padding: 2px 6px; }
 .muted { color: var(--muted); }
 .error { color: var(--bad); }
-.ok { color: var(--ok); }
 .link { color: var(--accent); cursor: pointer; }
 .break { word-break: break-all; }
 .tag { display: inline-block; padding: 0 6px; margin: 0 2px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--border); font-size: 11px; }

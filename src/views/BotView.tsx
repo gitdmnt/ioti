@@ -58,7 +58,7 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
           <SoulEditor botId={b.id} />
           <hr />
           <button
-            className="danger"
+            className="primary"
             onClick={() => toast.ask(t.bot.confirmDelete(b.name)).then((ok) => ok && attempt(async () => { await api.botDelete(b.id); clearDraft(`bot:${b.id}`); onDeleted(); }, toast.error))}
           >
             <Icon name="trash" /> {t.bot.deleteBot}
@@ -168,7 +168,7 @@ function Routines({ botId }: { botId: number }) {
           <div className="grow pre">{r.prompt}</div>
           <span className="muted small">{t.bot.lastRun(fmtTime(r.last_run_at))}</span>
           <button className="ghost" onClick={() => setEdit({ id: r.id, input: { bot_id: r.bot_id, cron: r.cron, prompt: r.prompt, enabled: r.enabled } })}><Icon name="pencil" /> {t.common.edit}</button>
-          <button className="ghost danger" onClick={() => attempt(async () => { await api.routineDelete(r.id); list.reload(); }, toast.error)}><Icon name="trash" /> {t.common.delete}</button>
+          <button className="ghost" onClick={() => attempt(async () => { await api.routineDelete(r.id); list.reload(); }, toast.error)}><Icon name="trash" /> {t.common.delete}</button>
         </div>
       ))}
       {list.data?.length === 0 && <p className="muted">{t.bot.noRoutines}</p>}
@@ -316,7 +316,7 @@ function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles:
                 onChange={(effort) => update(n, { effort })}
               />
             </label>}
-            {!isBuiltin(n) && <button type="button" className="ghost danger small" aria-label={t.bot.removeRole(n)} title={t.common.delete} onClick={() => remove(n)}><Icon name="trash" /></button>}
+            {!isBuiltin(n) && <button type="button" className="ghost small" aria-label={t.bot.removeRole(n)} title={t.common.delete} onClick={() => remove(n)}><Icon name="trash" /></button>}
           </div>
         );
       })}
