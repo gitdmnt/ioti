@@ -1,7 +1,5 @@
 //! The report queue (`core_lib::reports`) and the answer forms (`core_lib::forms`) of the task tray.
 
-use std::collections::HashMap;
-
 use core_lib::forms::{self, Answer, Form};
 use core_lib::reports::{self, Entry};
 use tauri::State;
@@ -19,12 +17,6 @@ pub fn reports_list(
     Ok(reports::list(&state.core, bot_id, closed)?)
 }
 
-/// bot id → queued entries (tab badges).
-#[tauri::command]
-pub fn reports_queued_counts(state: State<'_, AppState>) -> Res<HashMap<i64, i64>> {
-    Ok(reports::queued_counts(&state.core)?)
-}
-
 /// Hands one entry (`id`, or the oldest queued) to the bot's main thread, which starts a bot turn.
 /// None when nothing is queued.
 #[tauri::command]
@@ -34,6 +26,12 @@ pub async fn report_hand_over(
     id: Option<i64>,
 ) -> Res<Option<Entry>> {
     Ok(reports::hand_over(&state.core, bot_id, id)?)
+}
+
+/// Puts a taken entry back to queued ("later") and withdraws its open answer forms.
+#[tauri::command]
+pub async fn report_release(state: State<'_, AppState>, id: i64) -> Res<Entry> {
+    Ok(reports::release(&state.core, None, id)?)
 }
 
 #[tauri::command]

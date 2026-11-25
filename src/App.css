@@ -228,20 +228,13 @@ select[multiple] { min-height: 90px; }
 .task-row.active { background: var(--active); }
 .task-row.finished { opacity: 0.55; }
 
-/* Report queue (Tasks tab): flat rows under one head line; the raw entry unfolds in place. */
-.queue { display: flex; flex-direction: column; gap: 4px; }
-.queue-entry { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
-.queue-entry > summary { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; cursor: pointer; list-style: none; }
-.queue-entry > summary::-webkit-details-marker { display: none; }
-.queue-entry > summary::before { content: "▸"; font-size: 10px; color: var(--muted); }
-.queue-entry[open] > summary::before { content: "▾"; }
-.queue-entry.queued { border-color: var(--accent); }
-.queue-entry.resolved, .queue-entry.dismissed { opacity: 0.7; }
-.queue-entry > pre { margin: 0; padding: 8px; border-top: 1px solid var(--border); max-height: 50vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+/* Report queue rows in the task tray; their quiet actions (put back, dismiss) show on hover or focus. */
 .queue-row.queued { border-color: var(--accent); }
 .queue-row.taken { opacity: 0.7; }
-.queue-history > summary { cursor: pointer; padding: 2px 0; }
-.queue-history[open] { display: flex; flex-direction: column; gap: 4px; }
+.row-actions { display: flex; visibility: hidden; }
+.queue-row:hover .row-actions, .queue-row:focus-within .row-actions { visibility: visible; }
+.row-actions button { padding: 0 3px; border: 0; color: var(--muted); }
+.row-actions button:hover { color: var(--fg); }
 .tab-badge { display: inline-block; min-width: 16px; padding: 0 5px; margin-left: 4px; border-radius: 8px; background: var(--accent); color: var(--panel); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 .task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .task-row .meter { width: 100%; height: 4px; }
