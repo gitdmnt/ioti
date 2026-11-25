@@ -99,6 +99,7 @@ debug ビルドでは Keychain の許可ダイアログを避けるため、0600
 M0 から M7 と M9 は実装済みである。
 M10 (記憶 v2) は P1 (可視性、トリガー、予算)、P2 (統合、`consolidate.rs`)、P3 (`invalidate_note` の判定、`invalidate.rs`、記憶ビューの拡充) を実装した。
 M11 (モデルのロール、`roles.rs`) は実装済みで、タスクは `role` でモデルと reasoning effort を選ぶ。
+ロールは Bot ごとに持ち (`bots.model_roles`、Bot の編集画面で設定する)、`default` ロールのモデルは Bot のモデルそのものである。Bot 自身のターンは `default`、裏で走る記憶の呼び出しは `smol` のモデルと effort を使う。
 M8 (画像生成) は未着手で、ユーザーから依頼があったときに始める。
 
 ### 実環境で確認していないこと

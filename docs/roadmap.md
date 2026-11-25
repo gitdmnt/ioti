@@ -335,7 +335,7 @@ LLM を使わずに機械が判定する無効化の条件である。
 - Bot の会話が1時間以上止まっていて、pending が立っているか pinned が予算の 80% を超えているときも走らせる。5分ごとに確認し、Bot のキューに積む。そのときキャッシュは冷えているので、凍結したプレフィックスを捨て、次のターンで同じエポックのまま描き直す。
 - 同じ条件で何度も走らないように抑える。pending のときは、失敗の後も含めて1時間に1回までしか走らせない。pending でなく予算を超えているだけのときは、前回の統合の後に会話が動いた場合だけ走らせる。前回の時刻は統合が残す記憶の `created_at` と、プロセス内で最後に試みた時刻から取る。
 - 「今すぐ統合」は `bots::consolidate` (Tauri コマンド `memory_consolidate`) で、Bot のキューに積んで結果を待つ。実行中のターンと、その後の記憶の処理が終わってから走る。プレフィックスはアイドル時と同じく描き直す。
-- モデルは設定 `memory_model` で選ぶ (未設定ならロール `smol`、それも未設定なら `default`、最後に Bot のモデル)。解決は `consolidate::model` の1か所にまとめた。
+- モデルと effort は Bot のロール `smol` で決まる (未設定のフィールドは `default`、つまり Bot のモデル)。設定 `memory_model` を入れると、モデルだけを上書きし、effort は `smol` のものを使う。解決は `consolidate::model` の1か所にまとめた。
 - 入力は Bot と担当する project ごとの pinned と indexed (indexed は新しい 150 件まで)、Bot の search のうち stale のものと失効したもの、pinned と indexed の title と FTS で関連する search のもの (合わせて 30 件まで) である。区分ごとに pinned の使用量と予算を添える。`invalidate_note` があれば添え、条件が満たされたと読めるものは expire か rewrite させる。本文は 2,000 文字で切り、切った記憶は merge と rewrite の対象にできない。
 - 操作は merge、rewrite、set_title、demote、promote、expire で、提示した id だけを対象にできる。demote と promote は向きが逆なら拒否し、visibility を省くと1段だけ動かす。expire は search への降格である。merge は同じ区分の記憶だけをまとめられる。
 - 物理削除はしない。merge でまとめられた側は search に降格し、title を `merged into #<id>: <元の title>` に変える。本文はそのまま残る。
@@ -376,10 +376,14 @@ LLM を使わずに機械が判定する無効化の条件である。
 ロールがモデルと reasoning effort を決める。
 実装は `roles.rs` にある。
 
-- 設定 `model_roles` は、ロール名から `{model, effort}` への JSON の表である。組み込みのロールは `default`、`slow` (強く深く考える)、`smol` (安く速い)、`image` (M8 用で、まだ使っていない) で、ユーザーが任意のロールを足せる。
-- フィールドごとに解決する。ロールのフィールドが未設定なら `default` の値を使い、`default` のモデルも未設定なら Bot のモデルを使う。effort は最後まで未設定なら reasoning を要求しない。表にない独自のロール名はエラーにし、使えるロールの一覧を返す。
-- `task_create` は任意の引数 `role` を取る。`model` を明示したらロールのモデルより優先し、effort はロールのものを使う。どちらもなければ `default` として扱う。タスクには解決した結果を保存する (`tasks.role`、`tasks.effort`、`tasks.model`)。ロールの設定を後で変えても、作成済みのタスクは変わらない。
-- `task_create` の説明文に、設定したロールの一覧 (名前、モデル、effort) を入れる。ツールの定義はキャッシュされるプレフィックスに入るが、ロールはめったに変わらないので許容した。
+- ロールは Bot ごとに持つ。`bots.model_roles` 列に、ロール名から `{model, effort}` への JSON の表を入れる (既存 DB は `ADDED_COLUMNS` で追加する)。表は小さく、編集画面で丸ごと保存し、Bot を消せば一緒に消えるので、別テーブルにせず列にした。組み込みのロールは `default`、`slow` (強く深く考える)、`smol` (安く速い)、`image` (M8 用で、まだ使っていない) で、ユーザーが任意のロールを足せる。
+- `default` ロールのモデルは Bot のモデル (`bots.model`) そのものである。表の `default` にはモデルを保存せず (保存時に `bots.model` へ移す)、effort だけを持つ。二か所に同じ値を設定させないためと、既存の列やトレイのモデル表示をそのまま使えるためである。
+- フィールドごとに解決する。ロールのフィールドが未設定なら `default` の値を使うので、モデルは最後に Bot のモデルになる。effort は最後まで未設定なら reasoning を要求しない。表にない独自のロール名はエラーにし、使えるロールの一覧を返す。
+- Bot 自身のターンは `default` ロールで動く。モデルは Bot のモデル、effort は `default` の effort である。キャッシュを温める1トークンの呼び出しだけは reasoning を付けない (Anthropic の thinking の予算は max_tokens より小さくないといけないため。`ponytail:` を付けた)。
+- `task_create` は任意の引数 `role` を取り、作成した Bot の表で解決する。`model` を明示したらロールのモデルより優先し、effort はロールのものを使う。どちらもなければ `default` として扱う。タスクには解決した結果を保存する (`tasks.role`、`tasks.effort`、`tasks.model`)。ロールの設定を後で変えても、作成済みのタスクは変わらない。
+- `task_create` の説明文に、呼び出した Bot のロールの一覧 (名前、モデル、effort) を入れる。ツールの定義はキャッシュされるプレフィックスに入るが、変わるのは Bot を編集したときだけなので許容した。
+- プロジェクトの worker とレビュアーは、リードの Bot の `default` ロールを使う。モデルは従来どおり `worker_model`、なければリードの Bot のモデルで、effort はリードの Bot の `default` の effort を付ける。リードの Bot がいないプロジェクトでは effort を付けない。忘却の呼び出しは `forget_model` か Bot のモデルのままで、ロールは使わない。
+- 以前のグローバルの設定 `model_roles` は、起動時の移行で各 Bot の表 (まだ表がない Bot) に写し、設定は消す。設定の「model roles」タブも消した。グローバルの `default` のモデルは写さない (各 Bot のモデルが `default` になる)。Bot のモデルと違うときは、それを引き継いでいたロール (`slow`、`smol`、`image` と、モデル未設定の独自ロール) にそのモデルを書き込み、解決結果が変わらないようにした。ただし、ロールを指定しないタスクは Bot のモデルで動くようになる。
 - effort は router の `StreamOptions.reasoning` (`low`、`medium`、`high`) で送る。provider ごとの扱いは次のとおりで、カタログで reasoning に対応しないモデルでは無視する。
 
 | wire | effort の送り方 |
@@ -392,18 +396,19 @@ LLM を使わずに機械が判定する無効化の条件である。
 | Bedrock | `genai` の `ReasoningEffort` |
 | Ollama | 送らない |
 
-- 裏で走る LLM 呼び出しのうち、更新パスと `invalidate_note` の判定は `smol` のモデルを使う。どちらも独自のプロンプトで、Bot のキャッシュを共有しないためである。統合は `memory_model` が未設定なら `smol` を使う。圧縮は温まったプレフィックスのキャッシュを再利用するので、ターンのモデルのままにした。
-- 忘却：`tasks.role` は設定の表にある名前、`tasks.effort` は列挙値で、会話の本文を含まないので忘却の対象にしない。
+- 裏で走る LLM 呼び出しのうち、更新パス、`invalidate_note` の判定、統合は、その Bot の `smol` のモデルと effort を使う。どれも独自のプロンプトで、Bot のキャッシュを共有しないためである。統合では `memory_model` を設定するとモデルだけを上書きする。effort を付けるときは、答えの上限に thinking の分 (low 4,096、medium 10,240、high 24,576) を足した max_tokens にする (`roles::background_opts`)。圧縮は温まったプレフィックスのキャッシュを再利用するので、ターンのモデルのままにした。
+- 忘却：`tasks.role` と `bots.model_roles` のロール名はユーザーが付けた設定の名前、effort は列挙値で、会話の本文を含まないので忘却の対象にしない。
 
 #### タスク
 
-- [x] `roles.rs` (設定 `model_roles`、解決、`task_create` の説明文)
+- [x] `roles.rs` (解決、`task_create` の説明文)
 - [x] `tasks.role` と `tasks.effort` の列 (既存 DB は `ADDED_COLUMNS` で追加する)、effort をエージェントループの `StreamOptions` に渡す
 - [x] `task_create` の `role` 引数と、結果の文への role、model、effort の表示
-- [x] UI：設定の「model roles」タブ (既存のモデルピッカーと effort の選択、独自ロールの追加と削除)。タスクの画面と右側の一覧に role、model、effort を出す
+- [x] UI：タスクの画面と右側の一覧に role、model、effort を出す
 - [x] 更新パス、`invalidate_note` の判定、統合の既定を `smol` にした
-- [ ] 裏で走る呼び出しに `smol` の effort を渡す (いまはモデルだけを使い、reasoning は要求しない。`ponytail:` を付けた)
-- [ ] Bot 自身のターンに effort を設定できるようにするか (いまは reasoning を要求しない)
+- [x] ロールを Bot ごとにする (`bots.model_roles`、起動時にグローバルの設定から移行)。UI は Bot の編集画面のロールの表 (既存のモデルピッカーと effort の選択、独自ロールの追加と削除。`default` の行のモデルが Bot のモデル)
+- [x] Bot 自身のターンと、リードの Bot がいるプロジェクトの worker に `default` の effort を付ける
+- [x] 裏で走る呼び出し (更新パス、`invalidate_note` の判定、統合) に `smol` の effort を渡す
 - [ ] M8 で `image` ロールをアバター生成の既定モデルに使う
 - [ ] 実際のプロバイダでの確認 (特に Anthropic の adaptive thinking と Codex の reasoning effort)
 
