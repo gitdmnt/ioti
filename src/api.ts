@@ -54,7 +54,7 @@ export type StreamEvent =
 
 // ---------- core events ----------
 export type NotificationKind =
-  | "issue_done" | "issue_failed" | "needs_input" | "review_ready" | "budget_exceeded" | "quota_low" | "quota_exhausted" | "routine_result" | "long_task_done";
+  | "issue_done" | "issue_failed" | "needs_input" | "review_ready" | "budget_exceeded" | "quota_low" | "quota_exhausted" | "routine_result" | "long_task_done" | "disk_low";
 export interface Notification {
   kind: NotificationKind; title: string; body: string; link: string | null; issue_id: number | null; bot_id: number | null;
 }

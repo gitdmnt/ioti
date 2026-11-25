@@ -35,6 +35,8 @@ const KEYS: &[&str] = &[
     "notify_routes",
     "escalate_after_min",
     "quota_low_threshold",
+    // Warn when a repo's target dir exceeds this many GB (default 20, 0 = off), see target_size
+    "target_size_warn_gb",
     // Subscription usage endpoint poll interval in minutes (default 10, 0 = at start only), see commands::stats::start_quota_poll
     "quota_poll_min",
     "budget_daily_usd",

@@ -197,8 +197,8 @@ function CustomModels() {
 }
 
 // ---------- notifications ----------
-const KINDS: NotificationKind[] = ["issue_done", "issue_failed", "needs_input", "review_ready", "budget_exceeded", "quota_low", "quota_exhausted", "routine_result", "long_task_done"];
-const DISCORD_BY_DEFAULT = new Set<NotificationKind>(["issue_done", "issue_failed", "needs_input", "review_ready", "budget_exceeded", "quota_low", "quota_exhausted"]);
+const KINDS: NotificationKind[] = ["issue_done", "issue_failed", "needs_input", "review_ready", "budget_exceeded", "quota_low", "quota_exhausted", "routine_result", "long_task_done", "disk_low"];
+const DISCORD_BY_DEFAULT = new Set<NotificationKind>(["issue_done", "issue_failed", "needs_input", "review_ready", "budget_exceeded", "quota_low", "quota_exhausted", "disk_low"]);
 type Channel = "os" | "discord";
 type Routes = Partial<Record<NotificationKind, Channel[]>>;
 
@@ -208,6 +208,7 @@ function Notifications() {
   const [escalate, setEscalate, saveEscalate] = useSetting<number>("escalate_after_min", 15);
   const [quotaLow, setQuotaLow, saveQuotaLow] = useSetting<number>("quota_low_threshold", 0.9);
   const [quotaPoll, setQuotaPoll, saveQuotaPoll] = useSetting<number>("quota_poll_min", 10);
+  const [targetWarn, setTargetWarn, saveTargetWarn] = useSetting<number>("target_size_warn_gb", 20);
   const [testing, setTesting] = useState<string | null>(null);
   const toast = useToast();
 
@@ -265,6 +266,7 @@ function Notifications() {
           <label>{t.settings.escalate}<input type="number" min={1} value={escalate} onChange={(e) => setEscalate(+e.target.value)} onBlur={() => saveEscalate()} /></label>
           <label>{t.settings.quotaLow}<input type="number" min={0} max={1} step={0.05} value={quotaLow} onChange={(e) => setQuotaLow(+e.target.value)} onBlur={() => saveQuotaLow()} /></label>
           <label>{t.settings.quotaPoll}<input type="number" min={0} value={quotaPoll} onChange={(e) => setQuotaPoll(+e.target.value)} onBlur={() => saveQuotaPoll()} /></label>
+          <label>{t.settings.targetWarn}<input type="number" min={0} value={targetWarn} onChange={(e) => setTargetWarn(+e.target.value)} onBlur={() => saveTargetWarn()} /></label>
         </div>
       </div>
     </>

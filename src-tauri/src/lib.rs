@@ -49,6 +49,7 @@ fn start_core(core: Arc<Core>) {
         core_lib::routines::start(core.clone());
         core_lib::scheduler::start(core.clone());
         core_lib::stats::start_otlp(core.clone());
+        core_lib::target_size::start(core.clone());
         core_lib::notify::start(core);
     });
 }
