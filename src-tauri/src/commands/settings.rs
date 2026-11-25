@@ -31,6 +31,9 @@ const KEYS: &[&str] = &[
     "discord_webhook_url",
     "notify_routes",
     "quota_low_threshold",
+    // Discord per bot: allowed user ids and server mentions, see core_lib::discord::CONFIG_KEY (the token
+    // is in the credential store, not here)
+    "discord_bots",
     // Warn when a repo's target dir exceeds this many GB (default 20, 0 = off), see target_size
     "target_size_warn_gb",
     // Subscription usage endpoint poll interval in minutes (default 10, 0 = at start only), see commands::stats::start_quota_poll
@@ -92,5 +95,6 @@ mod tests {
         assert!(super::KEYS.contains(&core_lib::persona::USER_MAX_KEY));
         assert!(super::KEYS.contains(&core_lib::i18n::LANG_KEY));
         assert!(super::KEYS.contains(&core_lib::worktree::ROOT_KEY));
+        assert!(super::KEYS.contains(&core_lib::discord::CONFIG_KEY));
     }
 }

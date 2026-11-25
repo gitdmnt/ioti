@@ -32,7 +32,9 @@ pub fn bot_create(state: State<'_, AppState>, input: BotInput) -> Res<Bot> {
 
 #[tauri::command]
 pub fn bot_update(state: State<'_, AppState>, id: i64, input: BotInput) -> Res<Bot> {
-    Ok(bots::update(&state.core, id, &input)?)
+    let bot = bots::update(&state.core, id, &input)?;
+    core_lib::discord::bot_updated(&state.core, id);
+    Ok(bot)
 }
 
 #[tauri::command]

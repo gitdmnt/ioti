@@ -128,7 +128,7 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
     })
 }
 
-/// Spawns every core background task (bots + tasks runtime, routines, notify alerts + badge, OTLP export).
+/// Spawns every core background task (bots + tasks runtime, routines, Discord, notify alerts + badge, OTLP export).
 /// The one-time project backfill runs first, so no task reopens on a stale project.
 fn start_core(core: Arc<Core>) {
     tauri::async_runtime::spawn(async move {
@@ -152,6 +152,7 @@ fn start_core(core: Arc<Core>) {
         core_lib::routines::start(core.clone());
         core_lib::stats::start_otlp(core.clone());
         core_lib::target_size::start(core.clone());
+        core_lib::discord::start(core.clone());
         core_lib::notify::start(core);
     });
 }

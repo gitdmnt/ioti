@@ -1,6 +1,7 @@
 //! Tauri commands. Names are flat (`area_action`) because Tauri keys commands by function name.
 
 mod bots;
+mod discord;
 mod forget;
 mod images;
 mod projects;
@@ -76,6 +77,10 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             bots::routine_create,
             bots::routine_update,
             bots::routine_delete,
+            discord::discord_status,
+            discord::discord_token_set,
+            discord::discord_token_remove,
+            discord::discord_reconnect,
             tasks::tasks_list,
             tasks::task_get,
             tasks::task_send,
