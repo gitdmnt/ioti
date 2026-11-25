@@ -20,6 +20,7 @@ pub struct AppState {
 fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
     let dir = app.path().app_data_dir()?;
     std::fs::create_dir_all(&dir)?;
+    router::auth::codex_version::init(&dir);
     // A denied Keychain must not stop the app: run with an in-memory store and tell the user.
     let (auth, auth_error) = match AuthStore::open(&dir.join("auth.json")) {
         Ok(store) => (store, None),
