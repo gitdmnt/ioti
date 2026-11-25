@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IOTI デザインテーマ案　震電</title>
+<!-- 静的なモックアップ。ビルド不要。提案フォントだけ Google Fonts から読み、オフラインでは macOS のフォントで代用する。
+     URL の末尾に #dark / #light で配色、#tasks で右のタスク一覧、#shot で左下の切り替えを隠す。 -->
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* 共通の骨組み (配置だけ)。見た目は下のテーマ部分で決める */
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--ui);font-size:var(--fs);line-height:1.5;overflow:hidden;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none;cursor:pointer}
+h1,h2,h3,p{margin:0}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+svg.i{width:1.08em;height:1.08em;fill:none;stroke:currentColor;stroke-width:var(--isw);stroke-linecap:var(--icap);stroke-linejoin:var(--icap);flex-shrink:0}
+code,pre{font-family:var(--mono)}
+pre{margin:0;white-space:pre-wrap;word-break:break-word}
+.grow{flex:1;min-width:0}
+.el{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app{display:flex;height:100vh}
+.side{width:236px;flex-shrink:0;display:flex;flex-direction:column;overflow-y:auto}
+.sec{display:flex;align-items:center;justify-content:space-between}
+.bot{display:flex;align-items:center;min-width:0}
+.bt{display:flex;flex-direction:column;min-width:0}
+.bt b,.bt small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.av{position:relative;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;user-select:none}
+.av>i{position:absolute;display:flex;align-items:center;justify-content:center;font-style:normal}
+.q{display:grid;grid-template-columns:30px 1fr 34px 62px;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.qv,.qt{text-align:right;white-space:nowrap}
+.meter{position:relative;display:inline-block;vertical-align:middle}
+.meter>span{display:block;height:100%}
+.meter>i{position:absolute}
+.meter>b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;white-space:nowrap}
+.q .meter{width:100%}
+.nav{display:flex;align-items:center}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+.head{display:flex;align-items:center;flex-shrink:0}
+.tabs{display:flex;align-items:center}
+.doc{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column}
+.doc>*{width:100%;max-width:var(--measure);margin-inline:auto;flex-shrink:0}
+.fold>summary{display:flex;align-items:center;min-width:0;cursor:pointer;list-style:none}
+.fold>summary::-webkit-details-marker{display:none}
+.fold[open]>summary .mk{transform:rotate(90deg)}
+.dur{white-space:nowrap;font-variant-numeric:tabular-nums}
+.diff span{display:block}
+.d-add{background:var(--add-bg);color:var(--add-fg)}
+.d-del{background:var(--del-bg);color:var(--del-fg)}
+table{border-collapse:collapse;width:100%}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.sw{display:inline-block;width:8px;height:8px;background:var(--c);margin-right:7px}
+.pct{display:inline-block;width:38px;text-align:right;font-variant-numeric:tabular-nums}
+.meta{text-align:right}
+.composer{flex-shrink:0}
+.cbox{max-width:var(--measure);margin:0 auto;display:flex;flex-direction:column}
+.cbox textarea{border:0;background:transparent;resize:none;outline:0;width:100%}
+.cact{display:flex;align-items:center;gap:6px}
+.tray{display:flex;flex-shrink:0}
+.panel{width:332px;overflow-y:auto}
+.abar{display:flex;flex-direction:column;flex-shrink:0}
+.abar button{position:relative}
+.abar em{position:absolute;font-style:normal;font-variant-numeric:tabular-nums}
+.fcard{display:flex;flex-direction:column}
+.fcard header{display:flex;flex-direction:column}
+fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;min-width:0}
+legend{padding:0}
+.opt{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;cursor:pointer}
+.opt small{display:block}
+.fcard footer{display:flex;align-items:center;gap:6px}
+.task{display:flex;align-items:flex-start}
+.tt{display:flex;flex-direction:column;min-width:0;flex:1}
+.tt b,.tt small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tt .meter{width:100%}
+.ts{display:inline-flex;justify-content:center;flex-shrink:0}
+.spin{display:inline-block;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.mock{position:fixed;left:8px;bottom:8px;z-index:9;display:flex;align-items:center;gap:2px;padding:3px 6px;background:var(--bg);border:1px solid var(--line);font-size:11px;opacity:.9}
+.mock[hidden]{display:none}
+.mock button{border:0;background:transparent;padding:2px 6px;color:var(--muted)}
+.mock button[aria-selected=true]{color:var(--accent-ink);font-weight:700}
+.hues{display:inline-flex;gap:4px;margin-left:6px}
+.hues button{width:12px;height:12px;padding:0;border-radius:50%;background:oklch(.65 .15 var(--bh))}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ==================== テーマ: 震電 ==================== */
+:root{
+  --h:150;
+  --ui:"IBM Plex Sans JP","Hiragino Sans",sans-serif;
+  --mono:"IBM Plex Mono","IBM Plex Sans JP","SF Mono",Menlo,monospace;
+  --fs:12.5px; --measure:800px; --isw:1.6; --icap:square;
+  --bg:#0b0f0e; --surface:#111716; --surface2:#182120; --line:#2a3634; --line2:#44534f;
+  --fg:#d3dcd8; --muted:#7f8e89;
+  --accent:oklch(.83 .19 var(--h)); --accent-ink:oklch(.83 .19 var(--h));
+  --accent-bg:color-mix(in oklch,var(--accent) 13%,var(--bg)); --accent-bg2:color-mix(in oklch,var(--accent) 24%,var(--bg));
+  --add-bg:#16301f; --add-fg:#a9e0a0; --del-bg:#3a1c20; --del-fg:#f2a9b5;
+  --c1:#7aa2f7; --c2:#9ece6a; --c3:#e0af68; --c4:#f7768e; --c5:#bb9af7; --c6:#2ac3de;
+  color-scheme:dark;
+}
+:root[data-theme=light]{
+  /* 明るい側は紙のチェックリスト */
+  --bg:#ecede6; --surface:#f6f6f0; --surface2:#e2e4db; --line:#c3c7ba; --line2:#8f9587;
+  --fg:#161a17; --muted:#5d655c;
+  --accent:oklch(.56 .16 var(--h)); --accent-ink:oklch(.42 .13 var(--h));
+  --accent-bg:color-mix(in oklch,var(--accent) 14%,var(--surface)); --accent-bg2:color-mix(in oklch,var(--accent) 26%,var(--surface));
+  --add-bg:#dcefd6; --add-fg:#1c5a23; --del-bg:#f6dcdf; --del-fg:#8e1b2e;
+  --c1:#2f5fd0; --c2:#3f8a2e; --c3:#b07400; --c4:#d0364f; --c5:#7446c2; --c6:#0e8aa3;
+  color-scheme:light;
+}
+body{font-feature-settings:"tnum"}
+b,h1,h2,h3{font-weight:600}
+small{font-size:11px;color:var(--muted)}
+/* 四隅の括弧: 選択と注目はこれで示す */
+.bot.on,.task.on,.opt:has(:checked),.abar button[aria-selected=true]{
+  background:
+   linear-gradient(var(--accent),var(--accent)) 0 0/7px 1px,linear-gradient(var(--accent),var(--accent)) 0 0/1px 7px,
+   linear-gradient(var(--accent),var(--accent)) 100% 0/7px 1px,linear-gradient(var(--accent),var(--accent)) 100% 0/1px 7px,
+   linear-gradient(var(--accent),var(--accent)) 0 100%/7px 1px,linear-gradient(var(--accent),var(--accent)) 0 100%/1px 7px,
+   linear-gradient(var(--accent),var(--accent)) 100% 100%/7px 1px,linear-gradient(var(--accent),var(--accent)) 100% 100%/1px 7px,
+   var(--accent-bg);
+  background-repeat:no-repeat;
+}
+.side{background:var(--bg);border-right:1px solid var(--line);padding:0}
+.brand{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:13px;letter-spacing:.32em}
+.mark{width:9px;height:9px;background:var(--accent);clip-path:polygon(50% 0,100% 100%,50% 72%,0 100%)}
+/* 群の見出し: 文字のあとに罫線がのびる */
+.sec{gap:8px;padding:10px 6px 4px 12px;font-size:10.5px;color:var(--muted);letter-spacing:.12em}
+.sec>span{display:flex;align-items:center;gap:8px;flex:1}
+.sec>span::after{content:"";flex:1;height:1px;background:var(--line)}
+.bot{gap:9px;padding:5px 10px 5px 8px;margin:0 4px;border:1px solid transparent}
+.bot::before{content:attr(data-n);font-family:var(--mono);font-size:10px;color:var(--muted);width:14px}
+.bot:hover{border-color:var(--line)}
+.bot.on{border-color:var(--line2)}
+.bot.on::before{color:var(--accent-ink)}
+.bt b{font-size:12.5px}
+/* アバターは角を落とした四角。状態は下辺の目盛りで示す */
+.av{width:24px;height:24px;background:var(--c);color:#0b0f0e;font-weight:700;font-size:12px;clip-path:polygon(0 0,calc(100% - 6px) 0,100% 6px,100% 100%,0 100%)}
+.av>i{display:none}
+.bot{position:relative}
+.bot::after{content:"";position:absolute;right:10px;top:50%;width:6px;height:6px;margin-top:-3px;border:1px solid var(--line2)}
+.bot:has(.working)::after{background:var(--accent);border-color:var(--accent);animation:blink 1s steps(2) infinite}
+.bot:has(.thinking)::after{border-color:var(--accent);animation:blink 1s steps(2) infinite}
+.bot:has(.waiting)::after{background:var(--fg);border-color:var(--fg)}
+.bot:has(.limited)::after{border-style:dashed}
+@keyframes blink{50%{opacity:.25}}
+.bt{padding-right:14px}
+.quota{display:flex;flex-direction:column;gap:6px;padding:9px 12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:10.5px;font-family:var(--mono)}
+.ql,.qt{color:var(--muted)}
+/* メーターは目盛りつきのテープ */
+.meter{width:100px;height:9px;border:1px solid var(--line2);background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),var(--line) calc(10% - 1px) 10%)}
+.meter>span{background:var(--accent)}
+.meter>i{top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--fg)}
+.meter.none{height:15px;border-style:dashed;background:repeating-linear-gradient(135deg,transparent 0 4px,var(--surface2) 4px 5px)}
+.meter.none>b{font-size:10px;font-weight:400;color:var(--muted);font-family:var(--ui)}
+.nav{gap:9px;padding:5px 12px;color:var(--muted);border-bottom:1px solid var(--line)}
+.nav:last-child{border-bottom:0}
+.nav:hover{color:var(--fg);background:var(--surface)}
+
+.head{gap:10px;height:36px;padding:0 0 0 16px;border-bottom:1px solid var(--line)}
+.head .av{width:20px;height:20px;font-size:11px}
+.head h1{font-size:13px;letter-spacing:.04em}
+.tag{display:inline-block;padding:0 6px;border:1px solid var(--line);font-size:10.5px;color:var(--muted);font-family:var(--mono);white-space:nowrap}
+/* タブは MFD のページ切り替え: 仕切り線で並べ、選択は細い枠と薄い背景 */
+.tabs{align-self:stretch}
+.tabs [role=tab]{height:100%;border:0;border-left:1px solid var(--line);background:transparent;padding:0 14px;color:var(--muted);position:relative}
+.tabs [role=tab]:hover{color:var(--fg);background:var(--surface)}
+.tabs [role=tab][aria-selected=true]{color:var(--accent-ink);background:var(--accent-bg);box-shadow:inset 0 0 0 1px var(--accent);font-weight:600}
+
+.doc{padding:18px 24px;gap:8px;font-size:13.5px;line-height:1.7}
+.you{border:1px solid var(--accent);background:var(--accent-bg);padding:6px 12px 8px}
+.who{font-size:10.5px;color:var(--accent-ink);letter-spacing:.12em}
+.fold{border:1px solid var(--line);background:var(--surface);font-size:12px;line-height:1.5}
+.fold>summary{gap:8px;padding:3px 10px;color:var(--muted);font-family:var(--mono)}
+.fold>summary:hover{background:var(--surface2)}
+.fold .mk{font-size:10px}
+.fold>summary b{color:var(--fg);min-width:34px}
+.fold>summary code,.dur{font-size:11.5px}
+.fold.think,.fold.sys{border-style:dashed;background:transparent}
+.fold.err{border-color:var(--accent);background:var(--accent-bg)}
+.fold.err>summary,.fold.err>summary b{color:var(--accent-ink);font-weight:700}
+.args,.out{padding:7px 10px 7px 12px;border-top:1px solid var(--line);font-size:11.5px;line-height:1.55}
+.out{background:var(--bg)}
+.d-head{color:var(--accent-ink)}
+.diff span{margin:0 -10px 0 -12px;padding:0 10px 0 12px}
+.md{display:flow-root}
+.md p,.md ul,.md pre,.md table,.md blockquote{margin:.5em 0}
+.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
+.md ul{padding-left:1.4em;list-style:square}.md li::marker{color:var(--muted)}
+.md h2,.md h3{display:flex;align-items:center;gap:8px;line-height:1.3;margin:1em 0 .45em}
+.md h2{font-size:15px;padding-bottom:4px;border-bottom:1px solid var(--line2)}
+.md h3{font-size:13.5px}
+.md h2::before,.md h3::before{content:"";width:7px;height:7px;background:var(--accent);flex-shrink:0}
+.md h3::before{background:transparent;border:1px solid var(--accent)}
+.md a{color:var(--accent-ink);text-decoration:underline;text-underline-offset:3px}
+.md code{font-size:12px;border:1px solid var(--line);padding:0 4px;background:var(--surface)}
+.md pre{background:var(--surface);border:1px solid var(--line);padding:7px 12px;line-height:1.55}
+.md pre code{border:0;padding:0;background:none}
+table{font-size:12px;border:1px solid var(--line2)}
+th{font-size:10.5px;color:var(--muted);font-weight:400;text-align:left;letter-spacing:.06em;padding:3px 9px;border:1px solid var(--line);border-bottom-color:var(--line2);background:var(--surface)}
+th.num{text-align:right}
+td{padding:3px 9px;border:1px solid var(--line)}
+td.num,.pct{font-family:var(--mono)}
+tbody tr:hover{background:var(--surface)}
+tfoot td{border-top:3px double var(--line2);font-weight:600}
+.pct{font-size:11px;color:var(--muted)}
+.md blockquote{margin-inline:0;padding:5px 12px;border:1px dashed var(--line2);color:var(--muted);font-size:12.5px}
+.meta{font-size:10.5px;color:var(--muted);font-family:var(--mono)}
+
+.composer{padding:0 24px 12px}
+.cbox{border:1px solid var(--line2);background:var(--surface);padding:7px 8px 7px 12px}
+.cbox:focus-within{border-color:var(--accent)}
+button{border:1px solid var(--line2);background:transparent;padding:2px 11px;border-radius:0}
+button:hover{border-color:var(--fg)}
+button:active{background:var(--surface2)}
+button.ghost{border-color:transparent;color:var(--muted)}
+button.icon{padding:2px 5px}
+button.primary{background:var(--accent-bg2);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+
+.tray{border-left:1px solid var(--line)}
+.panel{padding:12px}
+.abar{width:38px;border-left:1px solid var(--line)}
+.abar button{width:37px;height:36px;padding:0;font-size:15px;border:0;border-bottom:1px solid var(--line);color:var(--muted)}
+.abar button[aria-selected=true]{color:var(--accent-ink)}
+.abar em{top:3px;right:3px;min-width:13px;height:13px;line-height:13px;background:var(--accent);color:var(--bg);font-size:9.5px;font-weight:700;font-family:var(--mono)}
+.fcard{gap:14px}
+.fcard header{padding-bottom:8px;border-bottom:1px solid var(--line2)}
+.fcard header b{font-size:13.5px}
+fieldset{gap:4px}
+legend{font-weight:600;padding-bottom:5px}
+.opt{column-gap:9px;padding:4px 9px;border:1px solid var(--line)}
+.opt.rec{background:var(--accent-bg)}
+.opt:has(:checked){border-color:var(--line2)}
+.opt input{appearance:none;width:11px;height:11px;margin:4px 0 0;border:1px solid var(--line2);background:transparent}
+.opt input:checked{border-color:var(--accent);background:var(--accent);box-shadow:inset 0 0 0 2px var(--bg)}
+input[type=text]{border:1px solid var(--line);background:var(--surface);padding:4px 9px;outline:0;border-radius:0}
+input[type=text]:focus{border-color:var(--accent)}
+.fcard footer{flex-wrap:wrap}
+.task{gap:8px;padding:5px 8px;border:1px solid transparent;border-bottom-color:var(--line)}
+.task.on{border-color:var(--line2)}
+.task.fin{opacity:.5}
+.task.err b,.task.err .ts{color:var(--accent-ink)}
+.tt b{font-size:12px}.tt .meter{height:6px;margin-top:4px}
+.ts{width:15px;margin-top:3px}
+.spin{width:9px;height:9px;border:1px solid var(--accent);background:linear-gradient(var(--accent),var(--accent)) 0 0/50% 50% no-repeat;animation-timing-function:steps(4)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.4v.2"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
+<symbol id="i-broom" viewBox="0 0 24 24"><path d="M4 20h16M7 16l8-10 4 3-8 10z"/></symbol>
+<symbol id="i-tool" viewBox="0 0 24 24"><path d="M4 6l5 5-5 5M12 17h8"/></symbol>
+<symbol id="i-think" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h.2M12 12h.2M16 12h.2"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-6z"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.2M4 12h.2M4 18h.2"/></symbol>
+<symbol id="i-form" viewBox="0 0 24 24"><path d="M4 5h16v11H10l-4 4v-4H4z"/><path d="M10 9.2c.4-1.6 4-1.6 4 .3 0 1.3-2 1.3-2 2.8M12 13.9v.2" transform="translate(0 -1.2)"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></symbol>
+</defs></svg>
+
+<div class="app">
+<nav class="side">
+  <div class="brand"><span class="mark"></span><b>IOTI</b></div>
+  <div class="sec"><span>ボット</span><button class="ghost icon" aria-label="新しいボット"><svg class="i"><use href="#i-plus"/></svg></button></div>
+  <a class="bot on" style="--c:var(--c1)" data-n="01"><span class="av working">S<i><svg class="i"><use href="#i-bolt"/></svg></i></span><span class="bt"><b>Selfupgrade</b><small>デザインテーマの案を作る</small></span></a>
+  <a class="bot" style="--c:var(--c2)" data-n="02"><span class="av idle">秘</span><span class="bt"><b>秘書</b><small>待機中</small></span></a>
+  <a class="bot" style="--c:var(--c5)" data-n="03"><span class="av thinking">リ<i><svg class="i"><use href="#i-think"/></svg></i></span><span class="bt"><b>リサーチ</b><small>思考中</small></span></a>
+  <a class="bot" style="--c:var(--c3)" data-n="04"><span class="av waiting">経<i><svg class="i"><use href="#i-form"/></svg></i></span><span class="bt"><b>経理</b><small>返答待ち</small></span></a>
+  <a class="bot" style="--c:var(--c4)" data-n="05"><span class="av limited">翻<i><svg class="i"><use href="#i-clock"/></svg></i></span><span class="bt"><b>翻訳</b><small>制限待ち</small></span></a>
+  <div class="grow"></div>
+  <div class="quota">
+    <div class="q"><span class="ql">5h</span><span class="meter"><span style="width:62%"></span><i style="left:48%"></i></span><span class="qv">62%</span><span class="qt">1時間52分</span></div>
+    <div class="q"><span class="ql">週</span><span class="meter"><span style="width:38%"></span><i style="left:57%"></i></span><span class="qv">38%</span><span class="qt">3日4時間</span></div>
+    <div class="q"><span class="ql">画像</span><span class="meter none"><b>報告なし</b></span><span class="qv"></span><span class="qt"></span></div>
+  </div>
+  <a class="nav"><svg class="i"><use href="#i-broom"/></svg>忘却</a>
+  <a class="nav"><svg class="i"><use href="#i-chart"/></svg>統計</a>
+  <a class="nav"><svg class="i"><use href="#i-gear"/></svg>設定</a>
+</nav>
+
+<main>
+  <header class="head">
+    <span class="av working" style="--c:var(--c1)">S</span>
+    <h1>Selfupgrade</h1>
+    <span class="tag">claude-opus-4</span><span class="tag">effort high</span>
+    <div class="grow"></div>
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true"><span>チャット</span></button>
+      <button role="tab" aria-selected="false"><span>タスク</span></button>
+      <button role="tab" aria-selected="false"><span>記憶</span></button>
+      <button role="tab" aria-selected="false"><span>ルーティン</span></button>
+      <button role="tab" aria-selected="false"><span>編集</span></button>
+    </div>
+  </header>
+
+  <div class="doc">
+    <section class="you"><div class="who">あなた</div>
+      <p>統計のプロジェクト別の表で、費用の列が右にそろっていないので直して。あわせて今週の使用量を表にまとめて。</p></section>
+
+    <details class="fold think"><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-think"/></svg><span class="el">思考</span><span class="dur">4秒</span></summary></details>
+
+    <div class="md">
+      <h2><span>調べた結果</span></h2>
+      <p>費用の列は <code>td.num</code> に <code>text-align: left</code> が残っていました。桁をそろえるために等幅数字も指定します。直す場所は次の2つです。</p>
+      <ul><li><code>src/App.css</code> の表のスタイル</li><li><code>src/views/Stats.tsx</code> のプロジェクト別の表（<a href="#">比較の節</a>）</li></ul>
+    </div>
+
+    <details class="fold tool"><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-tool"/></svg><b>grep</b><code class="el">"text-align" src/views/Stats.tsx src/App.css</code><span class="dur">0.2秒</span></summary></details>
+
+    <details class="fold tool" open><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-tool"/></svg><b>edit</b><code class="el">src/App.css</code><span class="dur">0.3秒</span></summary>
+<pre class="args">[src/App.css#3F2A]
+PUT 412.=412:
++td.num { text-align: right; font-variant-numeric: tabular-nums; }</pre>
+<pre class="out diff"><span class="d-head">src/App.css</span><span class="d-ctx"> table { border-collapse: collapse; width: 100%; }</span><span class="d-del">-td.num { text-align: left; }</span><span class="d-add">+td.num { text-align: right; font-variant-numeric: tabular-nums; }</span><span class="d-ctx"> th { color: var(--muted); font-weight: 500; }</span></pre></details>
+
+    <details class="fold tool err"><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-alert"/></svg><b>bash</b><code class="el">bun run build</code><span class="dur">失敗　12.4秒</span></summary></details>
+
+    <div class="md">
+      <p>ビルドは型エラーで一度失敗したので、<code>Stats.tsx</code> の列定義を直してから通しました。</p>
+      <h3><span>今週の使用量</span></h3>
+      <table class="stats">
+        <thead><tr><th>ボット</th><th class="num">タスク</th><th class="num">トークン</th><th class="num">費用</th><th>週の枠</th></tr></thead>
+        <tbody>
+          <tr><td><span class="sw" style="--c:var(--c1)"></span>Selfupgrade</td><td class="num">14</td><td class="num">4.5M</td><td class="num">$18.40</td><td><span class="meter"><span style="width:62%"></span></span><span class="pct">62%</span></td></tr>
+          <tr><td><span class="sw" style="--c:var(--c5)"></span>リサーチ</td><td class="num">9</td><td class="num">2.8M</td><td class="num">$9.75</td><td><span class="meter"><span style="width:44%"></span></span><span class="pct">44%</span></td></tr>
+          <tr><td><span class="sw" style="--c:var(--c2)"></span>秘書</td><td class="num">6</td><td class="num">1.2M</td><td class="num">$3.10</td><td><span class="meter"><span style="width:21%"></span></span><span class="pct">21%</span></td></tr>
+          <tr><td><span class="sw" style="--c:var(--c4)"></span>翻訳</td><td class="num">0</td><td class="num">0</td><td class="num">$0.00</td><td><span class="meter none"><b>報告なし</b></span></td></tr>
+        </tbody>
+        <tfoot><tr><td>合計</td><td class="num">29</td><td class="num">8.5M</td><td class="num">$31.25</td><td></td></tr></tfoot>
+      </table>
+      <blockquote>翻訳の枠はプロバイダが値を返していないため、0% ではなく報告なしと表示しています。</blockquote>
+      <p>列の定義は次のとおりです。</p>
+<pre><code>const columns: Column[] = [
+  { key: "cost", label: t.stats.cost, num: true }, // 右にそろえる
+];</code></pre>
+    </div>
+    <div class="meta">claude-opus-4　入力 48.2K　出力 3.1K　$0.42　14:32</div>
+
+    <details class="fold sys"><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-doc"/></svg><span class="el">タスク #92 の報告</span><span class="dur">14:35</span></summary></details>
+  </div>
+
+  <div class="composer"><div class="cbox">
+    <textarea rows="2" placeholder="Selfupgrade への指示 (Ctrl+Enter で送信)"></textarea>
+    <div class="cact"><span class="tag">文脈 31%</span><div class="grow"></div><button class="ghost"><svg class="i"><use href="#i-pause"/></svg>止める</button><button class="primary"><svg class="i"><use href="#i-send"/></svg>送信</button></div>
+  </div></div>
+</main>
+
+<aside class="tray">
+  <div class="panel" id="p-forms">
+    <form class="fcard" onsubmit="return false">
+      <header><b>デザインテーマの方向</b><small>タスク #92　未回答 2 件</small></header>
+      <fieldset><legend>どの方向で進めますか</legend>
+        <label class="opt rec"><input type="radio" name="q1" checked><span>震電<small>計器の密度</small></span></label>
+        <label class="opt"><input type="radio" name="q1"><span>ヘイロー</span></label>
+        <label class="opt"><input type="radio" name="q1"><span>帳</span></label>
+        <input type="text" placeholder="その他 (自由記述)">
+      </fieldset>
+      <fieldset><legend>フォントをアプリに同梱しますか</legend>
+        <label class="opt rec"><input type="radio" name="q2"><span>はい<small>数 MB 増えます</small></span></label>
+        <label class="opt"><input type="radio" name="q2"><span>いいえ<small>macOS のフォントで代用</small></span></label>
+      </fieldset>
+      <footer><button class="ghost">後で</button><div class="grow"></div><button>すべておすすめで回答</button><button class="primary"><svg class="i"><use href="#i-check"/></svg>送信</button></footer>
+    </form>
+  </div>
+  <div class="panel" id="p-tasks" hidden>
+    <a class="task on"><span class="ts"><span class="spin"></span></span><span class="tt"><b>#92　デザインテーマの案を作る</b><small>Selfupgrade　作業中　18分</small><span class="meter"><span style="width:31%"></span></span></span></a>
+    <a class="task"><span class="ts"><svg class="i"><use href="#i-clock"/></svg></span><span class="tt"><b>#93　履歴の書き換えの手順を確かめる</b><small>Selfupgrade　順番待ち</small></span></a>
+    <a class="task err"><span class="ts"><svg class="i"><use href="#i-alert"/></svg></span><span class="tt"><b>#90　請求書の PDF を読む</b><small>経理　失敗</small></span></a>
+    <a class="task fin"><span class="ts"><svg class="i"><use href="#i-check"/></svg></span><span class="tt"><b>#89　統計のプロジェクト別の表</b><small>Selfupgrade　完了　$1.82</small></span></a>
+    <a class="task fin"><span class="ts"><svg class="i"><use href="#i-check"/></svg></span><span class="tt"><b>#88　用語集の見直し</b><small>翻訳　完了　$0.36</small></span></a>
+  </div>
+  <div class="abar" role="tablist" aria-orientation="vertical">
+    <button role="tab" aria-selected="false" data-p="p-tasks" title="タスク"><svg class="i"><use href="#i-list"/></svg></button>
+    <button role="tab" aria-selected="true" data-p="p-forms" title="回答フォーム"><svg class="i"><use href="#i-form"/></svg><em>1</em></button>
+  </div>
+</aside>
+</div>
+
+<div class="mock" role="tablist" aria-label="モックアップの表示">
+  <button role="tab" data-t="light">ライト</button><button role="tab" data-t="dark">ダーク</button>
+  <span class="hues"><button data-h="240" style="--bh:240" aria-label="アクセント 240"></button><button data-h="150" style="--bh:150" aria-label="アクセント 150"></button><button data-h="30" style="--bh:30" aria-label="アクセント 30"></button><button data-h="350" style="--bh:350" aria-label="アクセント 350"></button><button data-h="300" style="--bh:300" aria-label="アクセント 300"></button><button data-h="85" style="--bh:85" aria-label="アクセント 85"></button></span>
+</div>
+<script>
+const R=document.documentElement,h=location.hash;
+function setT(t){R.dataset.theme=t;document.querySelectorAll('.mock [data-t]').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));}
+setT(h.includes('dark')?'dark':h.includes('light')?'light':'dark');
+if(h.includes('shot'))document.querySelector('.mock').hidden=true;
+if(h.includes('tasks'))show('p-tasks');
+document.querySelectorAll('.mock [data-t]').forEach(b=>b.onclick=()=>setT(b.dataset.t));
+document.querySelectorAll('.mock [data-h]').forEach(b=>b.onclick=()=>R.style.setProperty('--h',b.dataset.h));
+function show(id){document.querySelectorAll('.panel').forEach(p=>p.hidden=p.id!==id);document.querySelectorAll('.abar [role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.p===id));}
+document.querySelectorAll('.abar [role=tab]').forEach(b=>b.onclick=()=>show(b.dataset.p));
+</script>
+</body>
+</html>

@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="ja" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IOTI デザインテーマ案　ヘイロー</title>
+<!-- 静的なモックアップ。ビルド不要。提案フォントだけ Google Fonts から読み、オフラインでは macOS のフォントで代用する。
+     URL の末尾に #dark / #light で配色、#tasks で右のタスク一覧、#shot で左下の切り替えを隠す。 -->
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=M+PLUS+1+Code:wght@400;600&display=swap">
+<style>
+/* 共通の骨組み (配置だけ)。見た目は下のテーマ部分で決める */
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--ui);font-size:var(--fs);line-height:1.5;overflow:hidden;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none;cursor:pointer}
+h1,h2,h3,p{margin:0}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+svg.i{width:1.08em;height:1.08em;fill:none;stroke:currentColor;stroke-width:var(--isw);stroke-linecap:var(--icap);stroke-linejoin:var(--icap);flex-shrink:0}
+code,pre{font-family:var(--mono)}
+pre{margin:0;white-space:pre-wrap;word-break:break-word}
+.grow{flex:1;min-width:0}
+.el{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app{display:flex;height:100vh}
+.side{width:236px;flex-shrink:0;display:flex;flex-direction:column;overflow-y:auto}
+.sec{display:flex;align-items:center;justify-content:space-between}
+.bot{display:flex;align-items:center;min-width:0}
+.bt{display:flex;flex-direction:column;min-width:0}
+.bt b,.bt small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.av{position:relative;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;user-select:none}
+.av>i{position:absolute;display:flex;align-items:center;justify-content:center;font-style:normal}
+.q{display:grid;grid-template-columns:30px 1fr 34px 62px;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.qv,.qt{text-align:right;white-space:nowrap}
+.meter{position:relative;display:inline-block;vertical-align:middle}
+.meter>span{display:block;height:100%}
+.meter>i{position:absolute}
+.meter>b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;white-space:nowrap}
+.q .meter{width:100%}
+.nav{display:flex;align-items:center}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+.head{display:flex;align-items:center;flex-shrink:0}
+.tabs{display:flex;align-items:center}
+.doc{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column}
+.doc>*{width:100%;max-width:var(--measure);margin-inline:auto;flex-shrink:0}
+.fold>summary{display:flex;align-items:center;min-width:0;cursor:pointer;list-style:none}
+.fold>summary::-webkit-details-marker{display:none}
+.fold[open]>summary .mk{transform:rotate(90deg)}
+.dur{white-space:nowrap;font-variant-numeric:tabular-nums}
+.diff span{display:block}
+.d-add{background:var(--add-bg);color:var(--add-fg)}
+.d-del{background:var(--del-bg);color:var(--del-fg)}
+table{border-collapse:collapse;width:100%}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.sw{display:inline-block;width:8px;height:8px;background:var(--c);margin-right:7px}
+.pct{display:inline-block;width:38px;text-align:right;font-variant-numeric:tabular-nums}
+.meta{text-align:right}
+.composer{flex-shrink:0}
+.cbox{max-width:var(--measure);margin:0 auto;display:flex;flex-direction:column}
+.cbox textarea{border:0;background:transparent;resize:none;outline:0;width:100%}
+.cact{display:flex;align-items:center;gap:6px}
+.tray{display:flex;flex-shrink:0}
+.panel{width:332px;overflow-y:auto}
+.abar{display:flex;flex-direction:column;flex-shrink:0}
+.abar button{position:relative}
+.abar em{position:absolute;font-style:normal;font-variant-numeric:tabular-nums}
+.fcard{display:flex;flex-direction:column}
+.fcard header{display:flex;flex-direction:column}
+fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;min-width:0}
+legend{padding:0}
+.opt{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;cursor:pointer}
+.opt small{display:block}
+.fcard footer{display:flex;align-items:center;gap:6px}
+.task{display:flex;align-items:flex-start}
+.tt{display:flex;flex-direction:column;min-width:0;flex:1}
+.tt b,.tt small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tt .meter{width:100%}
+.ts{display:inline-flex;justify-content:center;flex-shrink:0}
+.spin{display:inline-block;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.mock{position:fixed;left:8px;bottom:8px;z-index:9;display:flex;align-items:center;gap:2px;padding:3px 6px;background:var(--bg);border:1px solid var(--line);font-size:11px;opacity:.9}
+.mock[hidden]{display:none}
+.mock button{border:0;background:transparent;padding:2px 6px;color:var(--muted)}
+.mock button[aria-selected=true]{color:var(--accent-ink);font-weight:700}
+.hues{display:inline-flex;gap:4px;margin-left:6px}
+.hues button{width:12px;height:12px;padding:0;border-radius:50%;background:oklch(.65 .15 var(--bh))}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ==================== テーマ: ヘイロー ==================== */
+:root{
+  --h:240; /* 利用者が選ぶアクセントは色相だけ。明るさと彩度はテーマが決める */
+  --ui:"Zen Maru Gothic","Tsukushi A Round Gothic","Hiragino Maru Gothic ProN",sans-serif;
+  --mono:"M PLUS 1 Code","SF Mono",Menlo,monospace;
+  --fs:13.5px; --measure:800px; --isw:2.2; --icap:round;
+  --bg:#f5f8fc; --surface:#ffffff; --surface2:#edf2f8; --line:#d3dcea; --ink-line:#2b3a5c;
+  --fg:#22304f; --muted:#6c7a96;
+  --accent:oklch(.68 .15 var(--h)); --accent-ink:oklch(.47 .15 var(--h));
+  --accent-bg:color-mix(in oklch,var(--accent) 14%,var(--surface)); --accent-bg2:color-mix(in oklch,var(--accent) 30%,var(--surface));
+  --add-bg:#e4f4e1; --add-fg:#1c5a23; --del-bg:#fbe5e8; --del-fg:#8e1b2e;
+  --c1:#2f7fe0; --c2:#3f9a3a; --c3:#c98a00; --c4:#e0486a; --c5:#8a5bd6; --c6:#0e9db5;
+  --spring:cubic-bezier(.34,1.56,.64,1);
+  color-scheme:light;
+}
+:root[data-theme=dark]{
+  --bg:#161b2b; --surface:#1d2438; --surface2:#262e46; --line:#353f5c; --ink-line:#aebbd8;
+  --fg:#e7ecf8; --muted:#8f9bb8;
+  --accent:oklch(.78 .13 var(--h)); --accent-ink:oklch(.84 .11 var(--h));
+  --accent-bg:color-mix(in oklch,var(--accent) 16%,var(--surface)); --accent-bg2:color-mix(in oklch,var(--accent) 34%,var(--surface));
+  --add-bg:#1f3326; --add-fg:#b9e3a5; --del-bg:#3a2026; --del-fg:#f5b3bf;
+  --c1:#6fb0ff; --c2:#9ad672; --c3:#ecc06a; --c4:#ff8aa3; --c5:#c3a2ff; --c6:#4fd3e6;
+  color-scheme:dark;
+}
+body{font-weight:500;letter-spacing:.01em}
+b,h1,h2,h3{font-weight:700}
+small{font-size:11px;color:var(--muted)}
+/* 点線の縫い目: 区切りはすべて丸い点線 */
+.side{background:var(--surface);border-right:2px dotted var(--line);padding:10px 8px;gap:2px}
+.brand{display:flex;align-items:center;gap:8px;padding:4px 8px 8px;font-size:17px;letter-spacing:.12em}
+.brand b{font-weight:900}
+/* ヘイロー: 二重の輪。ブランドとアバターで同じ形を使う */
+.mark{width:16px;height:16px;border-radius:50%;border:2.5px solid var(--accent);box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--accent-bg2)}
+.sec{padding:10px 8px 4px;font-size:11px;color:var(--muted);font-weight:700;letter-spacing:.14em}
+.bot{gap:11px;padding:6px 9px;border-radius:14px;border:1.5px solid transparent;transition:transform .16s var(--spring),background .12s}
+.bot:hover{background:var(--surface2)}
+.bot:active{transform:scale(.97)}
+.bot.on{background:var(--accent-bg);border-color:var(--accent)}
+.bt b{font-size:13.5px}
+.av{width:28px;height:28px;border-radius:50%;background:var(--c);color:#fff;font-weight:700;font-size:13px;box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--c)}
+.bot.on .av{box-shadow:0 0 0 2px var(--accent-bg),0 0 0 3.5px var(--c)}
+.av.idle,.av.limited{box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--line)}
+.av.working::after,.av.thinking::after{content:"";position:absolute;inset:-7px;border-radius:50%;border:1.5px dashed var(--c);animation:spin 8s linear infinite}
+.av.thinking::after{border-style:dotted;border-width:2px;animation-duration:3s}
+.av.waiting::after{content:"";position:absolute;inset:-7px;border-radius:50%;border:1.5px solid var(--c)}
+.av>i{right:-7px;bottom:-6px;width:15px;height:15px;border-radius:50%;background:var(--surface);border:1.5px solid var(--ink-line);font-size:9px;color:var(--fg);z-index:1}
+.quota{display:flex;flex-direction:column;gap:5px;padding:10px 8px;margin-top:6px;border-top:2px dotted var(--line);font-size:11px}
+.ql{color:var(--muted);font-weight:700}.qt{color:var(--muted)}
+.meter{width:96px;height:8px;border-radius:99px;background:var(--surface2);overflow:hidden}
+.meter>span{background:var(--accent);border-radius:99px}
+.meter>i{top:1.5px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 1.5px var(--surface)}
+.meter.none{height:16px;background:transparent;border:1.5px dotted var(--line);overflow:visible}
+.meter.none>b{font-size:10px;font-weight:500;color:var(--muted)}
+.nav{gap:9px;padding:6px 10px;border-radius:14px;color:var(--muted);font-weight:700}
+.nav:hover{background:var(--surface2);color:var(--fg)}
+
+.head{gap:10px;padding:9px 18px 9px 22px;background:var(--surface);border-bottom:2px dotted var(--line)}
+.head h1{font-size:16px}
+.tag{display:inline-block;padding:0 9px;border-radius:99px;border:1.5px solid var(--line);font-size:11px;color:var(--muted);font-family:var(--mono);white-space:nowrap}
+/* タブは平行四辺形。選ばれたものだけ薄いアクセントで塗る */
+.tabs{gap:3px}
+.tabs [role=tab]{border:1.5px solid transparent;background:transparent;padding:4px 14px;border-radius:5px;transform:skewX(-14deg);color:var(--muted);font-weight:700;transition:transform .16s var(--spring),background .12s}
+.tabs [role=tab]>span{display:block;transform:skewX(14deg)}
+.tabs [role=tab]:hover{background:var(--surface2);color:var(--fg)}
+.tabs [role=tab]:active{transform:skewX(-14deg) scale(.95)}
+.tabs [role=tab][aria-selected=true]{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-ink)}
+
+.doc{padding:22px 26px;gap:11px;line-height:1.75}
+.you{background:var(--accent-bg);border:1.5px solid var(--accent-bg2);border-radius:14px;padding:8px 14px 10px}
+.who{font-size:11px;font-weight:700;color:var(--accent-ink);letter-spacing:.1em}
+.fold{border:1.5px solid var(--line);border-radius:12px;background:var(--surface);font-size:12px;line-height:1.5;overflow:hidden}
+.fold>summary{gap:7px;padding:5px 11px;color:var(--muted)}
+.fold>summary:hover{background:var(--surface2)}
+.fold .mk{font-size:10px;transition:transform .18s var(--spring)}
+.fold>summary b{color:var(--fg)}
+.fold>summary code{font-size:11.5px}
+.dur{font-size:11px;font-family:var(--mono)}
+.fold.think,.fold.sys{border-style:dotted;border-width:2px;background:transparent}
+.fold.err{border-color:var(--accent);background:var(--accent-bg)}
+.fold.err>summary,.fold.err>summary b{color:var(--accent-ink);font-weight:700}
+.args,.out{padding:8px 13px;border-top:2px dotted var(--line);font-size:11.5px;line-height:1.6}
+.out{background:var(--surface2)}
+.d-head{color:var(--accent-ink);font-weight:600}
+.diff span{margin:0 -13px;padding:0 13px}
+.md{display:flow-root}
+.md p,.md ul,.md pre,.md table,.md blockquote{margin:.55em 0}
+.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
+.md ul{padding-left:1.5em}.md li::marker{color:var(--accent)}
+.md h2,.md h3{width:fit-content;line-height:1.35;margin:1em 0 .45em}
+.md h2{font-size:17px;font-weight:900}.md h3{font-size:14.5px}
+/* 見出しは蛍光ペンの下線 (ぼかしなしの帯) */
+.md h2>span,.md h3>span{background:linear-gradient(transparent 62%,var(--accent-bg2) 62%);padding:0 5px 0 2px}
+.md a{color:var(--accent-ink);text-decoration:underline dotted;text-underline-offset:3px}
+.md code{font-size:12px;background:var(--surface2);border-radius:6px;padding:1px 6px}
+.md pre{background:var(--surface);border:1.5px solid var(--line);border-radius:12px;padding:9px 13px;line-height:1.6}
+.md pre code{background:none;padding:0}
+table{font-size:12.5px}
+th{font-size:11px;color:var(--muted);font-weight:700;text-align:left;padding:4px 10px;background:var(--surface2)}
+th.num{text-align:right}
+th:first-child{border-radius:99px 0 0 99px;padding-left:14px}th:last-child{border-radius:0 99px 99px 0}
+td{padding:5px 10px;border-bottom:2px dotted var(--line)}
+td:first-child{padding-left:14px}
+td.num{font-family:var(--mono)}
+tfoot td{border-bottom:0;font-weight:700}
+.sw{border-radius:50%}
+.pct{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+.md blockquote{margin-inline:0;padding:6px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface);color:var(--muted);font-size:12.5px}
+.meta{font-size:11px;color:var(--muted);opacity:.7;font-family:var(--mono)}
+
+.composer{padding:0 26px 14px}
+.cbox{background:var(--surface);border:1.5px solid var(--ink-line);border-radius:16px;padding:9px 10px 8px 14px}
+button{border:1.5px solid var(--line);background:var(--surface);border-radius:99px;padding:3px 13px;font-weight:700;transition:transform .16s var(--spring),border-color .12s}
+button:hover{border-color:var(--ink-line)}
+button:active{transform:scale(.95)}
+button.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+button.icon{padding:3px 6px}
+button.primary{background:var(--accent-bg2);border-color:var(--accent);color:var(--accent-ink)}
+:root[data-theme=dark] button.primary{color:var(--fg)}
+
+.tray{background:var(--surface);border-left:2px dotted var(--line)}
+.panel{padding:14px 14px}
+.abar{width:44px;padding:8px 5px;gap:5px;border-left:2px dotted var(--line)}
+.abar button{width:34px;height:34px;padding:0;font-size:15px;border-color:transparent;background:transparent;color:var(--muted)}
+.abar button[aria-selected=true]{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-ink)}
+.abar em{top:-5px;right:-5px;min-width:16px;height:16px;line-height:13px;border-radius:99px;background:var(--accent);color:var(--surface);font-size:10px;font-weight:700;border:1.5px solid var(--surface)}
+.fcard{gap:16px}
+.fcard header b{font-size:14.5px}
+fieldset{gap:5px}
+legend{font-weight:700;padding-bottom:6px}
+.opt{column-gap:9px;padding:6px 11px;border-radius:12px;border:1.5px solid var(--line);transition:transform .16s var(--spring)}
+.opt:active{transform:scale(.98)}
+.opt.rec{background:var(--accent-bg);border-color:var(--accent-bg2)}
+.opt:has(:checked){border-color:var(--accent)}
+.opt input{appearance:none;width:14px;height:14px;margin:3.5px 0 0;border-radius:50%;border:1.5px solid var(--ink-line);background:var(--surface);transition:box-shadow .16s var(--spring)}
+.opt input:checked{border-color:var(--accent);box-shadow:inset 0 0 0 3px var(--surface);background:var(--accent)}
+input[type=text]{border:1.5px solid var(--line);border-radius:12px;background:var(--surface);padding:5px 11px;outline:0}
+input[type=text]:focus{border-color:var(--accent)}
+.fcard footer{padding-top:2px;gap:4px}
+.fcard footer button{padding:3px 10px}
+.task{gap:9px;padding:7px 9px;border-radius:12px;border:1.5px solid transparent}
+.task+.task{margin-top:2px}
+.task.on{background:var(--accent-bg);border-color:var(--accent)}
+.task.fin{opacity:.55}
+.task.err{border-color:var(--accent-bg2)}.task.err b,.task.err .ts{color:var(--accent-ink)}
+.tt b{font-size:12.5px}.tt .meter{height:5px;margin-top:4px}
+.ts{width:16px;margin-top:3px}
+.spin{width:11px;height:11px;border-radius:50%;border:2px solid var(--accent);border-right-color:transparent}
+.mock{border-radius:99px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.4v.2"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
+<symbol id="i-broom" viewBox="0 0 24 24"><path d="M4 20h16M7 16l8-10 4 3-8 10z"/></symbol>
+<symbol id="i-tool" viewBox="0 0 24 24"><path d="M4 6l5 5-5 5M12 17h8"/></symbol>
+<symbol id="i-think" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h.2M12 12h.2M16 12h.2"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-6z"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.2M4 12h.2M4 18h.2"/></symbol>
+<symbol id="i-form" viewBox="0 0 24 24"><path d="M4 5h16v11H10l-4 4v-4H4z"/><path d="M10 9.2c.4-1.6 4-1.6 4 .3 0 1.3-2 1.3-2 2.8M12 13.9v.2" transform="translate(0 -1.2)"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></symbol>
+</defs></svg>
+
+<div class="app">
+<nav class="side">
+  <div class="brand"><span class="mark"></span><b>IOTI</b></div>
+  <div class="sec"><span>ボット</span><button class="ghost icon" aria-label="新しいボット"><svg class="i"><use href="#i-plus"/></svg></button></div>
+  <a class="bot on" style="--c:var(--c1)" data-n="01"><span class="av working">S<i><svg class="i"><use href="#i-bolt"/></svg></i></span><span class="bt"><b>Selfupgrade</b><small>デザインテーマの案を作る</small></span></a>
+  <a class="bot" style="--c:var(--c2)" data-n="02"><span class="av idle">秘</span><span class="bt"><b>秘書</b><small>待機中</small></span></a>
+  <a class="bot" style="--c:var(--c5)" data-n="03"><span class="av thinking">リ<i><svg class="i"><use href="#i-think"/></svg></i></span><span class="bt"><b>リサーチ</b><small>思考中</small></span></a>
+  <a class="bot" style="--c:var(--c3)" data-n="04"><span class="av waiting">経<i><svg class="i"><use href="#i-form"/></svg></i></span><span class="bt"><b>経理</b><small>返答待ち</small></span></a>
+  <a class="bot" style="--c:var(--c4)" data-n="05"><span class="av limited">翻<i><svg class="i"><use href="#i-clock"/></svg></i></span><span class="bt"><b>翻訳</b><small>制限待ち</small></span></a>
+  <div class="grow"></div>
+  <div class="quota">
+    <div class="q"><span class="ql">5h</span><span class="meter"><span style="width:62%"></span><i style="left:48%"></i></span><span class="qv">62%</span><span class="qt">1時間52分</span></div>
+    <div class="q"><span class="ql">週</span><span class="meter"><span style="width:38%"></span><i style="left:57%"></i></span><span class="qv">38%</span><span class="qt">3日4時間</span></div>
+    <div class="q"><span class="ql">画像</span><span class="meter none"><b>報告なし</b></span><span class="qv"></span><span class="qt"></span></div>
+  </div>
+  <a class="nav"><svg class="i"><use href="#i-broom"/></svg>忘却</a>
+  <a class="nav"><svg class="i"><use href="#i-chart"/></svg>統計</a>
+  <a class="nav"><svg class="i"><use href="#i-gear"/></svg>設定</a>
+</nav>
+
+<main>
+  <header class="head">
+    <span class="av working" style="--c:var(--c1)">S</span>
+    <h1>Selfupgrade</h1>
+    <span class="tag">claude-opus-4</span><span class="tag">effort high</span>
+    <div class="grow"></div>
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true"><span>チャット</span></button>
+      <button role="tab" aria-selected="false"><span>タスク</span></button>
+      <button role="tab" aria-selected="false"><span>記憶</span></button>
+      <button role="tab" aria-selected="false"><span>ルーティン</span></button>
+      <button role="tab" aria-selected="false"><span>編集</span></button>
+    </div>
+  </header>
+
+  <div class="doc">
+    <section class="you"><div class="who">あなた</div>
+      <p>統計のプロジェクト別の表で、費用の列が右にそろっていないので直して。あわせて今週の使用量を表にまとめて。</p></section>
+
+    <details class="fold think"><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-think"/></svg><span class="el">思考</span><span class="dur">4秒</span></summary></details>
+
+    <div class="md">
+      <h2><span>調べた結果</span></h2>
+      <p>費用の列は <code>td.num</code> に <code>text-align: left</code> が残っていました。桁をそろえるために等幅数字も指定します。直す場所は次の2つです。</p>
+      <ul><li><code>src/App.css</code> の表のスタイル</li><li><code>src/views/Stats.tsx</code> のプロジェクト別の表（<a href="#">比較の節</a>）</li></ul>
+    </div>
+
+    <details class="fold tool"><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-tool"/></svg><b>grep</b><code class="el">"text-align" src/views/Stats.tsx src/App.css</code><span class="dur">0.2秒</span></summary></details>
+
+    <details class="fold tool" open><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-tool"/></svg><b>edit</b><code class="el">src/App.css</code><span class="dur">0.3秒</span></summary>
+<pre class="args">[src/App.css#3F2A]
+PUT 412.=412:
++td.num { text-align: right; font-variant-numeric: tabular-nums; }</pre>
+<pre class="out diff"><span class="d-head">src/App.css</span><span class="d-ctx"> table { border-collapse: collapse; width: 100%; }</span><span class="d-del">-td.num { text-align: left; }</span><span class="d-add">+td.num { text-align: right; font-variant-numeric: tabular-nums; }</span><span class="d-ctx"> th { color: var(--muted); font-weight: 500; }</span></pre></details>
+
+    <details class="fold tool err"><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-alert"/></svg><b>bash</b><code class="el">bun run build</code><span class="dur">失敗　12.4秒</span></summary></details>
+
+    <div class="md">
+      <p>ビルドは型エラーで一度失敗したので、<code>Stats.tsx</code> の列定義を直してから通しました。</p>
+      <h3><span>今週の使用量</span></h3>
+      <table class="stats">
+        <thead><tr><th>ボット</th><th class="num">タスク</th><th class="num">トークン</th><th class="num">費用</th><th>週の枠</th></tr></thead>
+        <tbody>
+          <tr><td><span class="sw" style="--c:var(--c1)"></span>Selfupgrade</td><td class="num">14</td><td class="num">4.5M</td><td class="num">$18.40</td><td><span class="meter"><span style="width:62%"></span></span><span class="pct">62%</span></td></tr>
+          <tr><td><span class="sw" style="--c:var(--c5)"></span>リサーチ</td><td class="num">9</td><td class="num">2.8M</td><td class="num">$9.75</td><td><span class="meter"><span style="width:44%"></span></span><span class="pct">44%</span></td></tr>
+          <tr><td><span class="sw" style="--c:var(--c2)"></span>秘書</td><td class="num">6</td><td class="num">1.2M</td><td class="num">$3.10</td><td><span class="meter"><span style="width:21%"></span></span><span class="pct">21%</span></td></tr>
+          <tr><td><span class="sw" style="--c:var(--c4)"></span>翻訳</td><td class="num">0</td><td class="num">0</td><td class="num">$0.00</td><td><span class="meter none"><b>報告なし</b></span></td></tr>
+        </tbody>
+        <tfoot><tr><td>合計</td><td class="num">29</td><td class="num">8.5M</td><td class="num">$31.25</td><td></td></tr></tfoot>
+      </table>
+      <blockquote>翻訳の枠はプロバイダが値を返していないため、0% ではなく報告なしと表示しています。</blockquote>
+      <p>列の定義は次のとおりです。</p>
+<pre><code>const columns: Column[] = [
+  { key: "cost", label: t.stats.cost, num: true }, // 右にそろえる
+];</code></pre>
+    </div>
+    <div class="meta">claude-opus-4　入力 48.2K　出力 3.1K　$0.42　14:32</div>
+
+    <details class="fold sys"><summary><svg class="i mk"><use href="#i-chev"/></svg><svg class="i"><use href="#i-doc"/></svg><span class="el">タスク #92 の報告</span><span class="dur">14:35</span></summary></details>
+  </div>
+
+  <div class="composer"><div class="cbox">
+    <textarea rows="2" placeholder="Selfupgrade への指示 (Ctrl+Enter で送信)"></textarea>
+    <div class="cact"><span class="tag">文脈 31%</span><div class="grow"></div><button class="ghost"><svg class="i"><use href="#i-pause"/></svg>止める</button><button class="primary"><svg class="i"><use href="#i-send"/></svg>送信</button></div>
+  </div></div>
+</main>
+
+<aside class="tray">
+  <div class="panel" id="p-forms">
+    <form class="fcard" onsubmit="return false">
+      <header><b>デザインテーマの方向</b><small>タスク #92　未回答 2 件</small></header>
+      <fieldset><legend>どの方向で進めますか</legend>
+        <label class="opt rec"><input type="radio" name="q1" checked><span>ヘイロー<small>明るく軽い</small></span></label>
+        <label class="opt"><input type="radio" name="q1"><span>震電</span></label>
+        <label class="opt"><input type="radio" name="q1"><span>帳</span></label>
+        <input type="text" placeholder="その他 (自由記述)">
+      </fieldset>
+      <fieldset><legend>フォントをアプリに同梱しますか</legend>
+        <label class="opt rec"><input type="radio" name="q2"><span>はい<small>数 MB 増えます</small></span></label>
+        <label class="opt"><input type="radio" name="q2"><span>いいえ<small>macOS のフォントで代用</small></span></label>
+      </fieldset>
+      <footer><button class="ghost">後で</button><div class="grow"></div><button>すべておすすめで回答</button><button class="primary"><svg class="i"><use href="#i-check"/></svg>送信</button></footer>
+    </form>
+  </div>
+  <div class="panel" id="p-tasks" hidden>
+    <a class="task on"><span class="ts"><span class="spin"></span></span><span class="tt"><b>#92　デザインテーマの案を作る</b><small>Selfupgrade　作業中　18分</small><span class="meter"><span style="width:31%"></span></span></span></a>
+    <a class="task"><span class="ts"><svg class="i"><use href="#i-clock"/></svg></span><span class="tt"><b>#93　履歴の書き換えの手順を確かめる</b><small>Selfupgrade　順番待ち</small></span></a>
+    <a class="task err"><span class="ts"><svg class="i"><use href="#i-alert"/></svg></span><span class="tt"><b>#90　請求書の PDF を読む</b><small>経理　失敗</small></span></a>
+    <a class="task fin"><span class="ts"><svg class="i"><use href="#i-check"/></svg></span><span class="tt"><b>#89　統計のプロジェクト別の表</b><small>Selfupgrade　完了　$1.82</small></span></a>
+    <a class="task fin"><span class="ts"><svg class="i"><use href="#i-check"/></svg></span><span class="tt"><b>#88　用語集の見直し</b><small>翻訳　完了　$0.36</small></span></a>
+  </div>
+  <div class="abar" role="tablist" aria-orientation="vertical">
+    <button role="tab" aria-selected="false" data-p="p-tasks" title="タスク"><svg class="i"><use href="#i-list"/></svg></button>
+    <button role="tab" aria-selected="true" data-p="p-forms" title="回答フォーム"><svg class="i"><use href="#i-form"/></svg><em>1</em></button>
+  </div>
+</aside>
+</div>
+
+<div class="mock" role="tablist" aria-label="モックアップの表示">
+  <button role="tab" data-t="light">ライト</button><button role="tab" data-t="dark">ダーク</button>
+  <span class="hues"><button data-h="240" style="--bh:240" aria-label="アクセント 240"></button><button data-h="150" style="--bh:150" aria-label="アクセント 150"></button><button data-h="30" style="--bh:30" aria-label="アクセント 30"></button><button data-h="350" style="--bh:350" aria-label="アクセント 350"></button><button data-h="300" style="--bh:300" aria-label="アクセント 300"></button><button data-h="85" style="--bh:85" aria-label="アクセント 85"></button></span>
+</div>
+<script>
+const R=document.documentElement,h=location.hash;
+function setT(t){R.dataset.theme=t;document.querySelectorAll('.mock [data-t]').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));}
+setT(h.includes('dark')?'dark':h.includes('light')?'light':'light');
+if(h.includes('shot'))document.querySelector('.mock').hidden=true;
+if(h.includes('tasks'))show('p-tasks');
+document.querySelectorAll('.mock [data-t]').forEach(b=>b.onclick=()=>setT(b.dataset.t));
+document.querySelectorAll('.mock [data-h]').forEach(b=>b.onclick=()=>R.style.setProperty('--h',b.dataset.h));
+function show(id){document.querySelectorAll('.panel').forEach(p=>p.hidden=p.id!==id);document.querySelectorAll('.abar [role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.p===id));}
+document.querySelectorAll('.abar [role=tab]').forEach(b=>b.onclick=()=>show(b.dataset.p));
+</script>
+</body>
+</html>
