@@ -13,6 +13,12 @@ tracing = "0.1"
 router = { path = "crates/router" }
 harness-core = { path = "crates/core" }
 
+# macOS defaults to split-debuginfo=unpacked, which keeps every stale .o of every incremental
+# session in target/debug/build/*/*/out (tens of GB). packed deletes them after dsymutil and keeps
+# backtrace line numbers.
+[profile.dev]
+split-debuginfo = "packed"
+
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1

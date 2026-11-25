@@ -58,6 +58,10 @@ bun run build
 ```
 
 CI (`.github/workflows/ci.yml`) も同じ内容を実行する。
+
+チェックとビルドは、いつも `--workspace` で行い、`-p` を混ぜない (タスクへの指示の雛形にも `-p` を書かない)。選ぶ package によって、共有する依存 (`rustix`、`libc` など) の features の組み合わせが変わる。すると依存のハッシュが別になり、同じ crate が何通りも作られて `target` が膨らむ (2026-11 の調査で、harness-core だけで 41 個のハッシュができていた)。`cargo test --workspace` と `cargo clippy --workspace --all-targets` を使えば、組み合わせは一通りに保たれる。
+`[profile.dev]` の `split-debuginfo = "packed"` も外さない。macOS の既定 (`unpacked`) では、incremental ビルドのたびに古い `.o` がハッシュのディレクトリに溜まり続け、`target` が 60GB を超えた。
+`target` の容量が `target_size_warn_gb` (既定 20) を超えると、数時間に一度の確認で通知 (`disk_low`) が届く。届いたら、他のビルドが止まっているときに `cargo clean` する。
 直近の結果は、core 197 件 (1 件 ignore)、router 86 件、src-tauri 2 件がすべて通っている。
 
 ### 秘密情報の保存先
