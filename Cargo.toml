@@ -2,6 +2,10 @@
 resolver = "3"
 members = ["crates/router", "crates/core", "src-tauri"]
 
+[workspace.package]
+license = "MIT"
+repository = "https://github.com/gitdmnt/ioti"
+
 [workspace.dependencies]
 anyhow = "1"
 futures = "0.3"
