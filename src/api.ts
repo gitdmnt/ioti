@@ -156,7 +156,8 @@ export type ReportNotes = Record<string, string>;
 
 /** A bot's `model_roles`: role name → model and reasoning effort (unset fields fall back to `default`, whose model is the bot's model). */
 /** Least to most intensive; a model serves a subset (the router steps an unserved one down). */
-export const EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+/** `off` turns thinking off explicitly; an unset effort sends nothing. */
+export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
 export interface RoleSpec { model?: string; effort?: Effort }
 export type ModelRoles = Record<string, RoleSpec>;

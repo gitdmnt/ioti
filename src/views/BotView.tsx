@@ -226,8 +226,9 @@ const ROLE_HINT: Record<string, string> = {
 };
 const isBuiltin = (n: string) => (BUILTIN_ROLES as readonly string[]).includes(n);
 
-/** Effort picker for one role: only the levels its model serves (every level while that is unknown). A
- * stored level the model does not serve stays listed; the router steps it down to a served one. */
+/** Effort picker for one role: only the levels its model serves (every level while that is unknown), with
+ * `off` where the model can stop thinking. A stored level the model does not serve stays listed; the router
+ * steps it down to a served one, and runs `off` at the lowest level on a model that always reasons. */
 function EffortSelect({ modelRef, value, label, unset, onChange }: {
   modelRef: string; value: Effort | null; label: string; unset: string; onChange: (e: Effort | null) => void;
 }) {
@@ -243,9 +244,14 @@ function EffortSelect({ modelRef, value, label, unset, onChange }: {
       onChange={(e) => onChange((e.target.value || null) as Effort | null)}
     >
       <option value="">{unset}</option>
-      {shown.map((e) => <option key={e} value={e}>{served.includes(e) ? e : `${e} (not served, stepped down)`}</option>)}
+      {shown.map((e) => <option key={e} value={e}>{effortLabel(e, served.includes(e))}</option>)}
     </select>
   );
+}
+
+function effortLabel(e: Effort, served: boolean): string {
+  if (e === "off") return served ? "off (no thinking)" : "off (always reasons, runs at the lowest level)";
+  return served ? e : `${e} (not served, stepped down)`;
 }
 
 /** The bot's role → model table. The `default` row's model is the bot's model itself (`onModel`). */
@@ -269,7 +275,7 @@ function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles:
       <div className="muted small">
         Model roles. The bot picks a role when it creates a task; the role sets the task's model and reasoning effort. Unset fields fall back to
         <code> default</code>, whose model is this bot's model. Effort maps to Anthropic thinking, OpenAI/Codex reasoning effort and Gemini
-        thinking; each list shows the levels the role's model serves, and models without reasoning ignore it.
+        thinking; each list shows the levels the role's model serves, <code>off</code> turns thinking off where the model allows it, and models without reasoning ignore it.
       </div>
       {names.map((n) => {
         const spec = roles[n] ?? {};
