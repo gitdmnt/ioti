@@ -153,15 +153,27 @@ async fn record_quota(state: &AppState) -> anyhow::Result<()> {
     stats::record_quota(&state.core, &windows)
 }
 
-/// Polls subscription quota every 10 minutes (core has no AuthStore, so the shell does it).
+/// Polls the subscription usage endpoints at start and every `quota_poll_min` minutes (default 10,
+/// 0 = start only). Model responses keep the 5h and weekly windows current in between
+/// (`stats::record_quota_headers`); the poll covers idle providers and windows without headers.
 pub fn start_quota_poll(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_secs(600));
         loop {
-            tick.tick().await;
-            if let Err(e) = record_quota(&app.state::<AppState>()).await {
+            let state = app.state::<AppState>();
+            if let Err(e) = record_quota(&state).await {
                 tracing::warn!("quota poll: {e:#}");
             }
+            let min = state
+                .core
+                .db
+                .setting::<u64>("quota_poll_min")
+                .ok()
+                .flatten()
+                .unwrap_or(10);
+            if min == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(min * 60)).await;
         }
     });
 }

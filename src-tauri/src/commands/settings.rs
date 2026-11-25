@@ -35,6 +35,8 @@ const KEYS: &[&str] = &[
     "notify_routes",
     "escalate_after_min",
     "quota_low_threshold",
+    // Subscription usage endpoint poll interval in minutes (default 10, 0 = at start only), see commands::stats::start_quota_poll
+    "quota_poll_min",
     "budget_daily_usd",
     "budget_monthly_usd",
     "otlp_endpoint",
