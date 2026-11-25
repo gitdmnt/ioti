@@ -139,16 +139,19 @@ export type ReportStatus = "open" | "answered" | "dismissed";
 export type ReportItemKind = "choice" | "multi_choice" | "text" | "yes_no";
 /** `task_id` null = written by the bot itself. */
 export interface ReportSection { id: number; thread_id: number; task_id: number | null; body: string; created_at: number }
-/** `answer`: the option or text; multi_choice = JSON array string; null = unanswered. */
+/** `answer`: the option or text; multi_choice = JSON array string; null = no option. `note`: the user's free text beside
+ *  the options (option kinds); alone it is an "other" answer. */
 export interface ReportItem {
   id: string; section_id: number; thread_id: number; task_id: number | null; question: string; context: string; kind: ReportItemKind;
-  options: string[]; recommended: string | null; default: string | null; required: boolean; answer: string | null;
+  options: string[]; recommended: string | null; default: string | null; required: boolean; answer: string | null; note: string | null;
 }
 export interface Report {
   id: number; bot_id: number; title: string; status: ReportStatus; created_at: number; updated_at: number; answered_at: number | null;
   sections: ReportSection[]; items: ReportItem[];
 }
 export type ReportAnswers = Record<string, string | string[]>;
+/** item id → free text beside the options. */
+export type ReportNotes = Record<string, string>;
 
 /** A bot's `model_roles`: role name → model and reasoning effort (unset fields fall back to `default`, whose model is the bot's model). */
 export type Effort = "low" | "medium" | "high";
@@ -251,7 +254,7 @@ export const api = {
   taskCancel: (id: number) => invoke<void>("task_cancel", { id }),
   reportsList: (botId: number | null, closed: number) => invoke<Report[]>("reports_list", { botId, closed }),
   reportsOpenCounts: () => invoke<Record<string, number>>("reports_open_counts"),
-  reportSubmit: (id: number, answers: ReportAnswers) => invoke<Report>("report_submit", { id, answers }),
+  reportSubmit: (id: number, answers: ReportAnswers, notes: ReportNotes) => invoke<Report>("report_submit", { id, answers, notes }),
   reportDismiss: (id: number) => invoke<Report>("report_dismiss", { id }),
 
   projectsList: () => invoke<Project[]>("projects_list"),

@@ -1,7 +1,7 @@
 // Reports to the user (`report_to_user`): the bot view's Reports tab. One report per topic: Markdown sections
 // written by the bot or its tasks, then one form with every decision item.
-import { useState } from "react";
-import { api, type Report, type ReportAnswers, type ReportItem, type ReportSection } from "../api";
+import { useLayoutEffect, useRef, useState } from "react";
+import { api, type Report, type ReportAnswers, type ReportItem, type ReportNotes, type ReportSection } from "../api";
 import { Icon, useToast } from "../components";
 import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
 import { Md } from "./Transcript";
@@ -82,14 +82,17 @@ const filled = (v: string | string[] | undefined) => (Array.isArray(v) ? v.lengt
 function ReportForm({ report: r }: { report: Report }) {
   const toast = useToast();
   const [values, setValues] = useState<ReportAnswers>(() => initial(r.items));
+  const [notes, setNotes] = useState<ReportNotes>({});
   const [busy, setBusy] = useState(false);
-  const missing = r.items.filter((i) => i.required && !filled(values[i.id]));
+  // Free text alone answers an option item ("other").
+  const missing = r.items.filter((i) => i.required && !filled(values[i.id]) && !filled(notes[i.id]));
   const set = (id: string, v: string | string[]) => setValues((vs) => ({ ...vs, [id]: v }));
+  const setNote = (id: string, v: string) => setNotes((ns) => ({ ...ns, [id]: v }));
 
   const submit = () => {
     if (busy || missing.length) return;
     setBusy(true);
-    attempt(() => api.reportSubmit(r.id, values), toast.error).finally(() => setBusy(false));
+    attempt(() => api.reportSubmit(r.id, values, notes), toast.error).finally(() => setBusy(false));
   };
   const dismiss = () =>
     toast
@@ -116,7 +119,7 @@ function ReportForm({ report: r }: { report: Report }) {
             {it.task_id != null && <span className="muted small"> · task #{it.task_id}</span>}
           </div>
           {it.context && <div className="muted small">{it.context}</div>}
-          <ItemField item={it} value={values[it.id]} onChange={(v) => set(it.id, v)} />
+          <ItemField item={it} value={values[it.id]} onChange={(v) => set(it.id, v)} note={notes[it.id] ?? ""} onNote={(v) => setNote(it.id, v)} />
         </div>
       ))}
       <div className="row">
@@ -133,7 +136,9 @@ function ReportForm({ report: r }: { report: Report }) {
   );
 }
 
-function ItemField({ item: it, value, onChange }: { item: ReportItem; value: string | string[] | undefined; onChange: (v: string | string[]) => void }) {
+function ItemField({ item: it, value, onChange, note, onNote }: {
+  item: ReportItem; value: string | string[] | undefined; onChange: (v: string | string[]) => void; note: string; onNote: (v: string) => void;
+}) {
   if (it.kind === "text")
     return <textarea rows={2} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} placeholder="Your answer…" />;
   const multi = it.kind === "multi_choice";
@@ -147,12 +152,37 @@ function ItemField({ item: it, value, onChange }: { item: ReportItem; value: str
             name={`item-${it.id}`}
             checked={picked.includes(o)}
             onChange={(e) => onChange(multi ? (e.target.checked ? [...picked, o] : picked.filter((p) => p !== o)) : o)}
+            // A second click on the chosen radio clears it, so free text alone can answer ("other").
+            onClick={() => !multi && picked.includes(o) && onChange("")}
           />
           <span>{o}</span>
           {it.recommended === o && <span className="report-rec" title="recommended"><Icon name="star" /> recommended</span>}
         </label>
       ))}
+      <NoteField value={note} onChange={onNote} />
     </div>
+  );
+}
+
+/** One line of free text beside the options; grows with its text. */
+function NoteField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const ta = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ta.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`; // scrollHeight leaves out the border
+  }, [value]);
+  return (
+    <textarea
+      ref={ta}
+      className="report-note"
+      rows={1}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder="Other, or a note…"
+      title="Free text: answers on its own (other) or adds to the chosen option"
+    />
   );
 }
 
@@ -170,12 +200,23 @@ function Answers({ items }: { items: ReportItem[] }) {
   if (!items.length) return null;
   return (
     <dl className="report-answers">
-      {items.map((it) => (
-        <div key={it.id}>
-          <dt>{it.question}</dt>
-          <dd>{shown(it) ?? <span className="muted">no answer</span>}</dd>
-        </div>
-      ))}
+      {items.map((it) => {
+        const picked = shown(it);
+        return (
+          <div key={it.id}>
+            <dt>{it.question}</dt>
+            <dd>
+              {picked ?? (it.note == null && <span className="muted">no answer</span>)}
+              {it.note != null && (
+                <div className="report-answer-note">
+                  <span className="muted">{picked == null ? "Other: " : "Note: "}</span>
+                  {it.note}
+                </div>
+              )}
+            </dd>
+          </div>
+        );
+      })}
     </dl>
   );
 }
