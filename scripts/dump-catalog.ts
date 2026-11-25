@@ -33,12 +33,27 @@ for (const provider of getBundledProviders()) {
 		const compat: Record<string, unknown> = {};
 		if (m.requestModelId && m.requestModelId !== m.id) compat.request_model_id = m.requestModelId;
 		if (m.omitMaxOutputTokens) compat.omit_max_tokens = true;
-		if (m.api === "openai-completions") {
-			if (m.compat?.maxTokensField) compat.max_tokens_field = m.compat.maxTokensField;
-			if (m.compat?.supportsUsageInStreaming === false) compat.no_stream_usage = true;
-			if (m.compat?.thinkingFormat && m.compat.thinkingFormat !== "openai") {
-				compat.thinking_format = m.compat.thinkingFormat;
+		if (m.api === "openai-completions" || m.api === "openrouter") {
+			const c = m.compat ?? {};
+			if (c.maxTokensField) compat.max_tokens_field = c.maxTokensField;
+			if (c.supportsUsageInStreaming === false) compat.no_stream_usage = true;
+			if (c.thinkingFormat && c.thinkingFormat !== "openai" && c.thinkingFormat !== "openrouter") {
+				compat.thinking_format = c.thinkingFormat;
 			}
+			// Flags whose absence makes the host reject the request.
+			if (c.supportsMultipleSystemMessages) compat.multi_system = true;
+			if (c.supportsSamplingParams === false) compat.no_sampling = true;
+			if (c.requiresToolResultName) compat.tool_result_name = true;
+			if (c.requiresMistralToolIds) compat.mistral_tool_ids = true;
+			if (c.requiresAssistantAfterToolResult) compat.assistant_after_tool_result = true;
+			if (c.requiresReasoningContentForToolCalls) {
+				compat.reasoning_for_tool_calls = true;
+				// Hosts accepting a placeholder get ".", strict ones (DeepSeek) an empty string.
+				if (c.allowsSyntheticReasoningContentForToolCalls && ["openai", "openrouter", "zai"].includes(c.thinkingFormat)) {
+					compat.synthetic_reasoning = true;
+				}
+			}
+			if (c.requiresReasoningContentForAllAssistantTurns) compat.reasoning_all_turns = true;
 		}
 		rows.push({
 			provider: m.provider,
