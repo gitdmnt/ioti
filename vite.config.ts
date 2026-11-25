@@ -4,7 +4,8 @@ import react from "@vitejs/plugin-react";
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 // Set by scripts/dev.ts: nothing is watched; `bun run reload` (GET /__reload) refreshes the webview.
-const manual = !!process.env.HERNESS_MANUAL_RELOAD;
+// HERNESS_: a dev.ts started before the rename (it outlives `reload rust`) still sets the old name.
+const manual = !!(process.env.HARNESS_MANUAL_RELOAD || process.env.HERNESS_MANUAL_RELOAD);
 
 /** GET /__reload: drop every cached transform (files are not watched) and full-reload connected clients. */
 const manualReload = (): Plugin => ({

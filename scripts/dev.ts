@@ -13,7 +13,7 @@ const start = () => {
     // Own process group, so a restart also stops vite, cargo and the app (SIGINT to `bun run` alone orphans them).
     detached: true,
     stdio: ["inherit", "inherit", "inherit"],
-    env: { ...process.env, HERNESS_MANUAL_RELOAD: "1" },
+    env: { ...process.env, HARNESS_MANUAL_RELOAD: "1" },
   });
   // Window closed or build failed to launch: end the runner too (a restart replaces `child` first).
   const c = child;
