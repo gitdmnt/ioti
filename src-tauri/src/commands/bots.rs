@@ -49,6 +49,15 @@ pub async fn bot_prewarm(state: State<'_, AppState>, id: i64) -> Res<()> {
     Ok(bots::prewarm(&state.core, id).await?)
 }
 
+/// Consolidates the bot's memory now; waits for the running turn and its memory work first.
+#[tauri::command]
+pub async fn memory_consolidate(
+    state: State<'_, AppState>,
+    bot_id: i64,
+) -> Res<core_lib::consolidate::Report> {
+    Ok(bots::consolidate(&state.core, bot_id).await?)
+}
+
 /// Selectable built-in tool names (Bot.tools empty = all).
 #[tauri::command]
 pub fn tool_names() -> Vec<String> {

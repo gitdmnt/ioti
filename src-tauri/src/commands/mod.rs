@@ -58,6 +58,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             bots::memory_update,
             bots::memory_delete,
             bots::memory_search,
+            bots::memory_consolidate,
             bots::memory_usage,
             bots::memory_triggers,
             bots::memory_trigger_add,
