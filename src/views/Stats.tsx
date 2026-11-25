@@ -168,7 +168,6 @@ function Models({ filter, fkey }: P) {
       <Table rows={d.data ?? []} cols={[
         { h: m.model, f: (r) => r.model },
         { h: m.effort, f: (r) => r.effort ?? <span className="muted">{m.noEffort}</span> },
-        { h: m.roles, f: (r) => r.roles.join(", ") },
         { h: m.tasks, f: (r) => fmtNum(r.tasks), num: true },
         { h: m.done, f: (r) => fmtNum(r.done), num: true },
         { h: m.failed, f: (r) => fmtNum(r.failed), num: true },

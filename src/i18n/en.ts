@@ -544,7 +544,6 @@ export const en = {
       note: "Finished sub-agent tasks, counted per model and effort. The range applies to when a task finished. The kind filter does not apply. Token and cost averages cover only the tasks that have recorded requests. Deleted tasks are not included.",
       model: "model",
       effort: "effort",
-      roles: "roles",
       tasks: "tasks",
       done: "done",
       failed: "failed",

@@ -379,7 +379,7 @@ export interface ToolStats {
 }
 /** Finished tasks of one model and effort. `null` = nothing reported (never 0). The usage averages are over `measured` tasks. */
 export interface LeaderboardRow {
-  model: string; effort: string | null; roles: string[]; tasks: number; done: number; failed: number; cancelled: number;
+  model: string; effort: string | null; tasks: number; done: number; failed: number; cancelled: number;
   success_rate: number; avg_duration_ms: number | null; measured: number; avg_requests: number | null;
   avg_input_tokens: number | null; avg_output_tokens: number | null; avg_cost: number | null;
 }
