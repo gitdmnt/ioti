@@ -125,6 +125,8 @@ for (const provider of getBundledProviders()) {
 			if (c.supportsReasoningEffort === false) compat.no_reasoning_effort = true;
 			// Host takes no reasoning parameter at all, on or off (GitHub Copilot's Chat Completions models).
 			if (c.supportsReasoningParams === false) compat.no_reasoning_params = true;
+			// Moonshot Kimi K2.6 keeps earlier turns' thinking: `thinking.keep` "all" next to the switch.
+			if (c.thinkingKeep) compat.thinking_keep = c.thinkingKeep;
 			if (c.supportsStrictMode) compat.strict_tools = true;
 			// Qwen 3.8+ templates read the level as `reasoning_effort` next to the thinking switch.
 			if (c.qwenTemplateReasoningEffort) compat.qwen_template_effort = true;
