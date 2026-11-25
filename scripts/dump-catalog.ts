@@ -55,6 +55,8 @@ for (const provider of getBundledProviders()) {
 		// omp drops sampling parameters for such rows on every wire (pi-ai `withSupportedSamplingParams`):
 		// Opus 4.7+, Fable/Mythos 5, GPT-5 class.
 		if (m.compat?.supportsSamplingParams === false) compat.no_sampling = true;
+		// GPT-5.6 Pro: the base model with `reasoning.mode` "pro" (pi-ai openai-responses).
+		if (m.reasoningMode) compat.reasoning_mode = m.reasoningMode;
 		if (m.api === "openai-completions" || m.api === "openrouter") {
 			const c = m.compat ?? {};
 			if (c.maxTokensField) compat.max_tokens_field = c.maxTokensField;
