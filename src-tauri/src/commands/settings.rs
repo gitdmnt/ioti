@@ -26,6 +26,8 @@ const KEYS: &[&str] = &[
     "memory_model",
     // CoreBots invalidate_note judgment interval in minutes (0 = off), see invalidate::INTERVAL_KEY
     "memory_invalidate_interval",
+    // CoreBots USER.md size cap in characters, see persona::USER_MAX_KEY
+    "user_md_max_chars",
     // Forget
     "forget_model",
     // StatsNotify
@@ -72,5 +74,6 @@ mod tests {
             assert!(super::KEYS.contains(&k), "{k} missing from KEYS");
         }
         assert!(super::KEYS.contains(&core_lib::invalidate::INTERVAL_KEY));
+        assert!(super::KEYS.contains(&core_lib::persona::USER_MAX_KEY));
     }
 }

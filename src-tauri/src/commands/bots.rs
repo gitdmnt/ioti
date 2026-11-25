@@ -2,6 +2,7 @@
 
 use core_lib::bots::{self, Bot, BotInput};
 use core_lib::memory::{self, Memory, Scope};
+use core_lib::persona;
 use core_lib::routines::{self, Routine, RoutineInput};
 use core_lib::thread::{self, EventRow};
 use tauri::State;
@@ -135,6 +136,50 @@ pub fn memory_update(
 #[tauri::command]
 pub fn memory_usage(state: State<'_, AppState>, scope: Scope) -> Res<memory::Usage> {
     Ok(memory::usage(&state.core, scope)?)
+}
+
+/// A SOUL.md or USER.md file: its text, where it lives, and the USER.md size cap (characters).
+#[derive(serde::Serialize)]
+pub struct PersonaFile {
+    text: String,
+    path: String,
+    max_chars: Option<usize>,
+}
+
+#[tauri::command]
+pub fn soul_get(state: State<'_, AppState>, bot_id: i64) -> Res<PersonaFile> {
+    bots::get(&state.core, bot_id)?;
+    Ok(PersonaFile {
+        text: persona::read_soul(&state.core, bot_id),
+        path: persona::soul_path(&state.core, bot_id)
+            .display()
+            .to_string(),
+        max_chars: None,
+    })
+}
+
+/// Applies from the bot's next epoch (the prefix is frozen).
+#[tauri::command]
+pub fn soul_set(state: State<'_, AppState>, bot_id: i64, text: String) -> Res<()> {
+    bots::get(&state.core, bot_id)?;
+    Ok(persona::write_soul(&state.core, bot_id, &text)?)
+}
+
+#[tauri::command]
+pub fn user_md_get(state: State<'_, AppState>) -> Res<PersonaFile> {
+    Ok(PersonaFile {
+        text: persona::read_user(&state.core),
+        path: persona::user_path(&state.core.data_dir)
+            .display()
+            .to_string(),
+        max_chars: Some(persona::user_max(&state.core)),
+    })
+}
+
+/// Applies to every bot from its next epoch.
+#[tauri::command]
+pub async fn user_md_set(state: State<'_, AppState>, text: String) -> Res<()> {
+    Ok(persona::write_user(&state.core, &text).await?)
 }
 
 #[tauri::command]
