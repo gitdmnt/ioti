@@ -5,7 +5,7 @@ import { Avatar, Icon, useToast } from "../components";
 import { t } from "../i18n";
 import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
 import { FormCards, useOpenForms } from "./Forms";
-import { QueueRows, ReportQueue, useOpenEntries } from "./Queue";
+import { QueueRows, useOpenEntries } from "./Queue";
 import { Composer, ThreadLog } from "./Transcript";
 
 const STATUS_ICON: Record<TaskStatus, string> = {
@@ -141,13 +141,11 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
 }
 
 /** All tasks of one bot (BotView "tasks" tab). */
-/** A bot's Tasks tab: the report queue, then its tasks. */
 export function BotTasks({ bot, onOpen }: { bot: Bot; onOpen: (taskId: number) => void }) {
   const tasks = useTasks(bot.id);
   const now = useNow();
   return (
     <div className="page">
-      <ReportQueue bot={bot} onOpenTask={onOpen} />
       {tasks.error && <div className="error">{tasks.error}</div>}
       {tasks.data?.map((tk) => <TaskRow key={tk.id} task={tk} now={now} onOpen={() => onOpen(tk.id)} />)}
       {tasks.data?.length === 0 && <p className="muted">{t.task.noneYet}</p>}

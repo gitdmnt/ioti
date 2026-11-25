@@ -259,9 +259,10 @@ export const api = {
   taskSend: (id: number, text: string) => invoke<void>("task_send", { id, text }),
   taskCancel: (id: number) => invoke<void>("task_cancel", { id }),
   reportsList: (botId: number | null, closed: number) => invoke<QueueEntry[]>("reports_list", { botId, closed }),
-  reportsQueuedCounts: () => invoke<Record<string, number>>("reports_queued_counts"),
   /** Hands one entry (`id`, or the oldest queued) to the bot's main thread; starts a bot turn. */
   reportHandOver: (botId: number, id: number | null) => invoke<QueueEntry | null>("report_hand_over", { botId, id }),
+  /** Puts a taken entry back to queued and withdraws its open form. */
+  reportRelease: (id: number) => invoke<QueueEntry>("report_release", { id }),
   reportDismiss: (id: number) => invoke<QueueEntry>("report_dismiss", { id }),
   /** Open answer forms of the bot (null = every bot). */
   formsList: (botId: number | null) => invoke<UserForm[]>("forms_list", { botId }),

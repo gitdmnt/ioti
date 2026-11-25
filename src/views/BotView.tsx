@@ -5,7 +5,6 @@ import { t } from "../i18n";
 import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
 import { MemoryView } from "./Memory";
 import { SoulEditor } from "./Persona";
-import { useQueued } from "./Queue";
 import { BotTasks } from "./TaskView";
 import { Composer, ThreadLog, clearDraft } from "./Transcript";
 
@@ -15,7 +14,6 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
   const [tab, setTab] = useState<Tab>("chat");
   const bot = useAsync(() => api.botGet(botId), [botId]);
   const toast = useToast();
-  const queued = useQueued(botId);
   useCoreEvent((e) => {
     if (e.type === "bot_status" && e.bot_id === botId) bot.setData((b) => b && { ...b, status: e.status as Bot["status"] });
   });
@@ -44,7 +42,6 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
           {([["chat", "comments"], ["tasks", "list-check"], ["memory", "brain"], ["routines", "calendar-clock"], ["edit", "pencil"]] as [Tab, string][]).map(([k, icon]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
               <Icon name={icon} /> {t.bot.tabs[k]}
-              {k === "tasks" && queued > 0 && <span className="tab-badge" title={t.bot.queued(queued)}>{queued}</span>}
             </button>
           ))}
         </div>
