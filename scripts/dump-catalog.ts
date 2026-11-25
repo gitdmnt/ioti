@@ -88,13 +88,23 @@ for (const provider of getBundledProviders()) {
 			if (t?.defaultLevel) thinking.default_level = t.defaultLevel;
 			if (t?.effortMap && Object.keys(t.effortMap).length) thinking.effort_map = t.effortMap;
 			if (t?.effortBudgets && Object.keys(t.effortBudgets).length) thinking.effort_budgets = t.effortBudgets;
-			// "off" routes thinking-off requests; the router sends nothing then, so only levels are kept.
-			const routing = Object.fromEntries(Object.entries(t?.effortRouting ?? {}).filter(([k]) => k !== "off"));
-			if (Object.keys(routing).length) thinking.effort_routing = routing;
+			// Keyed by level; "off" is the id a thinking-off request goes to.
+			if (t?.effortRouting && Object.keys(t.effortRouting).length) thinking.effort_routing = t.effortRouting;
 			if (t?.supportsDisplay !== undefined) thinking.supports_display = t.supportsDisplay;
+			// Thinking-off: mandatory-reasoning models run at their default level instead, unless the wire
+			// has an explicit off for them.
+			if (t?.requiresEffort) thinking.requires_effort = true;
+			if (t?.suppressWhenOff) thinking.suppress_when_off = true;
 			compat.thinking = thinking;
-			const wire = (m.compat as { reasoningEffortMap?: Record<string, string> } | undefined)?.reasoningEffortMap;
+			const c = (m.compat ?? {}) as Record<string, unknown>;
+			const wire = c.reasoningEffortMap as Record<string, string> | undefined;
 			if (wire && Object.keys(wire).length) compat.reasoning_effort_map = wire;
+			// How the host turns thinking off. Hosts without reasoning params take none; "omit" sends nothing.
+			const disable = c.reasoningDisableMode as string | undefined;
+			if (disable && disable !== "omit" && c.supportsReasoningParams !== false) compat.reasoning_disable_mode = disable;
+			if (c.disabledThinking) compat.disabled_thinking = c.disabledThinking;
+			if (c.supportsBetweenToolsThinking) compat.between_tools = true;
+			if (c.betweenToolsEffort) compat.between_tools_effort = c.betweenToolsEffort;
 		}
 		// Hosted web search backend (`web_search` tool grounding) and its cheaper same-provider swap.
 		if (m.webSearch) compat.web_search = m.webSearch;
