@@ -6,6 +6,30 @@ import { join } from "node:path";
 // The package lives in the per-user global bun dir, so its path is only known at runtime.
 const piCatalog = join(homedir(), ".bun/install/global/node_modules/@oh-my-pi/pi-catalog/src/index.ts");
 const { getBundledModels, getBundledProviders } = await import(piCatalog);
+const { buildModel } = await import(join(piCatalog, "../build.ts"));
+
+/**
+ * Kimi Code rows are Chat Completions models in pi-catalog, but omp (pi-ai `streamKimi`) sends the ones
+ * whose `kimiApiFormat` is "anthropic" to Kimi's Anthropic-compatible endpoint, as the Anthropic Messages
+ * model its OpenAI/Anthropic shim builds: K3 (`thinkingFormat` "kimi") with adaptive thinking.
+ */
+function asSentByOmp(m: any): any {
+	if (m.provider !== "kimi-code" || m.compat?.kimiApiFormat !== "anthropic") return m;
+	return buildModel({
+		id: m.id,
+		name: m.name,
+		api: "anthropic-messages",
+		provider: m.provider,
+		baseUrl: m.baseUrl.replace(/\/v1\/?$/, ""),
+		headers: m.headers,
+		contextWindow: m.contextWindow,
+		maxTokens: m.maxTokens,
+		reasoning: m.reasoning,
+		...(m.compat.thinkingFormat === "kimi" && m.thinking ? { thinking: { ...m.thinking, mode: "anthropic-adaptive" } } : {}),
+		input: m.input,
+		cost: m.cost,
+	});
+}
 
 // Wire APIs the router can send (genai adapters + the Gemini CLI adapter).
 const APIS: Record<string, true> = {
@@ -44,7 +68,8 @@ const DEFAULT_MAX_TOKENS = 16_384;
 
 const rows: Record<string, unknown>[] = [];
 for (const provider of getBundledProviders()) {
-	for (const m of getBundledModels(provider)) {
+	for (const bundled of getBundledModels(provider)) {
+		const m = asSentByOmp(bundled);
 		const image = m.kind === "image";
 		if (image ? !IMAGE_APIS[m.api] : m.kind || !APIS[m.api]) continue;
 		if (RETIRED.has(`${m.provider}/${m.id}`)) continue;
