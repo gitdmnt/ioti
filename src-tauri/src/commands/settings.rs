@@ -40,6 +40,8 @@ const KEYS: &[&str] = &[
     "budget_daily_usd",
     "budget_monthly_usd",
     "otlp_endpoint",
+    // UI language ("ja", "en" or "system"; unset = system), read by the webview only (src/i18n)
+    "ui_language",
 ];
 
 fn check(key: &str) -> anyhow::Result<()> {

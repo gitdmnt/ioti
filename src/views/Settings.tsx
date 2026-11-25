@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Model, type NotificationKind } from "../api";
 import { Icon, ModelPicker, Table, useToast } from "../components";
+import { LANG_KEY, LANGS, langPref, setLangPref, t, type LangPref } from "../i18n";
 import { attempt, fmtTime, fmtUsd, setThemePref, themePref, useAsync, type ThemePref } from "../util";
 import { UserMdEditor } from "./Persona";
 
@@ -21,8 +22,8 @@ export function SettingsView() {
   return (
     <div className="settings-view">
       <header className="view-head">
-        <h2>Settings</h2>
-        <div className="tabs" role="tablist">{TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}><Icon name={TAB_ICON[t]} /> {t}</button>)}</div>
+        <h2>{t.settings.title}</h2>
+        <div className="tabs" role="tablist">{TABS.map((k) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}><Icon name={TAB_ICON[k]} /> {t.settings.tabs[k]}</button>)}</div>
       </header>
       <div className="page">
         {tab === "providers" && <Providers />}
@@ -61,9 +62,9 @@ function Providers() {
   const st = status.data ?? [];
 
   const login = async (id: string, name: string, warning: string | null) => {
-    if (warning && !(await toast.ask(`${name}\n\n${warning}\n\nContinue?`))) return;
+    if (warning && !(await toast.ask(t.settings.loginWarning(name, warning)))) return;
     setBusy(id);
-    attempt(async () => { await api.authLogin(id); toast.push({ title: `Logged in to ${name}`, kind: "info" }); }, toast.error).finally(() => {
+    attempt(async () => { await api.authLogin(id); toast.push({ title: t.settings.loggedInTo(name), kind: "info" }); }, toast.error).finally(() => {
       setBusy(null);
       status.reload();
     });
@@ -73,11 +74,11 @@ function Providers() {
     <>
       {storeError.data && (
         <div className="card banner-error">
-          Keychain access failed: {storeError.data}. Saved credentials are unavailable; allow access and restart.
+          {t.settings.keychainFailed(storeError.data)}
         </div>
       )}
       <div className="card">
-        <h4>Subscriptions (OAuth)</h4>
+        <h4>{t.settings.subscriptions}</h4>
         {oauth.error && <div className="error">{oauth.error}</div>}
         {oauth.data?.map((p) => {
           const s = st.find((x) => x.provider === p.id && x.source === "oauth");
@@ -85,18 +86,18 @@ function Providers() {
             <div key={p.id} className="row provider-row">
               <b className="grow">{p.name}</b>
               {s ? (
-                <span className="ok small"><Icon name="check" /> {s.email ?? "logged in"}{s.expires_at && ` · token until ${fmtTime(s.expires_at)}`}</span>
+                <span className="ok small"><Icon name="check" /> {s.email ?? t.settings.loggedIn}{s.expires_at && ` · ${t.settings.tokenUntil(fmtTime(s.expires_at))}`}</span>
               ) : (
-                <span className="muted small">not logged in</span>
+                <span className="muted small">{t.settings.notLoggedIn}</span>
               )}
-              <button disabled={busy != null} onClick={() => login(p.id, p.name, p.warning)}><Icon name="sign-in-alt" /> {busy === p.id ? "Waiting for browser…" : s ? "Re-login" : "Login"}</button>
-              {s && <button className="ghost danger" onClick={() => attempt(async () => { await api.authRemove(p.id); status.reload(); }, toast.error)}><Icon name="sign-out-alt" /> Log out</button>}
+              <button disabled={busy != null} onClick={() => login(p.id, p.name, p.warning)}><Icon name="sign-in-alt" /> {busy === p.id ? t.settings.waitingBrowser : s ? t.settings.relogin : t.settings.login}</button>
+              {s && <button className="ghost danger" onClick={() => attempt(async () => { await api.authRemove(p.id); status.reload(); }, toast.error)}><Icon name="sign-out-alt" /> {t.settings.logout}</button>}
             </div>
           );
         })}
       </div>
       <div className="card">
-        <h4>API keys</h4>
+        <h4>{t.settings.apiKeys}</h4>
         <form
           className="row"
           onSubmit={(e) => {
@@ -104,22 +105,22 @@ function Providers() {
             attempt(async () => { await api.authSetApiKey(keyProvider, key); setKey(""); status.reload(); }, toast.error);
           }}
         >
-          <input list="providers" placeholder="provider (e.g. anthropic, openai)" value={keyProvider} onChange={(e) => setKeyProvider(e.target.value)} />
+          <input list="providers" placeholder={t.settings.providerPlaceholder} value={keyProvider} onChange={(e) => setKeyProvider(e.target.value)} />
           <datalist id="providers">{providers.data?.map((p) => <option key={p} value={p} />)}</datalist>
-          <input className="grow" type="password" placeholder="API key" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" />
-          <button type="submit" disabled={!keyProvider || !key}><Icon name="key" /> Save key</button>
+          <input className="grow" type="password" placeholder={t.settings.apiKey} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" />
+          <button type="submit" disabled={!keyProvider || !key}><Icon name="key" /> {t.settings.saveKey}</button>
         </form>
-        <p className="muted small">Stored in the app data directory (mode 0600). Environment variables are picked up automatically.</p>
+        <p className="muted small">{t.settings.keysStored}</p>
       </div>
       <div className="card">
-        <h4>Configured credentials</h4>
+        <h4>{t.settings.configuredCredentials}</h4>
         {status.error && <div className="error">{status.error}</div>}
         <Table rows={st} cols={[
-          { h: "provider", f: (r) => r.provider },
-          { h: "source", f: (r) => (r.source === "env" ? `env ${r.env_var ?? ""}` : r.source) },
-          { h: "account", f: (r) => r.email ?? "" },
-          { h: "expires", f: (r) => (r.expires_at ? fmtTime(r.expires_at) : "") },
-          { h: "", f: (r) => r.source !== "env" && <button className="ghost danger small" aria-label={`Remove ${r.provider} credential`} title="Remove" onClick={() => attempt(async () => { await api.authRemove(r.provider); status.reload(); }, toast.error)}><Icon name="trash" /></button> },
+          { h: t.settings.colProvider, f: (r) => r.provider },
+          { h: t.settings.colSource, f: (r) => (r.source === "env" ? `env ${r.env_var ?? ""}` : r.source) },
+          { h: t.settings.colAccount, f: (r) => r.email ?? "" },
+          { h: t.settings.colExpires, f: (r) => (r.expires_at ? fmtTime(r.expires_at) : "") },
+          { h: "", f: (r) => r.source !== "env" && <button className="ghost danger small" aria-label={t.settings.removeCredential(r.provider)} title={t.common.delete} onClick={() => attempt(async () => { await api.authRemove(r.provider); status.reload(); }, toast.error)}><Icon name="trash" /></button> },
         ]} />
       </div>
     </>
@@ -142,18 +143,18 @@ function CustomModels() {
   return (
     <>
       <div className="card">
-        <h4>Custom models</h4>
+        <h4>{t.settings.customModels}</h4>
         {list.error && <div className="error">{list.error}</div>}
         <Table rows={list.data ?? []} cols={[
-          { h: "ref", f: (r) => `${r.provider}/${r.id}` },
-          { h: "name", f: (r) => r.name },
-          { h: "api", f: (r) => r.api },
-          { h: "base url", f: (r) => r.base_url },
-          { h: "ctx", f: (r) => r.context_window, num: true },
+          { h: t.settings.colRef, f: (r) => `${r.provider}/${r.id}` },
+          { h: t.settings.colName, f: (r) => r.name },
+          { h: t.settings.colApi, f: (r) => r.api },
+          { h: t.settings.colBaseUrl, f: (r) => r.base_url },
+          { h: t.settings.colCtx, f: (r) => r.context_window, num: true },
           { h: "", f: (r) => (
             <span className="row">
-              <button className="ghost small" aria-label="Edit model" title="Edit" onClick={() => setM(r)}><Icon name="pencil" /></button>
-              <button className="ghost danger small" aria-label="Remove model" title="Remove" onClick={() => attempt(async () => { await api.customModelRemove(`${r.provider}/${r.id}`); list.reload(); }, toast.error)}><Icon name="trash" /></button>
+              <button className="ghost small" aria-label={t.settings.editModel} title={t.common.edit} onClick={() => setM(r)}><Icon name="pencil" /></button>
+              <button className="ghost danger small" aria-label={t.settings.removeModel} title={t.common.delete} onClick={() => attempt(async () => { await api.customModelRemove(`${r.provider}/${r.id}`); list.reload(); }, toast.error)}><Icon name="trash" /></button>
             </span>
           ) },
         ]} />
@@ -165,30 +166,30 @@ function CustomModels() {
           attempt(async () => { await api.customModelSave({ ...m, name: m.name || m.id }); setM(emptyModel()); list.reload(); }, toast.error);
         }}
       >
-        <h4>Add / update (OpenAI-compatible: llama.cpp, LM Studio, vLLM…)</h4>
+        <h4>{t.settings.addUpdate}</h4>
         <div className="row">
-          <label>Provider<input required value={m.provider} onChange={(e) => set({ provider: e.target.value })} /></label>
-          <label className="grow">Model id<input required value={m.id} onChange={(e) => set({ id: e.target.value })} /></label>
-          <label className="grow">Display name<input value={m.name} onChange={(e) => set({ name: e.target.value })} /></label>
+          <label>{t.settings.provider}<input required value={m.provider} onChange={(e) => set({ provider: e.target.value })} /></label>
+          <label className="grow">{t.settings.modelId}<input required value={m.id} onChange={(e) => set({ id: e.target.value })} /></label>
+          <label className="grow">{t.settings.displayName}<input value={m.name} onChange={(e) => set({ name: e.target.value })} /></label>
         </div>
         <div className="row">
-          <label>Wire API<select value={m.api} onChange={(e) => set({ api: e.target.value })}>{APIS.map((a) => <option key={a}>{a}</option>)}</select></label>
-          <label className="grow">Base URL<input required value={m.base_url} onChange={(e) => set({ base_url: e.target.value })} /></label>
+          <label>{t.settings.wireApi}<select value={m.api} onChange={(e) => set({ api: e.target.value })}>{APIS.map((a) => <option key={a}>{a}</option>)}</select></label>
+          <label className="grow">{t.settings.baseUrl}<input required value={m.base_url} onChange={(e) => set({ base_url: e.target.value })} /></label>
         </div>
         <div className="row">
-          <label>Context window<input type="number" value={m.context_window} onChange={(e) => set({ context_window: +e.target.value })} /></label>
-          <label>Max output tokens<input type="number" value={m.max_tokens} onChange={(e) => set({ max_tokens: +e.target.value })} /></label>
-          <label className="check"><input type="checkbox" checked={m.reasoning} onChange={(e) => set({ reasoning: e.target.checked })} /> reasoning</label>
-          <label className="check"><input type="checkbox" checked={m.input.includes("image")} onChange={(e) => set({ input: e.target.checked ? ["text", "image"] : ["text"] })} /> image input</label>
+          <label>{t.settings.contextWindow}<input type="number" value={m.context_window} onChange={(e) => set({ context_window: +e.target.value })} /></label>
+          <label>{t.settings.maxOutput}<input type="number" value={m.max_tokens} onChange={(e) => set({ max_tokens: +e.target.value })} /></label>
+          <label className="check"><input type="checkbox" checked={m.reasoning} onChange={(e) => set({ reasoning: e.target.checked })} /> {t.picker.reasoning}</label>
+          <label className="check"><input type="checkbox" checked={m.input.includes("image")} onChange={(e) => set({ input: e.target.checked ? ["text", "image"] : ["text"] })} /> {t.picker.imageInput}</label>
         </div>
         <div className="row">
           {(["input", "output", "cache_read", "cache_write"] as const).map((k) => (
-            <label key={k}>{k} $/M<input type="number" step="0.01" value={m.cost[k]} onChange={(e) => cost(k, e.target.value)} /></label>
+            <label key={k}>{t.settings.costLabel[k]}<input type="number" step="0.01" value={m.cost[k]} onChange={(e) => cost(k, e.target.value)} /></label>
           ))}
         </div>
         <div className="row end">
-          <button type="button" className="ghost" onClick={() => setM(emptyModel())}><Icon name="cross-small" /> Clear</button>
-          <button type="submit"><Icon name="disk" /> Save model</button>
+          <button type="button" className="ghost" onClick={() => setM(emptyModel())}><Icon name="cross-small" /> {t.settings.clear}</button>
+          <button type="submit"><Icon name="disk" /> {t.settings.saveModel}</button>
         </div>
       </form>
     </>
@@ -196,17 +197,7 @@ function CustomModels() {
 }
 
 // ---------- notifications ----------
-const KINDS: { kind: NotificationKind; label: string }[] = [
-  { kind: "issue_done", label: "Issue done" },
-  { kind: "issue_failed", label: "Issue failed" },
-  { kind: "needs_input", label: "Needs input" },
-  { kind: "review_ready", label: "Ready for review" },
-  { kind: "budget_exceeded", label: "Budget exceeded" },
-  { kind: "quota_low", label: "Quota low" },
-  { kind: "quota_exhausted", label: "Usage limit reached" },
-  { kind: "routine_result", label: "Routine result" },
-  { kind: "long_task_done", label: "Long task done" },
-];
+const KINDS: NotificationKind[] = ["issue_done", "issue_failed", "needs_input", "review_ready", "budget_exceeded", "quota_low", "quota_exhausted", "routine_result", "long_task_done"];
 const DISCORD_BY_DEFAULT = new Set<NotificationKind>(["issue_done", "issue_failed", "needs_input", "review_ready", "budget_exceeded", "quota_low", "quota_exhausted"]);
 type Channel = "os" | "discord";
 type Routes = Partial<Record<NotificationKind, Channel[]>>;
@@ -230,36 +221,36 @@ function Notifications() {
     setTesting(ch);
     attempt(async () => {
       await api.notifyTest(ch);
-      toast.push({ title: `Test ${ch} notification sent`, body: ch === "os" ? "While this window is focused it shows as an in-app toast; unfocus the window to see the OS banner." : undefined, kind: "info" });
+      toast.push({ title: t.settings.testSent(ch), body: ch === "os" ? t.settings.testOsHint : undefined, kind: "info" });
     }, toast.error).finally(() => setTesting(null));
   };
 
   return (
     <>
       <div className="card form">
-        <h4>Discord webhook</h4>
+        <h4>{t.settings.discordWebhook}</h4>
         <div className="row">
           <input className="grow" type="password" placeholder="https://discord.com/api/webhooks/…" value={webhook} onChange={(e) => setWebhook(e.target.value)} autoComplete="off" />
-          <button onClick={() => saveWebhook(webhook.trim())}><Icon name="disk" /> Save</button>
-          <button disabled={!webhook || testing != null} onClick={() => test("discord")}><Icon name="paper-plane" /> {testing === "discord" ? "Sending…" : "Test send"}</button>
+          <button onClick={() => saveWebhook(webhook.trim())}><Icon name="disk" /> {t.common.save}</button>
+          <button disabled={!webhook || testing != null} onClick={() => test("discord")}><Icon name="paper-plane" /> {testing === "discord" ? t.settings.sending : t.settings.testSend}</button>
         </div>
       </div>
       <div className="card">
         <div className="row">
-          <h4>Routing</h4>
+          <h4>{t.settings.routing}</h4>
           <div className="spacer" />
-          <button disabled={testing != null} onClick={() => test("os")}><Icon name="bell" /> Test OS notification</button>
-          <button className="ghost" onClick={() => api.badgeTest(3)}><Icon name="bell-ring" /> Test Dock badge (3)</button>
-          <button className="ghost" onClick={() => api.badgeTest(0)}><Icon name="cross-small" /> Clear badge</button>
+          <button disabled={testing != null} onClick={() => test("os")}><Icon name="bell" /> {t.settings.testOs}</button>
+          <button className="ghost" onClick={() => api.badgeTest(3)}><Icon name="bell-ring" /> {t.settings.testBadge}</button>
+          <button className="ghost" onClick={() => api.badgeTest(0)}><Icon name="cross-small" /> {t.settings.clearBadge}</button>
         </div>
         <table>
-          <thead><tr><th>event</th><th>OS notification</th><th>Discord</th></tr></thead>
+          <thead><tr><th>{t.settings.colEvent}</th><th>{t.settings.colOs}</th><th>{t.settings.colDiscord}</th></tr></thead>
           <tbody>
-            {KINDS.map(({ kind, label }) => {
+            {KINDS.map((kind) => {
               const ch = effective(kind);
               return (
                 <tr key={kind}>
-                  <td>{label}{!routes[kind] && <span className="muted small"> (default)</span>}</td>
+                  <td>{t.settings.kinds[kind] ?? kind}{!routes[kind] && <span className="muted small">{t.settings.defaultRoute}</span>}</td>
                   <td><input type="checkbox" checked={ch.includes("os")} onChange={() => toggle(kind, "os")} /></td>
                   <td><input type="checkbox" checked={ch.includes("discord")} onChange={() => toggle(kind, "discord")} /></td>
                 </tr>
@@ -267,13 +258,13 @@ function Notifications() {
             })}
           </tbody>
         </table>
-        <p className="muted small">OS notifications are shown as in-app toasts while the window is focused. The Dock badge counts issues waiting on you (needs input + review).</p>
+        <p className="muted small">{t.settings.routingHint}</p>
       </div>
       <div className="card form">
         <div className="row">
-          <label>Escalate unanswered needs-input to Discord after (min)<input type="number" min={1} value={escalate} onChange={(e) => setEscalate(+e.target.value)} onBlur={() => saveEscalate()} /></label>
-          <label>Quota low threshold (used fraction)<input type="number" min={0} max={1} step={0.05} value={quotaLow} onChange={(e) => setQuotaLow(+e.target.value)} onBlur={() => saveQuotaLow()} /></label>
-          <label>Poll subscription usage every (min, 0 = at start only)<input type="number" min={0} value={quotaPoll} onChange={(e) => setQuotaPoll(+e.target.value)} onBlur={() => saveQuotaPoll()} /></label>
+          <label>{t.settings.escalate}<input type="number" min={1} value={escalate} onChange={(e) => setEscalate(+e.target.value)} onBlur={() => saveEscalate()} /></label>
+          <label>{t.settings.quotaLow}<input type="number" min={0} max={1} step={0.05} value={quotaLow} onChange={(e) => setQuotaLow(+e.target.value)} onBlur={() => saveQuotaLow()} /></label>
+          <label>{t.settings.quotaPoll}<input type="number" min={0} value={quotaPoll} onChange={(e) => setQuotaPoll(+e.target.value)} onBlur={() => saveQuotaPoll()} /></label>
         </div>
       </div>
     </>
@@ -293,39 +284,39 @@ function BudgetsWorkers() {
   return (
     <>
       <div className="card form">
-        <h4>Budgets</h4>
+        <h4>{t.settings.budgets}</h4>
         <div className="row">
-          <label>Daily limit USD (empty = none)<input type="number" step="0.01" value={daily ?? ""} onChange={(e) => setDaily(num(e.target.value))} onBlur={() => saveDaily()} /></label>
-          <label>Monthly limit USD (empty = none)<input type="number" step="0.01" value={monthly ?? ""} onChange={(e) => setMonthly(num(e.target.value))} onBlur={() => saveMonthly()} /></label>
+          <label>{t.settings.dailyLimit}<input type="number" step="0.01" value={daily ?? ""} onChange={(e) => setDaily(num(e.target.value))} onBlur={() => saveDaily()} /></label>
+          <label>{t.settings.monthlyLimit}<input type="number" step="0.01" value={monthly ?? ""} onChange={(e) => setMonthly(num(e.target.value))} onBlur={() => saveMonthly()} /></label>
         </div>
-        <p className="muted small">Exceeding a budget sends a notification. Per-project limits live in each project's settings. {daily != null && `Daily: ${fmtUsd(daily)}.`}</p>
+        <p className="muted small">{t.settings.budgetHint} {daily != null && t.settings.daily(fmtUsd(daily))}</p>
       </div>
       <div className="card form">
-        <h4>Workers</h4>
+        <h4>{t.settings.workers}</h4>
         <div className="row">
-          <label>Max concurrent issues (all projects)<input type="number" min={1} value={maxIssues} onChange={(e) => setMaxIssues(+e.target.value)} onBlur={() => saveMaxIssues()} /></label>
-          <label>Max concurrent sub-agent tasks (all bots; applies after restart)<input type="number" min={1} value={maxTasks} onChange={(e) => setMaxTasks(+e.target.value)} onBlur={() => saveMaxTasks()} /></label>
-          <label>GitHub sync interval (s)<input type="number" min={30} value={sync} onChange={(e) => setSync(+e.target.value)} onBlur={() => saveSync()} /></label>
+          <label>{t.settings.maxIssues}<input type="number" min={1} value={maxIssues} onChange={(e) => setMaxIssues(+e.target.value)} onBlur={() => saveMaxIssues()} /></label>
+          <label>{t.settings.maxTasks}<input type="number" min={1} value={maxTasks} onChange={(e) => setMaxTasks(+e.target.value)} onBlur={() => saveMaxTasks()} /></label>
+          <label>{t.settings.syncInterval}<input type="number" min={30} value={sync} onChange={(e) => setSync(+e.target.value)} onBlur={() => saveSync()} /></label>
         </div>
         <div>
-          <div className="muted small">Fallback models: attempt N≥2 uses entry N−2, then the primary model.</div>
+          <div className="muted small">{t.settings.fallbackHint}</div>
           {fallbacks.map((f, i) => (
             <div key={i} className="row">
               <span>{i + 2}.</span>
               <ModelPicker value={f} onChange={(ref) => saveFallbacks(fallbacks.map((x, j) => (j === i ? ref : x)))} />
-              <button className="ghost danger small" aria-label="Remove fallback model" title="Remove" onClick={() => saveFallbacks(fallbacks.filter((_, j) => j !== i))}><Icon name="trash" /></button>
+              <button className="ghost danger small" aria-label={t.settings.removeFallback} title={t.common.remove} onClick={() => saveFallbacks(fallbacks.filter((_, j) => j !== i))}><Icon name="trash" /></button>
             </div>
           ))}
-          <ModelPicker value={null} placeholder="Add fallback model" onChange={(ref) => saveFallbacks([...fallbacks, ref])} />
+          <ModelPicker value={null} placeholder={t.settings.addFallback} onChange={(ref) => saveFallbacks([...fallbacks, ref])} />
         </div>
       </div>
       <div className="card form">
-        <h4>Forget agent</h4>
+        <h4>{t.settings.forgetAgent}</h4>
         <div className="row">
-          <label>Model <ModelPicker value={forgetModel} placeholder="bot's own model" onChange={(ref) => saveForgetModel(ref)} /></label>
-          {forgetModel && <button className="ghost small" onClick={() => saveForgetModel(null)}><Icon name="undo" /> reset</button>}
+          <label>{t.settings.model} <ModelPicker value={forgetModel} placeholder={t.settings.botsOwnModel} onChange={(ref) => saveForgetModel(ref)} /></label>
+          {forgetModel && <button className="ghost small" onClick={() => saveForgetModel(null)}><Icon name="undo" /> {t.settings.reset}</button>}
         </div>
-        <p className="muted small">Required when forgetting across all bots.</p>
+        <p className="muted small">{t.settings.forgetHint}</p>
       </div>
     </>
   );
@@ -338,11 +329,11 @@ function UserProfile() {
     <>
       <UserMdEditor max={max} />
       <div className="card form">
-        <h4>USER.md size limit</h4>
+        <h4>{t.settings.userMdLimit}</h4>
         <div className="row">
-          <label>Max characters<input type="number" min={200} value={max} onChange={(e) => setMax(+e.target.value)} onBlur={() => saveMax()} /></label>
+          <label>{t.settings.maxChars}<input type="number" min={200} value={max} onChange={(e) => setMax(+e.target.value)} onBlur={() => saveMax()} /></label>
         </div>
-        <p className="muted small">When a memory pass would push USER.md past this, the bot's smol model tidies it first; consolidation also tidies a file left over the limit.</p>
+        <p className="muted small">{t.settings.userMdHint}</p>
       </div>
     </>
   );
@@ -357,20 +348,19 @@ function Telemetry() {
     setExporting(true);
     attempt(async () => {
       const n = await api.exportOtlpNow();
-      toast.push({ title: `Exported ${n} spans`, kind: "info" });
+      toast.push({ title: t.settings.exportedSpans(n), kind: "info" });
     }, toast.error).finally(() => setExporting(false));
   };
   return (
     <div className="card form">
-      <h4>OpenTelemetry export</h4>
+      <h4>{t.settings.otel}</h4>
       <div className="row">
         <input className="grow" placeholder="http://localhost:4318" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} autoComplete="off" />
-        <button onClick={() => saveEndpoint(endpoint.trim())}><Icon name="disk" /> Save</button>
-        <button disabled={!endpoint || exporting} onClick={exportNow}><Icon name="file-export" /> {exporting ? "Exporting…" : "Export now"}</button>
+        <button onClick={() => saveEndpoint(endpoint.trim())}><Icon name="disk" /> {t.common.save}</button>
+        <button disabled={!endpoint || exporting} onClick={exportNow}><Icon name="file-export" /> {exporting ? t.settings.exporting : t.settings.exportNow}</button>
       </div>
       <p className="muted small">
-        OTLP/HTTP JSON (<code>/v1/traces</code>). Each request becomes a span with its tool calls as children; numbers, ids and model/tool names only, never text.
-        While set, new rows are exported every 30 s; failed batches are retried. Empty disables export.
+        OTLP/HTTP JSON (<code>/v1/traces</code>). {t.settings.otelHint1} {t.settings.otelHint2}
       </p>
     </div>
   );
@@ -379,17 +369,40 @@ function Telemetry() {
 // ---------- appearance ----------
 function Appearance() {
   const [theme, setTheme] = useState<ThemePref>(themePref);
+  const [language, setLanguage] = useState<LangPref>(langPref);
+  const toast = useToast();
+  const pickLanguage = (p: LangPref) => {
+    setLanguage(p);
+    setLangPref(p);
+    api.settingsSet(LANG_KEY, p).catch((e) => toast.error(String(e)));
+  };
   return (
-    <div className="card form">
-      <h4>Theme</h4>
-      <div className="row">
-        {(["system", "light", "dark"] as const).map((t) => (
-          <label key={t} className="check">
-            <input type="radio" name="theme" checked={theme === t} onChange={() => { setThemePref(t); setTheme(t); }} /> {t}
-          </label>
-        ))}
+    <>
+      <div className="card form">
+        <h4>{t.settings.theme}</h4>
+        <div className="row">
+          {(["system", "light", "dark"] as const).map((k) => (
+            <label key={k} className="check">
+              <input type="radio" name="theme" checked={theme === k} onChange={() => { setThemePref(k); setTheme(k); }} /> {t.settings.themes[k]}
+            </label>
+          ))}
+        </div>
+        <p className="muted small">{t.settings.themeHint}</p>
       </div>
-      <p className="muted small">"system" follows the macOS appearance setting. Stored on this machine only.</p>
-    </div>
+      <div className="card form">
+        <h4>{t.settings.language}</h4>
+        {/* Language names stay in their own language so either one can be found from the other. */}
+        <div className="tabs" role="tablist" aria-label={t.settings.language}>
+          {(["system", ...LANGS] as const).map((k) => (
+            <button key={k} role="tab" aria-selected={language === k} onClick={() => pickLanguage(k)}>
+              {k === "system" ? t.settings.languageSystem : LANG_NAME[k]}
+            </button>
+          ))}
+        </div>
+        <p className="muted small">{t.settings.languageHint}</p>
+      </div>
+    </>
   );
 }
+
+const LANG_NAME = { ja: "日本語", en: "English" } as const;
