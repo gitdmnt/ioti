@@ -3,9 +3,9 @@
 use std::time::Duration;
 
 use core_lib::stats::{
-    self, BreakdownRow, BudgetStatus, CacheDiagnostics, ContextPoint, Filter, LeaderboardRow,
-    MemoryStats, ProviderHealth, QuotaStatus, RequestRow, SeriesPoint, ToolCallRow, ToolStats,
-    Totals, UsageLimits,
+    self, BreakdownPoint, BreakdownRow, BudgetStatus, CacheDiagnostics, ContextPoint, Filter,
+    LeaderboardRow, MemoryStats, ProviderHealth, QuotaStatus, RequestRow, SeriesPoint, ToolCallRow,
+    ToolStats, Totals, UsageLimits,
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -44,6 +44,22 @@ pub fn stats_breakdown(
     by: String,
 ) -> Res<Vec<BreakdownRow>> {
     Ok(stats::breakdown(&state.core, &filter, &by)?)
+}
+
+/// `stats_breakdown` per `stats_time_series` bucket.
+#[tauri::command]
+pub fn stats_breakdown_series(
+    state: State<'_, AppState>,
+    filter: Filter,
+    by: String,
+    bucket_ms: i64,
+) -> Res<Vec<BreakdownPoint>> {
+    Ok(stats::breakdown_series(
+        &state.core,
+        &filter,
+        &by,
+        bucket_ms,
+    )?)
 }
 
 #[tauri::command]

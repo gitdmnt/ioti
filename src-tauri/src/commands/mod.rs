@@ -105,6 +105,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             stats::stats_calendar,
             stats::stats_time_series,
             stats::stats_breakdown,
+            stats::stats_breakdown_series,
             stats::stats_tools,
             stats::stats_leaderboard,
             stats::stats_cache,
