@@ -22,6 +22,22 @@ const APIS: Record<string, true> = {
 	"ollama-chat": true,
 };
 
+// Image models (`kind: "image"`) the router's `generate_image` can call, by catalog api. OpenAI's own
+// gpt-image rows come as hosted Responses tools; with an API key the router calls the Images API instead.
+const IMAGE_APIS: Record<string, true> = {
+	"openai-images": true,
+	"openrouter-images": true,
+	"google-generative-ai": true,
+	"openai-responses": true,
+	"openai-codex-responses": true,
+};
+
+// OpenAI Images API models pi-catalog does not list yet (developers.openai.com/api/docs/models, 2026-11).
+// Rates are the text input and image output token prices; image input ($8/M) is billed as text input.
+const EXTRA_OPENAI_IMAGES = ["gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst"];
+// Shut down by OpenAI on 2026-10-23.
+const RETIRED = new Set(["openai/gpt-image-1"]);
+
 // Fallbacks for rows whose limits pi-catalog leaves unknown (null).
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 const DEFAULT_MAX_TOKENS = 16_384;
@@ -29,7 +45,10 @@ const DEFAULT_MAX_TOKENS = 16_384;
 const rows: Record<string, unknown>[] = [];
 for (const provider of getBundledProviders()) {
 	for (const m of getBundledModels(provider)) {
-		if (m.kind || !APIS[m.api]) continue;
+		const image = m.kind === "image";
+		if (image ? !IMAGE_APIS[m.api] : m.kind || !APIS[m.api]) continue;
+		if (RETIRED.has(`${m.provider}/${m.id}`)) continue;
+		const api = image && m.provider === "openai" && m.api === "openai-responses" ? "openai-images" : m.api;
 		const compat: Record<string, unknown> = {};
 		if (m.requestModelId && m.requestModelId !== m.id) compat.request_model_id = m.requestModelId;
 		if (m.omitMaxOutputTokens) compat.omit_max_tokens = true;
@@ -66,11 +85,14 @@ for (const provider of getBundledProviders()) {
 		// Hosted web search backend (`web_search` tool grounding) and its cheaper same-provider swap.
 		if (m.webSearch) compat.web_search = m.webSearch;
 		if (m.webSearchModel) compat.web_search_model = m.webSearchModel;
+		// Chat model that can carry a Responses `image_generation` call (hosted image models).
+		if (m.hostedImage && !image) compat.hosted_image = true;
 		rows.push({
 			provider: m.provider,
 			id: m.id,
 			name: m.name,
-			api: m.api,
+			api,
+			...(image ? { kind: "image" } : {}),
 			base_url: m.baseUrl ?? "",
 			reasoning: Boolean(m.reasoning),
 			input: m.input,
@@ -87,6 +109,12 @@ for (const provider of getBundledProviders()) {
 			...(Object.keys(compat).length ? { compat } : {}),
 		});
 	}
+}
+
+const gptImage2 = rows.find(r => r.provider === "openai" && r.id === "gpt-image-2");
+for (const id of EXTRA_OPENAI_IMAGES) {
+	if (!gptImage2 || rows.some(r => r.provider === "openai" && r.id === id)) continue;
+	rows.push({ ...gptImage2, id, name: id.replace(/^gpt-image/, "GPT Image").replace(/-(\w)/g, (_, c) => ` ${c.toUpperCase()}`) });
 }
 
 rows.sort((a, b) => `${a.provider}/${a.id}`.localeCompare(`${b.provider}/${b.id}`));
