@@ -122,7 +122,7 @@ core は Tauri から切り離せる構成にしておき、常駐デーモン�
 - [x] トークンの自動更新と、失効時の再ログイン導線
 - [x] 自前メッセージ型と genai `ChatRequest` の相互変換、プロバイダ間の履歴変換
 - [x] カスタムモデル (OpenAI 互換 endpoint。llama.cpp、LM Studio、vLLM)
-- [ ] リトライと 429 のバックオフ、rate limit header の取得 (リトライは済み。genai が成功時のレスポンスヘッダを公開しないため、rate limit header はエラー応答からしか取れない)
+- [x] リトライと 429 のバックオフ、rate limit header の取得 (成功時のヘッダは M7 で対応)
 - [x] サブスク quota の取得 (Claude、Codex、Copilot、Gemini、xAI)
 - [x] リクエストごとの統計記録 (M5 のスキーマで記録だけ先に始める)
 - [x] UI：provider の資格情報管理、モデルピッカー (provider、価格、context、能力で絞り込み)
