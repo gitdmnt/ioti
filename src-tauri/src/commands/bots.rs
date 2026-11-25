@@ -75,25 +75,44 @@ pub fn thread_events(
 pub fn memory_list(
     state: State<'_, AppState>,
     scope: Scope,
-    layer: Option<String>,
+    visibility: Option<String>,
 ) -> Res<Vec<Memory>> {
-    Ok(memory::list(&state.core, scope, layer.as_deref())?)
+    Ok(memory::list(&state.core, scope, visibility.as_deref())?)
 }
 
 #[tauri::command]
 pub fn memory_add(
     state: State<'_, AppState>,
     scope: Scope,
-    layer: String,
+    visibility: String,
     text: String,
+    title: Option<String>,
     expires_at: Option<i64>,
 ) -> Res<i64> {
-    Ok(memory::add(&state.core, scope, &layer, &text, expires_at)?)
+    let m = memory::NewMemory {
+        title,
+        expires_at,
+        ..memory::NewMemory::new(&visibility, &text, "user")
+    };
+    Ok(memory::add(&state.core, scope, &m)?)
 }
 
+/// Changes the given fields; omitted ones stay.
 #[tauri::command]
-pub fn memory_update(state: State<'_, AppState>, id: i64, text: String) -> Res<()> {
-    Ok(memory::update(&state.core, id, &text)?)
+pub fn memory_update(
+    state: State<'_, AppState>,
+    id: i64,
+    text: Option<String>,
+    visibility: Option<String>,
+    title: Option<String>,
+) -> Res<()> {
+    let p = memory::Patch {
+        text,
+        visibility,
+        title,
+        ..Default::default()
+    };
+    Ok(memory::update(&state.core, id, &p)?)
 }
 
 #[tauri::command]
@@ -106,14 +125,14 @@ pub fn memory_search(
     state: State<'_, AppState>,
     scope: Scope,
     query: String,
-    layer: Option<String>,
+    visibility: Option<String>,
     limit: Option<usize>,
 ) -> Res<Vec<Memory>> {
     Ok(memory::search(
         &state.core,
         scope,
         &query,
-        layer.as_deref(),
+        visibility.as_deref(),
         limit.unwrap_or(50),
     )?)
 }

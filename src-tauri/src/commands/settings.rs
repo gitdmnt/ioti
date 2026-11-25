@@ -15,6 +15,13 @@ const KEYS: &[&str] = &[
     "github_sync_interval_secs",
     // CoreBots
     "max_concurrent_tasks",
+    // CoreBots memory budget (estimated tokens), see memory::BUDGET_KEYS
+    "memory_budget_total",
+    "memory_budget_pinned",
+    "memory_budget_index",
+    "memory_budget_ranked",
+    "memory_budget_project",
+    "memory_project_full",
     // Forget
     "forget_model",
     // StatsNotify
@@ -51,4 +58,14 @@ pub fn open_link(app: AppHandle, url: String) -> Res<()> {
         return Err(anyhow::anyhow!("not a web URL").into());
     }
     Ok(app.opener().open_url(url, None::<&str>)?)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn memory_budget_keys_are_editable() {
+        for k in core_lib::memory::BUDGET_KEYS {
+            assert!(super::KEYS.contains(&k), "{k} missing from KEYS");
+        }
+    }
 }
