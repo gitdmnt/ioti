@@ -464,7 +464,6 @@ const PROVIDER_LABEL: Record<string, string> = {
   anthropic: "Claude",
   "openai-codex": "Codex",
   "github-copilot": "Copilot",
-  "google-gemini-cli": "Gemini CLI",
   "xai-oauth": "Grok",
 };
 export const providerLabel = (p: string) => PROVIDER_LABEL[p] ?? p;
