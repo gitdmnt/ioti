@@ -85,6 +85,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             reports::report_dismiss,
             reports::forms_list,
             reports::form_answer,
+            reports::form_explain,
             reports::form_dismiss,
             issues::projects_list,
             issues::project_get,

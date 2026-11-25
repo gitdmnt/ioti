@@ -51,6 +51,12 @@ pub async fn form_answer(state: State<'_, AppState>, id: i64, answers: Vec<Answe
     Ok(forms::answer(&state.core, id, &answers)?)
 }
 
+/// Asks the form's bot to explain one question in the chat (starts a bot turn); the form stays open.
+#[tauri::command]
+pub async fn form_explain(state: State<'_, AppState>, id: i64, question_id: String) -> Res<()> {
+    Ok(forms::explain(&state.core, id, &question_id)?)
+}
+
 #[tauri::command]
 pub async fn form_dismiss(state: State<'_, AppState>, id: i64) -> Res<Form> {
     Ok(forms::dismiss(&state.core, id)?)
