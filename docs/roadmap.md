@@ -9,8 +9,8 @@ Grok Bot 型の永続 Bot が、プロジェクトに発行された issue を�
 | 項目 | 決定 | 根拠 |
 |---|---|---|
 | アプリ基盤 | Tauri v2 + React (Vite、TypeScript、bun) | 指定 |
-| wire 層 | `genai` 0.7.5 (Rust、MIT/Apache-2.0) | 「model router の方針」を参照 |
-| omp から移植するもの | モデルカタログ、サブスク OAuth 5種、Gemini CLI 用アダプタ、プロバイダ間の履歴変換、quota 取得 | genai に無い部分だけを移植する |
+| wire 層 | 手書き (`crates/router/src/wire/`)。Bedrock だけ `genai` (SigV4) | 「model router の方針」を参照 |
+| omp から移植するもの | モデルカタログ、各プロトコルの送受信、サブスク OAuth 5種、Gemini CLI 用アダプタ、プロバイダ間の履歴変換、quota 取得 | pi-ai を参考に、必要な部分だけを Rust で書く |
 | OAuth 対象 | Claude Pro/Max、ChatGPT (Codex)、GitHub Copilot、Gemini CLI / Antigravity、xAI | 指定 |
 | 永続コンテキストの単位 | Bot ロスター (Bot ごとに名前、記憶、永続スレッドを持つ) | 指定 |
 | 忘却 | 物理削除。プレビューを承認してから実行し、取り消しはできない | 指定 |
@@ -21,43 +21,47 @@ Grok Bot 型の永続 Bot が、プロジェクトに発行された issue を�
 
 当初案は omp の `pi-ai`、`pi-catalog`、`pi-wire` を Rust へ移植するものだった。
 実測すると TypeScript で約19.3万行あり (providers だけで約7.1万行)、upstream の更新 (omp 18.22.0 時点) に追従し続けられる規模ではない。
-wire 層は既存ライブラリに任せ、ライブラリに無い部分だけを omp から移植する。
+当初は wire 層を `genai` 0.7.5 に任せたが、使い込むと次の問題が出たため、Bedrock 以外は手書きに切り替えた。
+
+- 成功時のレスポンスヘッダを公開しないため、rate limit を取るのに `genai` を丸ごと vendor してパッチを当てる必要があった。
+- ツール定義に `"strict": false` を必ず付け、外せなかった (strict 非対応の 3,493 model で拒否される恐れがある)。
+- tool result に `name` を付けられず、該当 model だけ `extra_body` でメッセージ配列を丸ごと差し替えていた。
+- OpenRouter の `reasoning_details` を往復させる場所がなかった。
 
 | 候補 | 内容 | 判断 |
 |---|---|---|
-| `genai` 0.7.5 (2026-10) | native protocol で OpenAI Chat、OpenAI Responses、Anthropic、Gemini、Vertex、Bedrock (API key と SigV4)、Ollama、OpenRouter、xAI、DeepSeek、Groq など約40 adapter。tool call、thought signature、reasoning の往復、メッセージ単位の `CacheControl` (5m/1h)、`prompt_cache_key`、`extra_headers`、`extra_body`、非同期 `AuthResolver`、`ServiceTargetResolver` (endpoint、認証、adapter の差し替え)、raw frame sink、OpenTelemetry に対応 | 採用 |
-| `rig` (rig-core 0.47) | 20以上の provider に加え、Agent、RAG、vector store まで含むフレームワーク | 不採用。agent ループは自前で持つため、上位の抽象が使われずに残る |
+| 手書き (pi-ai を参考に移植) | Anthropic、OpenAI Chat / OpenRouter、OpenAI Responses (Azure、Codex)、Gemini / Vertex、Ollama。約3,000行 | 採用 |
+| `genai` 0.7.5 | 約40 adapter。上記の問題がある | Bedrock (SigV4 と eventstream) だけに使う |
+| `rig` (rig-core 0.47)、`aisdk`、`llm`、`llm-connector` | 統一 API。provider 固有の指定やヘッダを細かく扱えない | 不採用 |
+| `async-openai`、`misanthropic` | 単一 provider 向け | 不採用 |
+| `theway-llm-provider`、`opi-ai`、`aigateway`、`llmkit`、`gproxy-protocol` | 累計ダウンロードが数百から数千 | 不採用。保守を当てにできない |
 | pi-ai を sidecar で同梱 | `bun build --compile` で単一バイナリ化し、動作を確認した | 不採用。本体 91MB に加え、必須のネイティブアドオンが 113MB ある |
-| 全面移植 | 約19.3万行 | 不採用 |
+| 全面移植 | TypeScript で約19.3万行 (providers だけで約7.1万行) | 不採用。upstream の更新に追従できない |
 
-検証済み：genai 0.7.5 を `ServiceTargetResolver` で任意 endpoint の Anthropic adapter に向け、`CacheControl::Ephemeral1h` と tool 定義を付けたストリーミング呼び出しがコンパイルでき、実行時に指定 endpoint へ接続しにいくことを確認した。
+omp の同梱カタログ (85 provider、6,296 model) を wire API 別に数えると次のとおり。
 
-omp の同梱カタログ (85 provider、6,296 model) を wire API 別に数えると、genai でカバーできる範囲は次のとおり。
-
-| wire API (omp) | model 数 | genai での扱い |
+| wire API (omp) | model 数 | 実装 |
 |---|---:|---|
-| openai-completions | 3,853 | `OpenAI` adapter + provider ごとの base_url |
-| anthropic-messages | 718 | `Anthropic` adapter |
-| openrouter | 622 | `OpenRouter` adapter |
-| openai-responses | 244 | `OpenAIResp` adapter |
-| bedrock-converse-stream | 229 | `BedrockSigv4` adapter |
-| google-generative-ai / google-vertex | 78 | `Gemini` / `Vertex` adapter |
-| ollama-chat | 60 | `OllamaCloud` adapter |
-| azure-openai-responses | 44 | `OpenAIResp` + endpoint と認証の差し替え |
-| openai-codex-responses | 9 | `OpenAIResp` + Codex endpoint と header [要検証] |
-| google-gemini-cli (Gemini CLI、Antigravity) | 29 | 自前アダプタ (cloudcode-pa はリクエストを `{project, model, request}` で包むため genai では送れない) |
+| openai-completions | 3,853 | `wire/completions.rs` (catalog の Compat フラグを適用) |
+| anthropic-messages | 718 | `wire/anthropic.rs` (Vertex 経由と Claude OAuth を含む) |
+| openrouter | 622 | `wire/completions.rs` |
+| openai-responses | 244 | `wire/responses.rs` |
+| bedrock-converse-stream | 229 | `wire/bedrock.rs` (`genai`) |
+| google-generative-ai / google-vertex | 78 | `wire/google.rs` |
+| ollama-chat | 60 | `wire/ollama.rs` |
+| azure-openai-responses | 44 | `wire/responses.rs` |
+| openai-codex-responses | 9 | `wire/responses.rs` [要検証] |
+| google-gemini-cli (Gemini CLI、Antigravity) | 29 | `gemini_cli.rs` |
 | cursor-agent、devin-agent、gitlab-duo-agent、antigravity-acp | 132 | 対象外 (各社独自のエージェントプロトコル) |
 
-genai に無く、omp から移植するもの：
+omp から移植したもの：
 
-- **モデルカタログ**：context window、max tokens、価格 (cache read/write を含む)、reasoning 対応、入力モダリティ。圧縮の閾値とコスト計算に使う。`pi-catalog` をビルド時に JSON へダンプして同梱する。
+- **モデルカタログ**：context window、max tokens、価格 (cache read/write を含む)、reasoning 対応、入力モダリティ、provider ごとの癖 (Compat)。`pi-catalog` をビルド時に JSON へダンプして同梱する。
 - **API キー解決**：provider から環境変数名への対応表 (`env-api-key.ts`)。
-- **サブスク OAuth**：ログインフロー、トークン更新、資格情報の保存。genai には `AuthResolver` と `extra_headers` で渡す。
+- **サブスク OAuth**：ログインフロー、トークン更新、資格情報の保存。
 - **Gemini CLI / Antigravity アダプタ**：`google-gemini-cli.ts` と `google-shared.ts` の該当部分。
 - **プロバイダ間の履歴変換**：途中でモデルを切り替えたときに、他社の thinking signature を落とし、tool call ID の形式を揃える (`transform-messages.ts`)。
 - **quota 取得**：サブスクの残量と利用枠のリセット時刻 (`usage/*`)。
-
-依存リスクへの対処：永続化するメッセージは自前の型で持ち、genai の型はリクエスト直前の変換にだけ使う。genai に足りない機能が出たら upstream に PR を出すか、該当 provider だけ自前アダプタに切り替える。
 
 ## アーキテクチャ
 
@@ -78,7 +82,7 @@ flowchart LR
     Auth[API key / OAuth]
     Convert[Message conversion]
   end
-  Router --> Genai[genai] --> Providers[(LLM providers)]
+  Router --> Wire[wire 層 / Bedrock は genai] --> Providers[(LLM providers)]
   Router --> GeminiCli[Gemini CLI adapter] --> Providers
   Core --> Tools[Tool executor] --> Worktrees[(git worktrees)]
   Core --> DB[(SQLite)]
@@ -112,7 +116,7 @@ core は Tauri から切り離せる構成にしておき、常駐デーモン�
 
 - [x] `scripts/dump-catalog.ts`：`getBundledProviders` と `getBundledModels` の結果を JSON に出力し、`crates/router` に同梱する
 - [x] モデルのメタデータ型 (context window、max tokens、価格、reasoning、入力モダリティ、base_url、header)
-- [x] omp の wire API から genai の `AdapterKind` への対応表 (上の表)
+- [x] omp の wire API から各プロトコル実装 (`wire/*.rs`) への対応表 (上の表)
 - [x] API キー：環境変数 (`env-api-key.ts` の移植) と macOS Keychain への保存
 - [x] OAuth：Claude Pro/Max (PKCE)
 - [x] OAuth：ChatGPT Codex (PKCE、localhost callback) と Codex endpoint への送信
@@ -120,7 +124,7 @@ core は Tauri から切り離せる構成にしておき、常駐デーモン�
 - [x] OAuth：Gemini CLI / Antigravity (Google OAuth) と cloudcode-pa 用の自前アダプタ
 - [x] OAuth：xAI
 - [x] トークンの自動更新と、失効時の再ログイン導線
-- [x] 自前メッセージ型と genai `ChatRequest` の相互変換、プロバイダ間の履歴変換
+- [x] 自前メッセージ型から各プロトコルのリクエストへの直接変換、プロバイダ間の履歴変換
 - [x] カスタムモデル (OpenAI 互換 endpoint。llama.cpp、LM Studio、vLLM)
 - [x] リトライと 429 のバックオフ、rate limit header の取得 (成功時のヘッダは M7 で対応)
 - [x] サブスク quota の取得 (Claude、Codex、Copilot、Gemini、xAI)
@@ -209,7 +213,7 @@ omp-stats が持つもの (基準線)：リクエストごとの token (input、
 - [x] Bot のアバターを絵文字から画像に変える (任意の画像を選び、正方形に切り抜いて縮小して保存する)
 - [x] モデル選択 UI のはみ出しを直す (長い provider 名やモデル名、狭いウィンドウ幅でも崩れない)
 - [x] ライトモード (OS の設定に追従し、手動でも切り替えられる)
-- [x] rate limit の使用率：provider の rate limit header (requests、tokens の残量と上限、リセット時刻) を成功時のレスポンスからも取得し、provider とモデルごとに何%使っているかを表示する。サブスクの quota と並べて見られるようにする (genai は成功時のヘッダを公開しないため `vendor/genai` にパッチを当てた。upstream への PR 用の説明は `vendor/genai/PATCH.md`)
+- [x] rate limit の使用率：provider の rate limit header (requests、tokens の残量と上限、リセット時刻) を成功時のレスポンスからも取得し、provider とモデルごとに何%使っているかを表示する。サブスクの quota と並べて見られるようにする
 
 ### M8 画像生成
 
@@ -217,7 +221,7 @@ Bot のアバターを画像生成モデルで作れるようにする。
 生成した画像を他の用途 (Bot のツール、issue の成果物) にも使えるよう、router に画像生成の口を一つ作る。
 
 - [ ] カタログ：画像生成モデル (omp の `openai-images`、`openrouter-images`、xAI、Gemini の画像出力など) を `scripts/dump-catalog.ts` の出力に含め、チャット用モデルと区別できる種別を持たせる
-- [ ] router：`generate_image(model, prompt, options)` を追加し、サイズ、枚数、参照画像 (編集) を受け取って画像のバイト列と usage を返す。genai の画像生成 API で送れるものはそれを使い、送れない provider は自前で実装する
+- [ ] router：`generate_image(model, prompt, options)` を追加し、サイズ、枚数、参照画像 (編集) を受け取って画像のバイト列と usage を返す。chat と同じく `wire/` に provider ごとに手書きする
 - [ ] 認証：既存の `AuthStore` (API キーと OAuth) で画像生成モデルにも認証できるようにする
 - [ ] 統計：画像生成のリクエストを記録し、画像あたりのコストを集計する (本文やプロンプトは保存しない方針を維持する)
 - [ ] 設定：アバター生成に使う既定の画像モデル
@@ -257,7 +261,7 @@ Bot のアバターを画像生成モデルで作れるようにする。
 ## 未決事項
 
 - 実行場所：当面はトレイ常駐のデスクトップアプリで動かす。Mac を閉じても動かし続けたくなったら、core を常駐デーモンかリモートサーバに移す。
-- Codex endpoint を genai の `OpenAIResp` adapter で送れるか (`instructions` と `store: false` の要件) [要検証]。
+- Codex endpoint に `wire/responses.rs` のリクエスト (`instructions`、`store: false`、encrypted reasoning) が受け付けられるか [要検証]。
 - Claude Pro/Max の Bearer 認証と必要な header を `ServiceTargetResolver` の `RequestOverride` で付けられるか [要検証]。
 
 ## 参考

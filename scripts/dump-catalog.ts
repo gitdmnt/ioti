@@ -54,6 +54,14 @@ for (const provider of getBundledProviders()) {
 				}
 			}
 			if (c.requiresReasoningContentForAllAssistantTurns) compat.reasoning_all_turns = true;
+			if (c.reasoningContentField && c.reasoningContentField !== "reasoning_content") {
+				compat.reasoning_field = c.reasoningContentField;
+			}
+			if (c.supportsReasoningEffort === false) compat.no_reasoning_effort = true;
+			if (c.supportsStrictMode) compat.strict_tools = true;
+		}
+		if (m.api === "anthropic-messages" && m.thinking?.mode === "anthropic-adaptive") {
+			compat.anthropic_thinking = "adaptive";
 		}
 		rows.push({
 			provider: m.provider,
