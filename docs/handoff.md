@@ -135,8 +135,6 @@ M8 (画像生成) は、カタログの画像モデル、router の `generate_im
 ### 既知の課題
 
 - プロジェクトを指定したタスクは、worktree を作らずリポジトリで直接作業する。同じプロジェクトのタスクを同時に動かすと、編集がぶつかりうる。
-- `max_concurrent_tasks` は起動時に一度だけ読むので、変更は再起動後に反映される。
-- 制限待ちのタスクも同時実行の枠 (`max_concurrent_tasks`) を一つ使ったままになる。週間の枠で何日も待つと、別のプロバイダのタスクまで順番待ちになりうる。
 - 制限待ちはエージェントのループの中だけで行う。記憶の更新、圧縮、統合などの単発の呼び出し (`agent::complete`) は、断られたら今までどおり失敗する。
 - チャット欄の rate limit 表示で、quota の provider id とカタログの provider 名が食い違う場合がある (例：`openai-codex` と `openai`)。
 - OpenRouter の `reasoning_details` と Responses の暗号化された reasoning は、`Content::Thinking.signature` に JSON で入れている (pi-ai と同じ方式)。専用のフィールドにするかは保留している。
