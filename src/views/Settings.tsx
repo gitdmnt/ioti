@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, type Model, type NotificationKind } from "../api";
 import { Icon, ModelPicker, Table, useToast } from "../components";
 import { LANG_KEY, LANGS, langPref, setLangPref, t, type LangPref } from "../i18n";
@@ -6,7 +6,7 @@ import { attempt, fmtTime, fmtUsd, setThemePref, themePref, useAsync, type Theme
 import { UserMdEditor } from "./Persona";
 import { ProjectsSettings } from "./Projects";
 
-const TABS = ["providers", "custom models", "user", "notifications", "projects", "budgets & tasks", "telemetry", "appearance"] as const;
+const TABS = ["providers", "custom models", "user", "notifications", "projects", "budgets & tasks", "telemetry", "appearance", "about"] as const;
 const TAB_ICON: Record<(typeof TABS)[number], string> = {
   providers: "key",
   user: "user",
@@ -16,6 +16,7 @@ const TAB_ICON: Record<(typeof TABS)[number], string> = {
   "budgets & tasks": "coins",
   telemetry: "chart-line-up",
   appearance: "palette",
+  about: "info",
 };
 type Tab = (typeof TABS)[number];
 
@@ -37,6 +38,7 @@ export function SettingsView({ onProjectsChanged }: { onProjectsChanged?: () => 
         {tab === "budgets & tasks" && <BudgetsTasks />}
         {tab === "telemetry" && <Telemetry />}
         {tab === "appearance" && <Appearance />}
+        {tab === "about" && <About />}
       </div>
     </div>
   );
@@ -402,6 +404,29 @@ function Appearance() {
           ))}
         </div>
         <p className="muted small">{t.settings.languageHint}</p>
+      </div>
+    </>
+  );
+}
+
+// ---------- about ----------
+/** An external link opened in the browser (the webview does not navigate). */
+function ExtLink({ href, children }: { href: string; children: ReactNode }) {
+  return <a href={href} className="link" onClick={(e) => { e.preventDefault(); api.openLink(href); }}>{children}</a>;
+}
+
+function About() {
+  return (
+    <>
+      <div className="card form">
+        <h4>{t.settings.license}</h4>
+        <p>{t.settings.licenseText} <ExtLink href="https://github.com/gitdmnt/ioti">github.com/gitdmnt/ioti</ExtLink></p>
+      </div>
+      <div className="card form">
+        <h4>{t.settings.credits}</h4>
+        {/* The Flaticon License requires this attribution with a link; it stays untranslated. */}
+        <p>Uicons by <ExtLink href="https://www.flaticon.com/uicons">Flaticon</ExtLink></p>
+        <p className="muted small">{t.settings.creditsOmp} <ExtLink href="https://github.com/can1357/oh-my-pi">github.com/can1357/oh-my-pi</ExtLink></p>
       </div>
     </>
   );

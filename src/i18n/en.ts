@@ -152,6 +152,7 @@ export const en = {
       "budgets & tasks": "budgets & tasks",
       telemetry: "telemetry",
       appearance: "appearance",
+      about: "about",
     },
     loginWarning: (name: string, warning: string) => `${name}\n\n${warning}\n\nContinue?`,
     loggedInTo: (name: string) => `Logged in to ${name}`,
@@ -248,6 +249,10 @@ export const en = {
     language: "Language",
     languageSystem: "system",
     languageHint: "\"system\" follows the macOS language. Applies at once.",
+    license: "License",
+    licenseText: "IOTI is released under the MIT License.",
+    credits: "Credits",
+    creditsOmp: "Parts are derived from oh-my-pi (MIT).",
     projects: {
       free: "Free space where worktrees live",
       colName: "name",

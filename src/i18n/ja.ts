@@ -150,6 +150,7 @@ export const ja: Messages = {
       "budgets & tasks": "予算とタスク",
       telemetry: "テレメトリ",
       appearance: "表示",
+      about: "情報",
     },
     loginWarning: (name, warning) => `${name}\n\n${warning}\n\n続けますか？`,
     loggedInTo: (name) => `${name} にログインしました`,
@@ -246,6 +247,10 @@ export const ja: Messages = {
     language: "言語",
     languageSystem: "システム",
     languageHint: "「システム」は macOS の言語に合わせます。すぐに切り替わります。",
+    license: "ライセンス",
+    licenseText: "IOTI は MIT ライセンスで公開しています。",
+    credits: "クレジット",
+    creditsOmp: "一部は oh-my-pi (MIT) をもとにしています。",
     projects: {
       free: "worktree の置き場の空き",
       colName: "名前",
