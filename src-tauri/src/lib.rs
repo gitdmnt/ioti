@@ -45,7 +45,7 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
     let auth = Arc::new(auth);
     let catalog = Arc::new(Catalog::load(&dir.join("custom-models.json"))?);
     let llm = Arc::new(Router::new(catalog.clone(), auth.clone())?);
-    let core = Core::open(dir, llm, catalog.clone())?;
+    let core = Core::open(dir, llm, catalog.clone(), auth.clone())?;
     // Idempotent, so it also completes a move interrupted before this point. Skipped while the old
     // dir still holds its own data: its paths are valid there.
     if moved != core_lib::migrate::DirMigration::BothExist

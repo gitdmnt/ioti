@@ -19,7 +19,7 @@ macOS 向けの Tauri v2 デスクトップアプリで、LLM の Bot を常駐�
 | 場所 | 中身 |
 |---|---|
 | `crates/router` | カタログ (`catalog.json`、`scripts/dump-catalog.ts` で生成)、認証 (`auth/`、Keychain)、wire 層 (`wire/`)、Gemini CLI 用アダプタ、quota 取得、テスト用の `scripted.rs` |
-| `crates/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`compaction.rs`、`tools/`、`issues.rs`、`worker.rs`、`scheduler.rs`、`forget.rs`、`stats.rs`、`notify.rs` |
+| `crates/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`compaction.rs`、`tools/`、`web/` (omp から移植した `web_search` / `web_fetch`。検索チェーンは設定 `web_search_chain`、既定は omp と同じ)、`issues.rs`、`worker.rs`、`scheduler.rs`、`forget.rs`、`stats.rs`、`notify.rs` |
 | `crates/core/schema` | 所有者ごとの SQL (`00_core`、`10_bots`、`20_issues`、`30_stats`、`40_forget`)。SQLite、WAL、FTS5、`secure_delete=ON` |
 | `src-tauri` (package `my-harness`) | トレイ、通知、Dock バッジ、ディープリンク (`harness://bot|issue|task/<id>`、`harness://stats`)、`commands/` の Tauri コマンド |
 | `src` | React。`App.tsx` (ルーティングと右側のタスク一覧)、`api.ts` (型とコマンド)、`components.tsx`、`views/` |

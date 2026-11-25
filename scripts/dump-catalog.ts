@@ -63,6 +63,9 @@ for (const provider of getBundledProviders()) {
 		if (m.api === "anthropic-messages" && m.thinking?.mode === "anthropic-adaptive") {
 			compat.anthropic_thinking = "adaptive";
 		}
+		// Hosted web search backend (`web_search` tool grounding) and its cheaper same-provider swap.
+		if (m.webSearch) compat.web_search = m.webSearch;
+		if (m.webSearchModel) compat.web_search_model = m.webSearchModel;
 		rows.push({
 			provider: m.provider,
 			id: m.id,
