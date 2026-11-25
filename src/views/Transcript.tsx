@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, type Content, type EventRow, type Message, type Usage } from "../api";
@@ -9,8 +9,9 @@ type Assistant = Extract<Message, { role: "assistant" }>;
 type ToolResult = Extract<Message, { role: "tool_result" }>;
 interface LivePart { kind: "text" | "thinking" | "tool"; text: string; name?: string }
 
-/** GFM Markdown. Raw HTML is not rendered (react-markdown escapes it); links open in the system browser. */
-export function Md({ text }: { text: string }) {
+/** GFM Markdown. Raw HTML is not rendered (react-markdown escapes it); links open in the system browser.
+ *  Memoized: a transcript re-renders on every row change, and re-parsing every message each time is what makes it janky. */
+export const Md = memo(function Md({ text }: { text: string }) {
   return (
     <div className="md">
       <Markdown
@@ -23,15 +24,41 @@ export function Md({ text }: { text: string }) {
       </Markdown>
     </div>
   );
+});
+
+/** Makes a half-streamed Markdown prefix render the way it will once complete, so the layout doesn't jump:
+ *  closes an open code fence and an open inline code span, and holds back a trailing table row until its line ends. */
+export function closeStreamingMd(text: string): string {
+  const lines = text.split("\n");
+  let fence: string | null = null;
+  for (const l of lines) {
+    const m = /^\s{0,3}(`{3,}|~{3,})/.exec(l);
+    if (m) fence = fence == null ? m[1] : l.trim().startsWith(fence) ? null : fence;
+  }
+  if (fence != null) return `${text}\n${fence}`;
+  const last = lines[lines.length - 1];
+  // A partial table row would render as a paragraph, then snap into the table when the line ends.
+  if (/^\s*\|/.test(last)) return lines.slice(0, -1).join("\n");
+  // Unclosed inline code would swallow the rest of the paragraph as literal backticks.
+  if (((last.match(/`/g) ?? []).length & 1) === 1) return `${text}\``;
+  return text;
 }
 
 /** A thread transcript rendered as a document, with live streaming of the in-flight model turn. */
 export function ThreadLog({ threadId }: { threadId: number }) {
   const [rows, setRows] = useState<EventRow[]>([]);
-  const [live, setLive] = useState<LivePart[] | null>(null);
+  // Only whether a turn is streaming; the deltas live in <LiveTurn> so they don't re-render the whole transcript.
+  const [live, setLive] = useState(false);
+  const liveBuf = useRef<LivePart[]>([]);
+  const liveTick = useRef<(() => void) | null>(null);
   const [more, setMore] = useState(true);
   const toast = useToast();
-  const bottom = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const toBottom = () => {
+    const el = log.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  };
 
   const loadLatest = () =>
     api.threadEvents(threadId, null, 200).then((r) => {
@@ -44,29 +71,28 @@ export function ThreadLog({ threadId }: { threadId: number }) {
 
   useEffect(() => {
     setRows([]);
-    setLive(null);
+    setLive(false);
+    stick.current = true;
     loadLatest();
   }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
-  }, [rows.length, live]);
+  // Follow new output only while the reader is at the bottom; scrolling up to read stops the auto-scroll.
+  useLayoutEffect(toBottom, [rows.length, live]);
 
   useCoreEvent((e) => {
     if (e.type === "thread_changed" && e.thread_id === threadId) loadLatest();
     if (e.type !== "stream" || e.thread_id !== threadId) return;
     const ev = e.event;
-    setLive((cur) => {
-      if (ev.type === "start") return [];
-      if (ev.type === "done" || ev.type === "error") return null;
-      const parts = [...(cur ?? [])];
-      const at = (i: number, kind: LivePart["kind"], name?: string) => (parts[i] ??= { kind, text: "", name });
-      if (ev.type === "text_delta") at(ev.index, "text").text += ev.delta;
-      if (ev.type === "thinking_delta") at(ev.index, "thinking").text += ev.delta;
-      if (ev.type === "tool_call_start") at(ev.index, "tool", ev.name);
-      if (ev.type === "tool_call_delta") at(ev.index, "tool").text += ev.delta;
-      return parts.map((p) => p && { ...p });
-    });
+    const at = (i: number, kind: LivePart["kind"], name?: string) => (liveBuf.current[i] ??= { kind, text: "", name });
+    if (ev.type === "start") {
+      liveBuf.current = [];
+      setLive(true);
+    } else if (ev.type === "done" || ev.type === "error") setLive(false);
+    else if (ev.type === "text_delta") at(ev.index, "text").text += ev.delta;
+    else if (ev.type === "thinking_delta") at(ev.index, "thinking").text += ev.delta;
+    else if (ev.type === "tool_call_start") at(ev.index, "tool", ev.name);
+    else if (ev.type === "tool_call_delta") at(ev.index, "tool").text += ev.delta;
+    liveTick.current?.();
   });
 
   const loadOlder = () =>
@@ -114,21 +140,50 @@ export function ThreadLog({ threadId }: { threadId: number }) {
   if (!live) endTurn("m-end");
 
   return (
-    <div className="chat-log doc">
+    <div
+      ref={log}
+      className="chat-log doc"
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+      }}
+    >
       {more && rows.length >= 200 && <button className="ghost small" onClick={loadOlder}>Load older</button>}
       {out}
       {rows.length === 0 && !live && <div className="muted pad">No messages yet.</div>}
-      {live && (
-        <div className="turn live">
-          {live.filter(Boolean).map((p, i) =>
-            p.kind === "text" ? <Md key={i} text={p.text} />
-              : p.kind === "thinking" ? <Thinking key={i} text={p.text} label="thinking…" />
-              : <ToolBlock key={i} name={p.name ?? "tool"} rawArgs={p.text} running />,
-          )}
-          <span className="cursor">▍</span>
-        </div>
+      {live && <LiveTurn buf={liveBuf} tick={liveTick} onGrow={toBottom} />}
+    </div>
+  );
+}
+
+/** The in-flight model turn. ThreadLog collects the deltas into `buf` (so none are lost before this mounts);
+ *  this re-renders from it at most once per frame, and only this subtree re-renders while streaming. */
+function LiveTurn({ buf, tick, onGrow }: { buf: { current: LivePart[] }; tick: { current: (() => void) | null }; onGrow: () => void }) {
+  const snapshot = () => buf.current.map((p) => p && { ...p });
+  const [parts, setParts] = useState<LivePart[]>(snapshot);
+  useEffect(() => {
+    let frame = 0;
+    tick.current = () => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        setParts(snapshot());
+      });
+    };
+    tick.current();
+    return () => {
+      tick.current = null;
+      cancelAnimationFrame(frame);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(onGrow, [parts]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="turn live">
+      {parts.filter(Boolean).map((p, i) =>
+        p.kind === "text" ? <Md key={i} text={closeStreamingMd(p.text)} />
+          : p.kind === "thinking" ? <Thinking key={i} text={p.text} label="thinking…" />
+          : <ToolBlock key={i} name={p.name ?? "tool"} rawArgs={p.text} running />,
       )}
-      <div ref={bottom} />
+      <span className="cursor">▍</span>
     </div>
   );
 }
@@ -238,7 +293,7 @@ export function Composer({ placeholder, onSend, onStop, onFocus, onType }: { pla
     const el = ta.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${el.scrollHeight + 2}px`; // + borders (border-box); CSS max-height caps it
+    el.style.height = `${el.scrollHeight}px`; // borderless, so scrollHeight is the full height; CSS max-height caps it
   }, [input]);
   const send = () => {
     const text = input.trim();
@@ -248,11 +303,12 @@ export function Composer({ placeholder, onSend, onStop, onFocus, onType }: { pla
   };
   return (
     <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      <div className="composer-box" onClick={() => ta.current?.focus()}>
       <textarea
         ref={ta}
         rows={2}
         value={input}
-        placeholder={`${placeholder} (Ctrl+Enter to send)`}
+        placeholder={placeholder}
         onFocus={onFocus}
         onChange={(e) => {
           onType?.();
@@ -266,9 +322,12 @@ export function Composer({ placeholder, onSend, onStop, onFocus, onType }: { pla
           }
         }}
       />
-      <div className="col">
-        <button type="submit" disabled={!input.trim()}><Icon name="paper-plane" /> Send</button>
-        {onStop && <button type="button" className="danger" onClick={onStop}><Icon name="stop-circle" /> Stop</button>}
+      <div className="composer-actions">
+        <span className="muted small">Ctrl+Enter to send</span>
+        <span className="spacer" />
+        {onStop && <button type="button" className="danger small" onClick={onStop}><Icon name="stop-circle" /> Stop</button>}
+        <button type="submit" className="small" disabled={!input.trim()}><Icon name="paper-plane" /> Send</button>
+      </div>
       </div>
     </form>
   );
