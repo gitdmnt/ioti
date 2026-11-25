@@ -56,7 +56,8 @@ for (const provider of getBundledProviders()) {
 			const c = m.compat ?? {};
 			if (c.maxTokensField) compat.max_tokens_field = c.maxTokensField;
 			if (c.supportsUsageInStreaming === false) compat.no_stream_usage = true;
-			if (c.thinkingFormat && c.thinkingFormat !== "openai" && c.thinkingFormat !== "openrouter") {
+			// "openrouter" on a Completions host means the `reasoning: {effort}` object, as on OpenRouter itself.
+			if (c.thinkingFormat && c.thinkingFormat !== "openai" && !(m.api === "openrouter" && c.thinkingFormat === "openrouter")) {
 				compat.thinking_format = c.thinkingFormat;
 			}
 			// Flags whose absence makes the host reject the request.
@@ -79,8 +80,21 @@ for (const provider of getBundledProviders()) {
 			if (c.supportsReasoningEffort === false) compat.no_reasoning_effort = true;
 			if (c.supportsStrictMode) compat.strict_tools = true;
 		}
-		if (m.api === "anthropic-messages" && m.thinking?.mode === "anthropic-adaptive") {
-			compat.anthropic_thinking = "adaptive";
+		// Reasoning effort ladder (crates/router/src/thinking.rs). A reasoning model without one has no
+		// effort dial: an empty ladder, so no effort is sent.
+		if (m.reasoning && !image) {
+			const t = m.thinking;
+			const thinking: Record<string, unknown> = { mode: t?.mode ?? "effort", efforts: t?.efforts ?? [] };
+			if (t?.defaultLevel) thinking.default_level = t.defaultLevel;
+			if (t?.effortMap && Object.keys(t.effortMap).length) thinking.effort_map = t.effortMap;
+			if (t?.effortBudgets && Object.keys(t.effortBudgets).length) thinking.effort_budgets = t.effortBudgets;
+			// "off" routes thinking-off requests; the router sends nothing then, so only levels are kept.
+			const routing = Object.fromEntries(Object.entries(t?.effortRouting ?? {}).filter(([k]) => k !== "off"));
+			if (Object.keys(routing).length) thinking.effort_routing = routing;
+			if (t?.supportsDisplay !== undefined) thinking.supports_display = t.supportsDisplay;
+			compat.thinking = thinking;
+			const wire = (m.compat as { reasoningEffortMap?: Record<string, string> } | undefined)?.reasoningEffortMap;
+			if (wire && Object.keys(wire).length) compat.reasoning_effort_map = wire;
 		}
 		// Hosted web search backend (`web_search` tool grounding) and its cheaper same-provider swap.
 		if (m.webSearch) compat.web_search = m.webSearch;
