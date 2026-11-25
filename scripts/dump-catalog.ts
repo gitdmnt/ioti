@@ -90,6 +90,9 @@ for (const provider of getBundledProviders()) {
 		if (m.api.endsWith("responses")) {
 			// xAI rejects `reasoning.summary` (pi-catalog `compat.supportsReasoningSummary`).
 			if (m.compat?.supportsReasoningSummary === false) compat.no_reasoning_summary = true;
+			// Hosts that do not return encrypted reasoning (Abliteration, Sakana, OpenCode Zen's Muse Spark):
+			// no `include` (pi-catalog `compat.includeEncryptedReasoning`).
+			if (m.compat?.includeEncryptedReasoning === false) compat.no_encrypted_reasoning = true;
 		}
 		// Claude 5 lines whose signed thinking is bound to the conversation prefix, on routes that take the
 		// binding controls: omp sends `thinking.block_binding` with drop_block (pi-ai anthropic-messages and
