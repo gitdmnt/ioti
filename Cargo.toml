@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/router", "crates/core", "src-tauri"]
+exclude = ["vendor/genai"]
 
 [workspace.dependencies]
 anyhow = "1"
@@ -12,6 +13,10 @@ tokio-util = "0.7"
 tracing = "0.1"
 router = { path = "crates/router" }
 herness-core = { path = "crates/core" }
+
+# genai with a hook exposing streaming response status/headers (see vendor/genai/PATCH.md).
+[patch.crates-io]
+genai = { path = "vendor/genai" }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
