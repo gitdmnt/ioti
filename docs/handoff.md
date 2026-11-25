@@ -98,6 +98,7 @@ debug ビルドでは Keychain の許可ダイアログを避けるため、0600
 
 M0 から M7 と M9 は実装済みである。
 M10 (記憶 v2) は P1 (可視性、トリガー、予算)、P2 (統合、`consolidate.rs`)、P3 (`invalidate_note` の判定、`invalidate.rs`、記憶ビューの拡充) を実装した。
+M11 (モデルのロール、`roles.rs`) は実装済みで、タスクは `role` でモデルと reasoning effort を選ぶ。
 M8 (画像生成) は未着手で、ユーザーから依頼があったときに始める。
 
 ### 実環境で確認していないこと
