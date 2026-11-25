@@ -15,8 +15,6 @@ const KEYS: &[&str] = &[
     "github_sync_interval_secs",
     // CoreBots
     "max_concurrent_tasks",
-    // CoreBots model roles, see roles::KEY
-    "model_roles",
     // CoreBots memory budget (estimated tokens), see memory::BUDGET_KEYS
     "memory_budget_total",
     "memory_budget_pinned",
@@ -24,7 +22,7 @@ const KEYS: &[&str] = &[
     "memory_budget_ranked",
     "memory_budget_project",
     "memory_project_full",
-    // CoreBots memory consolidation model ("provider/id"; unset = the bot's model), see consolidate::model
+    // CoreBots memory consolidation model ("provider/id"; unset = the bot's smol role; model only), see consolidate::model
     "memory_model",
     // CoreBots invalidate_note judgment interval in minutes (0 = off), see invalidate::INTERVAL_KEY
     "memory_invalidate_interval",
