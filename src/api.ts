@@ -65,7 +65,8 @@ export type CoreEvent =
   | ({ type: "notification" } & Notification)
   | { type: "badge"; count: number }
   | { type: "forget_changed"; job_id: number; state: string }
-  | { type: "task_changed"; task_id: number; bot_id: number; status: TaskStatus };
+  | { type: "task_changed"; task_id: number; bot_id: number; status: TaskStatus }
+  | { type: "report_changed"; report_id: number; bot_id: number; status: ReportStatus };
 
 export type LoginUiEvent =
   | { type: "open_url"; provider: string; url: string }
@@ -130,6 +131,22 @@ export interface Task {
   note: string; percent: number | null; instruction: string; result: string | null; activity: string | null;
   created_at: number; updated_at: number; finished_at: number | null;
 }
+
+/** A report to the user (`report_to_user`), one per topic: sections by the bot or its tasks, then decision items. */
+export type ReportStatus = "open" | "answered" | "dismissed";
+export type ReportItemKind = "choice" | "multi_choice" | "text" | "yes_no";
+/** `task_id` null = written by the bot itself. */
+export interface ReportSection { id: number; thread_id: number; task_id: number | null; body: string; created_at: number }
+/** `answer`: the option or text; multi_choice = JSON array string; null = unanswered. */
+export interface ReportItem {
+  id: string; section_id: number; thread_id: number; task_id: number | null; question: string; context: string; kind: ReportItemKind;
+  options: string[]; recommended: string | null; default: string | null; required: boolean; answer: string | null;
+}
+export interface Report {
+  id: number; bot_id: number; title: string; status: ReportStatus; created_at: number; updated_at: number; answered_at: number | null;
+  sections: ReportSection[]; items: ReportItem[];
+}
+export type ReportAnswers = Record<string, string | string[]>;
 
 /** A bot's `model_roles`: role name → model and reasoning effort (unset fields fall back to `default`, whose model is the bot's model). */
 export type Effort = "low" | "medium" | "high";
@@ -226,6 +243,10 @@ export const api = {
   taskGet: (id: number) => invoke<Task>("task_get", { id }),
   taskSend: (id: number, text: string) => invoke<void>("task_send", { id, text }),
   taskCancel: (id: number) => invoke<void>("task_cancel", { id }),
+  reportsList: (botId: number | null, closed: number) => invoke<Report[]>("reports_list", { botId, closed }),
+  reportsOpenCounts: () => invoke<Record<string, number>>("reports_open_counts"),
+  reportSubmit: (id: number, answers: ReportAnswers) => invoke<Report>("report_submit", { id, answers }),
+  reportDismiss: (id: number) => invoke<Report>("report_dismiss", { id }),
 
   projectsList: () => invoke<Project[]>("projects_list"),
   projectGet: (id: number) => invoke<Project>("project_get", { id }),
