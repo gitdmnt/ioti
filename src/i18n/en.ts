@@ -601,7 +601,7 @@ export const en = {
       speed: "Output speed",
       costPerRequest: "Cost per request",
     },
-    notReported: "not reported",
+    notReported: "Nothing to report",
     notSet: "not set",
     total: "total",
     others: "others",

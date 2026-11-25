@@ -107,7 +107,7 @@ function Err({ e }: { e: string | null }) {
   return e ? <div className="error">{e}</div> : null;
 }
 
-/** "Not reported" for a value the source did not give (never shown as 0). */
+/** "Nothing to report" for a value the source did not give (never shown as 0). */
 const NA = () => <span className="muted">{t.stats.notReported}</span>;
 const opt = (v: number | null | undefined, f: (n: number) => string): ReactNode => (v == null ? <NA /> : f(v));
 const fmtChars = (v: number) => t.stats.chars(fmtNum(Math.round(v)));
