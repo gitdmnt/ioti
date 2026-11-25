@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type CalendarInterval, type StatsFilter } from "../api";
 import { Icon, Table } from "../components";
+import { locale, t } from "../i18n";
 import { fmtNum, fmtUsd, useAsync, useNow } from "../util";
 
 export type OpenTarget = (kind: "task" | "issue" | "bot", id: number) => void;
@@ -15,16 +16,18 @@ const dayStart = (ms: number, days = 0) => {
 };
 /** Monday of the local week. */
 const weekStart = (ms: number) => dayStart(ms, -((new Date(ms).getDay() + 6) % 7));
-const fmtHM = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-const fmtDay = (ms: number) => new Date(ms).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+const fmtHM = (ms: number) => new Date(ms).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+const fmtDay = (ms: number) => new Date(ms).toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric" });
 const fmtDur = (ms: number) => {
   const m = Math.round(ms / 60_000);
-  if (m < 1) return `${Math.max(0, Math.round(ms / 1000))}s`;
-  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+  if (m < 1) return t.time.seconds(Math.max(0, Math.round(ms / 1000)));
+  return m < 60 ? t.time.minutesOnly(m) : t.time.hours(Math.floor(m / 60), m % 60);
 };
+/** Task and issue states come as their wire names; unknown ones are shown as is. */
+const statusLabel = (s: string) => (t.taskStatus as Record<string, string>)[s] ?? (t.issueState as Record<string, string>)[s] ?? s;
 const kindIcon = { task: "list-check", main: "comment-alt", worker: "tools" } as Record<string, string>;
 const laneKey = (iv: CalendarInterval) => iv.bot_id ?? -1;
-const laneName = (iv: CalendarInterval) => iv.bot_name ?? (iv.bot_id != null ? `bot #${iv.bot_id}` : "no bot");
+const laneName = (iv: CalendarInterval) => iv.bot_name ?? (iv.bot_id != null ? t.calendar.botN(iv.bot_id) : t.calendar.noBot);
 
 type ColorBy = "project" | "bot";
 function colorOf(iv: CalendarInterval, by: ColorBy) {
@@ -87,20 +90,20 @@ export function Calendar({ f, onOpen }: { f: StatsFilter; onOpen?: OpenTarget })
     <>
       <div className="row wrap">
         <div className="tabs" role="tablist">
-          {(["day", "week"] as const).map((m) => <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)}>{m}</button>)}
+          {(["day", "week"] as const).map((m) => <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)}>{t.calendar.modes[m]}</button>)}
         </div>
-        <button className="ghost" aria-label="Previous" title="Previous" onClick={() => step(-1)}><Icon name="angle-left" /></button>
-        <button className="ghost" onClick={() => setAnchor(dayStart(Date.now()))}>today</button>
-        <button className="ghost" aria-label="Next" title="Next" onClick={() => step(1)}><Icon name="angle-right" /></button>
-        <h4 className="cal-title">{mode === "day" ? fmtDay(from) : `${fmtDay(from)} to ${fmtDay(dayStart(to, -1))}`}</h4>
+        <button className="ghost" aria-label={t.calendar.previous} title={t.calendar.previous} onClick={() => step(-1)}><Icon name="angle-left" /></button>
+        <button className="ghost" onClick={() => setAnchor(dayStart(Date.now()))}>{t.calendar.today}</button>
+        <button className="ghost" aria-label={t.calendar.next} title={t.calendar.next} onClick={() => step(1)}><Icon name="angle-right" /></button>
+        <h4 className="cal-title">{mode === "day" ? fmtDay(from) : t.calendar.weekRange(fmtDay(from), fmtDay(dayStart(to, -1)))}</h4>
         <div className="spacer" />
-        <div className="tabs" role="tablist" aria-label="Hours">
-          <button role="tab" aria-selected={fit} title="Only the hours with activity" onClick={() => setFit(true)}>fit</button>
-          <button role="tab" aria-selected={!fit} onClick={() => setFit(false)}>24h</button>
+        <div className="tabs" role="tablist" aria-label={t.calendar.hours}>
+          <button role="tab" aria-selected={fit} title={t.calendar.fitTitle} onClick={() => setFit(true)}>{t.calendar.fit}</button>
+          <button role="tab" aria-selected={!fit} onClick={() => setFit(false)}>{t.calendar.allDay}</button>
         </div>
-        <span className="muted small">colour by</span>
+        <span className="muted small">{t.calendar.colourBy}</span>
         <div className="tabs" role="tablist">
-          {(["project", "bot"] as const).map((c) => <button key={c} role="tab" aria-selected={colorBy === c} onClick={() => setColorBy(c)}>{c}</button>)}
+          {(["project", "bot"] as const).map((c) => <button key={c} role="tab" aria-selected={colorBy === c} onClick={() => setColorBy(c)}>{t.calendar.colorBy[c]}</button>)}
         </div>
       </div>
       {data.error && <div className="error">{data.error}</div>}
@@ -110,23 +113,23 @@ export function Calendar({ f, onOpen }: { f: StatsFilter; onOpen?: OpenTarget })
         ))}
         <div className="legend">
           {colorBy === "project" && [...projects].map(([id, name]) => <span key={id}><i style={{ background: `var(--c${(id % PALETTE) + 1})` }} /> {name}</span>)}
-          <span><Icon name="list-check" /> task</span>
-          <span><Icon name="comment-alt" /> main thread</span>
-          <span><Icon name="tools" /> issue worker</span>
-          <span className="muted">local time</span>
+          <span><Icon name="list-check" /> {t.calendar.task}</span>
+          <span><Icon name="comment-alt" /> {t.calendar.mainThread}</span>
+          <span><Icon name="tools" /> {t.calendar.issueWorker}</span>
+          <span className="muted">{t.calendar.localTime}</span>
         </div>
       </div>
       {sel && <Detail iv={sel} onOpen={onOpen} onClose={() => setSel(null)} />}
       <Table rows={ivs} onRow={setSel} cols={[
-        { h: "date", f: (r) => fmtDay(r.start) },
-        { h: "time", f: (r) => `${fmtHM(r.start)}–${r.running && r.end >= now - 60_000 ? "now" : fmtHM(r.end)}` },
-        { h: "bot", f: laneName },
-        { h: "project", f: (r) => r.project_name ?? "" },
-        { h: "kind", f: (r) => <span title={r.kind}><Icon name={kindIcon[r.kind] ?? "clock"} /> {r.kind}</span> },
-        { h: "title", f: (r) => r.title },
-        { h: "duration", f: (r) => fmtDur(r.end - r.start), num: true },
-        { h: "status", f: (r) => (r.running ? <span className="tag state-running">running</span> : r.status) },
-        { h: "cost", f: (r) => fmtUsd(r.cost), num: true },
+        { h: t.calendar.colDate, f: (r) => fmtDay(r.start) },
+        { h: t.calendar.colTime, f: (r) => t.calendar.span(fmtHM(r.start), r.running && r.end >= now - 60_000 ? t.calendar.now : fmtHM(r.end)) },
+        { h: t.calendar.colBot, f: laneName },
+        { h: t.calendar.colProject, f: (r) => r.project_name ?? "" },
+        { h: t.calendar.colKind, f: (r) => <span title={r.kind}><Icon name={kindIcon[r.kind] ?? "clock"} /> {t.calendar.kind[r.kind] ?? r.kind}</span> },
+        { h: t.calendar.colTitle, f: (r) => r.title },
+        { h: t.calendar.colDuration, f: (r) => fmtDur(r.end - r.start), num: true },
+        { h: t.calendar.colStatus, f: (r) => (r.running ? <span className="tag state-running">{t.calendar.running}</span> : statusLabel(r.status)) },
+        { h: t.calendar.colCost, f: (r) => fmtUsd(r.cost), num: true },
       ]} />
     </>
   );
@@ -140,7 +143,7 @@ function DayLanes({ day: d0, hours, ivs, now, colorBy, sel, onSel, heading }: {
   const from = at(hours[0]);
   const to = hours[1] === 24 ? dayStart(d0, 1) : at(hours[1]);
   const span = to - from;
-  const pct = (t: number) => `${((t - from) / span) * 100}%`;
+  const pct = (ms: number) => `${((ms - from) / span) * 100}%`;
   const day = ivs
     .filter((iv) => iv.end > from && iv.start < to || (iv.start === iv.end && iv.start >= from && iv.start < to))
     .map((iv) => ({ ...iv, start: Math.max(iv.start, from), end: Math.min(iv.end, to) }));
@@ -157,10 +160,10 @@ function DayLanes({ day: d0, hours, ivs, now, colorBy, sel, onSel, heading }: {
       <div className="cal-row cal-axis">
         <div className="cal-lane-name" />
         <div className="cal-track">
-          {ticks.map((t) => <span key={t} className="cal-tick" style={{ left: pct(t) }}>{fmtHM(t)}</span>)}
+          {ticks.map((ms) => <span key={ms} className="cal-tick" style={{ left: pct(ms) }}>{fmtHM(ms)}</span>)}
         </div>
       </div>
-      {lanes.size === 0 && <div className="muted small cal-empty">No activity.</div>}
+      {lanes.size === 0 && <div className="muted small cal-empty">{t.calendar.noActivity}</div>}
       {[...lanes].map(([key, list]) => {
         const packed = pack(list);
         const rows = Math.max(1, ...packed.map(([, r]) => r + 1));
@@ -168,7 +171,7 @@ function DayLanes({ day: d0, hours, ivs, now, colorBy, sel, onSel, heading }: {
           <div key={key} className="cal-row">
             <div className="cal-lane-name" title={laneName(list[0])}>{laneName(list[0])}</div>
             <div className="cal-track lane" style={{ height: rows * ROW_H + 4 }}>
-              {ticks.map((t) => <span key={t} className="cal-grid" style={{ left: pct(t) }} />)}
+              {ticks.map((ms) => <span key={ms} className="cal-grid" style={{ left: pct(ms) }} />)}
               {now >= from && now < to && <span className="cal-now" style={{ left: pct(now) }} />}
               {packed.map(([iv, row], i) => {
                 const c = colorOf(iv, colorBy);
@@ -178,7 +181,7 @@ function DayLanes({ day: d0, hours, ivs, now, colorBy, sel, onSel, heading }: {
                     key={i}
                     className={`cal-block kind-${iv.kind} ${iv.running ? "running" : ""} ${isSel(iv) ? "selected" : ""}`}
                     style={{ left: pct(iv.start), width: `${((iv.end - iv.start) / span) * 100}%`, top: row * ROW_H + 2, ...(c ? { "--cal-c": c } : {}) } as React.CSSProperties}
-                    title={`${label}\n${fmtHM(iv.span_start)}–${iv.running ? "now" : fmtHM(iv.span_end)} (${fmtDur(iv.span_end - iv.span_start)})`}
+                    title={`${label}\n${t.calendar.span(fmtHM(iv.span_start), iv.running ? t.calendar.now : fmtHM(iv.span_end))} (${fmtDur(iv.span_end - iv.span_start)})`}
                     onClick={() => onSel(iv)}
                   >
                     <Icon name={kindIcon[iv.kind] ?? "clock"} /> {iv.title}
@@ -196,22 +199,22 @@ function DayLanes({ day: d0, hours, ivs, now, colorBy, sel, onSel, heading }: {
 
 function Detail({ iv, onOpen, onClose }: { iv: CalendarInterval; onOpen?: OpenTarget; onClose: () => void }) {
   const sameDay = dayStart(iv.span_start) === dayStart(iv.span_end);
-  const range = `${fmtDay(iv.span_start)} ${fmtHM(iv.span_start)} – ${iv.running ? "now" : `${sameDay ? "" : `${fmtDay(iv.span_end)} `}${fmtHM(iv.span_end)}`}`;
+  const range = t.calendar.spanLong(`${fmtDay(iv.span_start)} ${fmtHM(iv.span_start)}`, iv.running ? t.calendar.now : `${sameDay ? "" : `${fmtDay(iv.span_end)} `}${fmtHM(iv.span_end)}`);
   const link: [string, "task" | "issue" | "bot", number] | null =
-    iv.task_id != null ? ["Open task", "task", iv.task_id]
-    : iv.issue_id != null ? ["Open issue", "issue", iv.issue_id]
-    : iv.bot_id != null && iv.bot_name != null ? ["Open bot thread", "bot", iv.bot_id] : null;
+    iv.task_id != null ? [t.calendar.openTask, "task", iv.task_id]
+    : iv.issue_id != null ? [t.calendar.openIssue, "issue", iv.issue_id]
+    : iv.bot_id != null && iv.bot_name != null ? [t.calendar.openBot, "bot", iv.bot_id] : null;
   const rows: [string, string][] = [
-    ["kind", iv.kind === "main" ? "main thread session" : iv.kind === "worker" ? "issue worker" : "task"],
-    ["time", range],
-    ["duration", fmtDur(iv.span_end - iv.span_start)],
-    ["bot", laneName(iv)],
-    ["project", iv.project_name ?? "—"],
-    ["status", iv.running ? `running (${iv.status || "active"})` : iv.status || "—"],
-    ["model", [iv.model, iv.role && `role ${iv.role}`].filter(Boolean).join(", ") || "—"],
-    ["requests", fmtNum(iv.requests)],
-    ["tokens in / out", `${fmtNum(iv.input_tokens)} / ${fmtNum(iv.output_tokens)}`],
-    ["cost", fmtUsd(iv.cost)],
+    [t.calendar.rowKind, iv.kind === "main" ? t.calendar.mainSession : iv.kind === "worker" ? t.calendar.issueWorker : t.calendar.task],
+    [t.calendar.rowTime, range],
+    [t.calendar.rowDuration, fmtDur(iv.span_end - iv.span_start)],
+    [t.calendar.rowBot, laneName(iv)],
+    [t.calendar.rowProject, iv.project_name ?? "—"],
+    [t.calendar.rowStatus, iv.running ? t.calendar.runningStatus(iv.status ? statusLabel(iv.status) : t.calendar.active) : iv.status ? statusLabel(iv.status) : "—"],
+    [t.calendar.rowModel, [iv.model, iv.role && t.calendar.role(iv.role)].filter(Boolean).join(", ") || "—"],
+    [t.calendar.rowRequests, fmtNum(iv.requests)],
+    [t.calendar.rowTokens, `${fmtNum(iv.input_tokens)} / ${fmtNum(iv.output_tokens)}`],
+    [t.calendar.rowCost, fmtUsd(iv.cost)],
   ];
   return (
     <div className="card cal-detail">
@@ -220,10 +223,10 @@ function Detail({ iv, onOpen, onClose }: { iv: CalendarInterval; onOpen?: OpenTa
         <h4>{iv.title}</h4>
         <div className="spacer" />
         {link && onOpen && <button onClick={() => onOpen(link[1], link[2])}><Icon name="arrow-right" /> {link[0]}</button>}
-        <button className="ghost" aria-label="Close" title="Close" onClick={onClose}><Icon name="cross" /></button>
+        <button className="ghost" aria-label={t.common.close} title={t.common.close} onClick={onClose}><Icon name="cross" /></button>
       </div>
       <dl className="kv">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {iv.kind === "task" && <div className="muted small">Task tokens and cost cover the whole task, not only this day.</div>}
+      {iv.kind === "task" && <div className="muted small">{t.calendar.taskNote}</div>}
     </div>
   );
 }
