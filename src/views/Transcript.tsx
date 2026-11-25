@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, type Content, type EventRow, type Message, type Usage } from "../api";
+import { api, onResync, type Content, type EventRow, type Message, type Usage } from "../api";
 import { Icon, useToast } from "../components";
 import { t } from "../i18n";
 import { attempt, errText, fmtTime, fmtUsd, useCoreEvent } from "../util";
@@ -94,13 +94,18 @@ export function ThreadLog({ threadId }: { threadId: number }) {
     else if (ev.type === "tool_call_start") at(ev.index, "tool", ev.name);
     else if (ev.type === "tool_call_delta") at(ev.index, "tool").text += ev.delta;
     liveTick.current?.();
-  }, () => {
-    // Deltas were dropped: the live turn would be garbled (or never end), so drop it; the stored messages
-    // come from the reload, and the next request starts a fresh live turn.
-    liveBuf.current = [];
-    setLive(false);
-    loadLatest();
   });
+
+  // The backend dropped stream deltas (`core-resync`): the live turn would be garbled, so drop it; the stored
+  // messages come from the reload, and the next request starts a fresh live turn.
+  useEffect(() => {
+    const un = onResync(() => {
+      liveBuf.current = [];
+      setLive(false);
+      loadLatest();
+    });
+    return () => void un.then((u) => u());
+  }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadOlder = () =>
     attempt(async () => {

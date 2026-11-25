@@ -11,7 +11,7 @@ export function useOpenEntries(bots: Bot[]) {
   const list = useAsync(() => api.reportsList(null, 0), []);
   useCoreEvent((e) => {
     if (e.type === "report_changed") list.reload();
-  }, list.reload);
+  });
   return (list.data ?? []).flatMap((e) => {
     const bot = bots.find((b) => b.id === e.bot_id);
     return bot ? [{ e, bot }] : [];

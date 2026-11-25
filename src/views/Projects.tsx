@@ -19,7 +19,7 @@ export function ProjectsSettings({ onChanged }: { onChanged?: () => void }) {
   const bots = useAsync(api.botsList, []);
   const [open, setOpen] = useState<number | null>(null);
   const p = t.settings.projects;
-  useCoreEvent((e) => e.type === "task_changed" && list.reload(), list.reload);
+  useCoreEvent((e) => e.type === "task_changed" && list.reload());
 
   const rows = [...(list.data ?? [])].sort((a, b) => Number(a.archived_at != null) - Number(b.archived_at != null) || a.name.localeCompare(b.name));
   const ids = rows.map((r) => r.id).join(",");

@@ -508,7 +508,7 @@ export function useUsageLimits() {
   const u = useAsync<UsageLimits>(api.statsUsageLimits, []);
   useCoreEvent((e) => {
     if (e.type === "quota_changed" || (e.type === "stream" && (e.event.type === "done" || e.event.type === "error"))) u.reload();
-  }, u.reload);
+  });
   return u;
 }
 

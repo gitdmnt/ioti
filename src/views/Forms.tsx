@@ -20,7 +20,7 @@ export function useOpenForms(bots: Bot[], onNew: () => void) {
     if (e.type !== "form_changed") return;
     list.reload();
     if (e.status === "open") onNew();
-  }, list.reload);
+  });
   return (list.data ?? []).flatMap((form) => {
     const bot = bots.find((b) => b.id === form.bot_id);
     return bot ? [{ form, bot }] : [];

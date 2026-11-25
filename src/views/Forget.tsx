@@ -12,7 +12,7 @@ export function ForgetView({ bots, initialBotId }: { bots: Bot[]; initialBotId?:
   const [botId, setBotId] = useState<number | null>(initialBotId ?? null);
   const [target, setTarget] = useState("");
   const toast = useToast();
-  useCoreEvent((e) => e.type === "forget_changed" && jobs.reload(), jobs.reload);
+  useCoreEvent((e) => e.type === "forget_changed" && jobs.reload());
   useEffect(() => {
     if (selected == null && jobs.data?.length) setSelected(jobs.data[0].id);
   }, [jobs.data]); // eslint-disable-line react-hooks/exhaustive-deps
