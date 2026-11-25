@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:manual": "bun scripts/dev.ts",
+    "reload": "bun scripts/reload.ts",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri"
