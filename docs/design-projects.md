@@ -246,21 +246,23 @@ CREATE TABLE project_hooks (
 
 | ツール | 引数 | 動作 |
 |---|---|---|
-| `project_list` | なし | `#id name path (branch、取り込み方) 実行中 n 件、待ち n 件、worktree n 個` の行を返す。アーカイブ済みは出さない |
+| `project_list` | `id` (省略可) | `#id name path (branch、取り込み方) 実行中 n 件、待ち n 件、worktree n 個` の行を返す。アーカイブ済みは出さない。`id` を渡すと、その project の詳細 (リモート、残りブランチの数、持ち込むパス、記憶を持つ Bot) と記憶 (pinned の全文と索引) を返す (アーカイブ済みも可) |
 | `project_create` | `path`、`name` (省略可) | 検証 (4.1) を通ったら登録する。git でなければ `git init` する (4.3)。同じリポジトリが登録済みなら、その project をそのまま返す (何度呼んでも安全) |
 | `project_update` | `id`、`name`、`default_branch`、`integrate`、`carry`、`archived` | 指定した項目だけを変える。`path` は変えられない。`integrate` を `pr` にできるのは `github_repo` があり、`gh auth status` が通るときだけ |
 | `project_hook_list` | `project` | その project のフックを、点ごとに順番どおり返す (id、名前、コマンド、制限時間、有効か) |
 | `project_hook_create` | `project`、`point`、`name`、`command`、`timeout_secs` (省略可)、`position` (省略可) | フックを足す |
 | `project_hook_update` | `id`、`name`、`command`、`timeout_secs`、`position`、`enabled` | 指定した項目だけを変える |
 | `project_hook_delete` | `id` | フックを消す |
-| `task_create` | 既存の引数に加えて `project`、`worktree`、`after`、`start`、`integrate`、`github_issue` | `project` は id、名前、絶対パスのどれか。絶対パスで未登録なら、`project_create` と同じ検証をして登録する。`worktree: false` で `isolation` を `none` にする。`after` と `start: false` は 3.4、`integrate` と `github_issue` は 8 章 |
+| `task_create` | 既存の引数に加えて `project`、`worktree`、`after`、`start`、`integrate`、`github_issue` | `project` は id、名前、絶対パスのどれか。id と名前は `project_list` で調べる (ツールの説明にそう書く)。絶対パスで未登録なら、`project_create` と同じ検証をして登録する。`worktree: false` で `isolation` を `none` にする。`after` と `start: false` は 3.4、`integrate` と `github_issue` は 8 章 |
 | `task_start` | `id`、`ignore_after` (省略可) | `waiting` のタスクの `hold` を外す。依存が残っていれば待ち続ける。`ignore_after: true` なら依存を消して始める |
-| `task_move` | `id`、`project` (`null` で Bot の作業ディレクトリへ) | タスクの作業場所を変える (4.2) |
-| `task_get` | 既存 | 返す JSON に `project`、`branch`、`worktree`、`merge_state`、`after`、PR の URL、既定ブランチとの commit 数の差、差分の要約 (`git diff --stat`) を足す |
-| `task_merge` | `id`、`integrate` (省略可) | `held`、`conflict`、`hook_failed`、`blocked`、`pr_closed` のタスクの取り込みをやり直す。`integrate` を渡すと、そのタスクの取り込み方を変えてからやり直す。`pr_open` のタスクに呼ぶと、自動マージの依頼をやり直す (8.2)。`pr_closed` の依存先に積んだタスクに呼ぶと、既定の基点へ付け替える (8.3) |
+| `task_move` | `id`、`project` (`null` で Bot の作業ディレクトリへ)、`worktree` (省略可) | タスクの作業場所を変える (4.2)。`project` は `task_create` と同じ形 |
+| `task_get` | 既存 | 返す JSON に `project` (id、名前、パス、既定ブランチ、取り込み方)、`branch`、`worktree`、`merge_state`、`base_ref`、`merged_sha`、`after`、PR の番号と URL、`diff` (既定ブランチとの commit 数の差 `ahead` と `behind`、差分の要約 `git diff --stat`、worktree の未コミットのファイル数) を足す |
+| `task_merge` | `id`、`integrate` (省略可) | `held`、`conflict`、`hook_failed`、`blocked`、`pr_closed` のタスクと、失敗したターンの commit が残る (`pending`) タスクの取り込みをやり直す。実行中のタスクには使えない (ターンの終わりに取り込まれる)。衝突やフックの失敗は、タスクに戻さずにすぐ `conflict` か `hook_failed` にして返す (解かせるのは `task_message`)。`integrate` を渡すと、そのタスクの取り込み方を変えてからやり直す。`pr_open` のタスクに呼ぶと、自動マージの依頼をやり直す (8.2)。`pr_closed` の依存先に積んだタスクに呼ぶと、既定の基点へ付け替える (8.3) |
 
-`task_create` の `project_id` は `project` に置き換える。Bot が id を調べる一手間をなくし、「リポジトリのパスを指示文に書く」今の癖から「`project` に渡す」へ移しやすくするためである。
-メインエージェントのプロンプト (`prefix.rs`) には、「リポジトリでの作業は指示文にパスを書かず `project` で渡す。そうするとタスクは専用の worktree で動く」と書く。あわせて、登録済みの project の名前とパスの一覧をプレフィックスに入れる (件数が少ないので全件)。
+`task_create` の `project_id` は `project` に置き換える (古い名前の `project_id` も受け付ける)。名前や絶対パスでも渡せるようにして、「リポジトリのパスを指示文に書く」今の癖から「`project` に渡す」へ移しやすくするためである。
+メインエージェントのプロンプト (`prefix.rs`) には、「リポジトリでの作業は指示文にパスを書かず `project` で渡す。そうするとタスクは専用の worktree で動く。project の id と名前は `project_list` で調べる」と書く。
+
+project の一覧と project の記憶は、メインエージェントのプロンプト (プレフィックス) に常には入れない (ユーザーの方針)。Bot に渡すのは、Bot が `project_list` で探したとき (一覧、または `id` を渡したときの詳細と記憶) と、その project を扱うとき (`project_create` で登録済みの project を返すときの詳細と記憶、`task_create` や `task_move` の返事に出る project の名前と場所) だけにする。プレフィックスに入れないので、project が増えても、登録や記憶の変更でプロンプトのキャッシュが外れることもない。
 
 project の削除は Bot のツールにしない。Bot はアーカイブだけができ、削除はユーザーが設定画面で行う。
 フックは Bot が自由に作り、変え、消せる。Bot は既に `bash` で何でも実行できるので、新しい権限にはならない。Bot がフックを足すか変えるか消したときは、project の登録と同じく、トーストで 1 行知らせる。
@@ -286,11 +288,13 @@ Bot は既に `bash` でどこでも触れるので、登録が新しい権限�
 
 タスクを別の project に移す場面は二つある。メインエージェントが project を付け忘れて作った、または、作業の途中で別のリポジトリの仕事だと分かった、である。
 
-- 実行中のターンがあれば割り込んで止める (`task_message` と同じ)。
-- 元の worktree に未コミットの変更か未取り込みの commit があれば拒否し、先に取り込むか捨てるように返す。commit を別のリポジトリへ運ぶことはしない。
-- 元の worktree を片付け、`project_id` を書き換える。新しい worktree は次のターンの最初に作る。
-- スレッドに「作業ディレクトリが <新しいパス> に変わった」という system input を足す。タスクのプレフィックスは cwd を含んで凍結されているので、そのスレッドのスナップショットを捨てて作り直す (プロンプトキャッシュは 1 回外れる)。
+- 拒否の判定 (次の項目) は割り込む前に行う。拒否するときは、実行中のターンをそのまま続けさせる。
+- 実行中のターンがあれば割り込んで止める (`task_message` と同じ)。移す処理はタスクのキューに入れ、止めたターンが終わってから行う (ツールが動いている worktree を消さないため)。そのあと、タスクは新しい場所で続きのターンを始める。そこで改めて拒否の条件に当たったら、移さずに、そのことを system input でタスクに伝えて元の場所で続ける。終わっているタスク (`done`、`failed`、`cancelled`) はその場で移し、ターンは始めない。次の `task_message` で新しい場所で再開する。
+- 元の worktree に未コミットの変更か未取り込みの commit があれば拒否し、先に取り込むか捨てるように返す。commit を別のリポジトリへ運ぶことはしない。ブランチだけが残っている (worktree は片付け済み) 場合も、未取り込みの commit があれば同じく拒否する。
+- 元の worktree を片付け、`project_id` を書き換える。取り込みの列 (`branch`、`base_sha`、`base_ref`、`merge_state`、`merged_sha`、`integrate`、`pr_number`、`pr_url`) は初期値に戻す。`worktree` を渡せば `isolation` も変える。渡さなければ前の値を引き継ぐ (project なしへ移すときは `worktree` に戻す)。新しい worktree は次のターンの最初に作る。
+- スレッドに「作業ディレクトリが <新しいパス> に変わった」という system input を足す。新しい worktree の場所は `<worktree_root>/<project_id>/<task_id>` で決まっているので、作る前に書ける。タスクのプレフィックスは cwd を含んで凍結されているので、そのスレッドのスナップショットを捨てて作り直す (プロンプトキャッシュは 1 回外れる)。
 - 統計の `requests.project_id` は、移したあとのリクエストから新しい project になる。過去の行は書き換えない。
+- 今と同じ場所 (同じ project で同じ `isolation`) への移動はエラーにする。アーカイブ済みの project へは移せない。
 
 ### 4.3 git でないディレクトリの登録と git init
 
@@ -606,7 +610,7 @@ i18n の `en.ts` と `ja.ts` から issue とボードの節を消し、設定�
 project の記憶 (`memories.project_id`、`Scope::Project`) は残す。今の規則も基本はそのまま使う。
 
 - 記憶を持つ Bot は `projects.bot_id` で、`project_create` を呼んだ Bot が入る。`project_update` では変えず、変えたいときはユーザーが設定で変える。Bot が消えたら NULL になり、次にその project でタスクを作った Bot が引き継ぐ。
-- メインエージェントのプレフィックスに入る led project の記憶は、M10 の予算 (`memory_budget_project` 500 token、`memory_project_full` 2 件) のままにする。並べる順番の「issue の動き」を「その project のタスクの `updated_at`」に置き換える。
+- project の記憶は、メインエージェントのプレフィックスに常には入れない (4 章のユーザーの方針)。Bot が `project_list` に `id` を渡したときと、`project_create` が登録済みの project を返すときに、pinned の全文と索引を M10 の予算 (`memory_budget_project` 500 token、`memory_project_full` 2 件) の中で返す (P1 で実装済み)。今のコードは、led project の記憶をまだプレフィックスに入れている (`memory.rs` の `render_projects`)。これを外すのは M1 で行う。
 - サブエージェントのプレフィックスには、今は project の記憶が入っていない (worker には入っていた)。project を持つタスクには、worker と同じ規則 (pinned の全文と索引を同じ予算に収める) で入れる。リポジトリでの作法 (検査のコマンド、`reload` の決まり) をここに書けば、指示文に毎回書かずに済む。
 - サブエージェントは今 `memory_search` と `memory_get` だけを持つ。書き込みはメインエージェントが報告を読んで行う、という分担は変えない。
 - トリガーの対象から `issue` を外す。タスクのイベントに `merged` を足す (`task:<id>` が取り込まれたら無効にする、と書ける)。
@@ -787,13 +791,13 @@ role は Bot のロール表の名前である。`slow` は強くて深いモデ
 | 1 | U1 | UI から issue ボード、issue 詳細、左の project を消す。設定に project の節を作る (一覧、編集、手動の追加)。9.1 の形に合わせ、まだないコマンドはモックで作る | `src/` (`App.tsx`、`api.ts`、`views/Settings.tsx`、`Board.tsx`、`IssueDetail.tsx`、`Stats.tsx`、`Calendar.tsx`、`i18n/*`、モック) | なし (9.1 が契約) | default |
 | 2 | W1 | `worktree.rs` とタスクへの組み込み (作成、持ち込み、cwd、rebase、`local` の取り込み、衝突での再ターン、片付け、起動時の掃除、二つのロック)。`task_report` の `hold_merge`。`bash` の本体パスの拒否。サブのプレフィックス。フックと PR を差し込む場所は、関数の呼び出し口だけ空で用意する | `worktree.rs`、`tasks.rs`、`tools/reports.rs`、`tools/shell.rs`、`prefix.rs` | R1、V0 | slow |
 | 2 | P1 | 登録の検証 (4.1) と `git init` (4.3)、`project_list`、`project_create`、`project_update` のツール、登録の通知 | `projects.rs` (検証)、`tools/projects.rs`、`tools/mod.rs`、`notify.rs`、`i18n.rs` | R1。W1 と並行できる | default |
-| 2 | T1 | `task_create` の `project` と `worktree`、`task_move`、`task_merge`、`task_get` の拡張、メインのプロンプトと project の一覧 | `tools/tasks.rs`、`prefix.rs`、`tasks.rs` (小さく) | W1、P1 | default |
+| 2 | T1 | `task_create` の `project` と `worktree`、`task_move`、`task_merge`、`task_get` の拡張、メインのプロンプト (project の一覧は入れず、`project_list` で調べるように書く) | `tools/tasks.rs`、`prefix.rs`、`tasks.rs` (小さく) | W1、P1 | default |
 | 2 | G1 | 関門: `reload rust` で反映し、my-harness を project として登録する。二つのタスクを同時に動かして、取り込み、衝突、`blocked`、片付けを確かめる | なし | T1 | メインエージェント |
 | 3 | A1 | `waiting`、`start: false`、`after`、`task_start`、依存の判定と知らせ、最初の入力への依存先の 1 行。判定は「依存先ごとの状態から、始めるか、どの基点で始めるかを返す」一つの関数にまとめ、GH2 が `pr_open` の枝を足せるようにする | `tasks.rs`、`tools/tasks.rs`、`commands/tasks.rs` | G1 | slow |
 | 3 | A2 | UI: トレイの待ちのタスクの並び、タスクの画面の「開始」。タスクの行とヘッダーのメタ情報、差分のタブ、`task_diff` | `views/TaskView.tsx`、`api.ts`、`i18n/*`、`commands/tasks.rs` | G1 (A1 とは 9.1 が契約) | default |
 | 3 | H1 | フック: `hooks.rs` (CRUD と実行)、取り込みと worktree の作成への差し込み、`project_hook_*` のツール、コマンド、サブのプロンプトへの一覧、設定の project の節のフックの欄 | `hooks.rs`、`worktree.rs`、`tasks.rs`、`tools/projects.rs`、`prefix.rs`、`commands/projects.rs`、`views/Settings.tsx` | G1 | slow |
 | 3 | S1 | worktree の数と容量の表示、個別の削除、残りブランチの削除 (コアと UI)。最初に `ATTR_CMNEXT_PRIVATESIZE` で容量が取れるかを確かめる | `worktree.rs` (一覧と容量)、`commands/projects.rs`、`views/Settings.tsx` | G1 | default |
-| 3 | M1 | 記憶: サブのプレフィックスに project の記憶、並べ順、トリガーの `merged` | `memory.rs`、`prefix.rs` | G1 | default |
+| 3 | M1 | 記憶: サブのプレフィックスに project の記憶、メインのプレフィックスから led project の記憶を外す (7 章)、トリガーの `merged` | `memory.rs`、`prefix.rs` | G1 | default |
 | 3 | D1 | 文書: roadmap の M16、handoff の更新。my-harness の project の記憶 (検査、reload、`cargo clean` の決まり) を書く | `docs/` | G1 | smol |
 | 3 | GH1 | GitHub: 新しい `github.rs` (push、PR の作成と更新、自動マージの依頼と方式の選択と直接マージへの切り替え、状態の読み取り、ポーリング、マージの検出と本体の fast-forward、ブランチの削除)、`integrate` と `github_issue`、`task_merge` の PR の枝、`pr` の基点、PR と issue のリンクの表示 | `github.rs`、`worktree.rs`、`tasks.rs`、`tools/tasks.rs`、`tools/projects.rs`、`lib.rs` (ポーリングの起動)、`views/TaskView.tsx` | H1 (フックの差し込みと同じ場所を触る) | slow |
 | 3 | GH2 | 積み上げ (8.3): `pr_open` の依存先での開始と `base_ref`、積んだ PR (`--base`、自動マージなし)、`local` の `stacked`、依存先が直されたときの積み直し、マージされたときの基点の付け替えと `gh pr edit --base`、連鎖、`pr_closed` の知らせ、サブのプロンプトの 1 行 | `worktree.rs`、`github.rs`、`tasks.rs`、`prefix.rs` | GH1、A1 | slow |
