@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, BUILTIN_ROLES, EFFORTS, type Bot, type BotInput, type Effort, type ModelRoles, type Routine, type RoutineInput } from "../api";
+import { api, BUILTIN_ROLES, EFFORTS, type Bot, type BotInput, type Effort, type ModelRoles, type Routine, type RoutineInput, type Scope } from "../api";
 import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useToast } from "../components";
 import { t } from "../i18n";
 import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
@@ -49,7 +49,7 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
       </header>
       {tab === "chat" && <Chat bot={b} />}
       {tab === "tasks" && <BotTasks bot={b} onOpen={onOpenTask} />}
-      {tab === "memory" && <MemoryView scope={{ kind: "bot", id: b.id }} />}
+      {tab === "memory" && <BotMemory bot={b} />}
       {tab === "routines" && <Routines botId={b.id} />}
       {tab === "edit" && (
         <div className="page">
@@ -66,6 +66,27 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
         </div>
       )}
     </div>
+  );
+}
+
+// ---------- memory ----------
+/** The bot's memory, and beside it the memory of each project it leads (projects nobody leads show under every bot). */
+function BotMemory({ bot }: { bot: Bot }) {
+  const projects = useAsync(api.projectsList, []);
+  const [scope, setScope] = useState<Scope>({ kind: "bot", id: bot.id });
+  const led = (projects.data ?? []).filter((p) => p.archived_at == null && (p.bot_id === bot.id || p.bot_id == null));
+  const targets: [Scope, string, string][] = [[{ kind: "bot", id: bot.id }, bot.name, "robot"], ...led.map((p): [Scope, string, string] => [{ kind: "project", id: p.id }, p.name, "folder"])];
+  return (
+    <>
+      {led.length > 0 && (
+        <div className="tabs pad-x memory-targets" role="tablist">
+          {targets.map(([s, name, icon]) => (
+            <button key={`${s.kind}:${s.id}`} role="tab" aria-selected={scope.kind === s.kind && scope.id === s.id} onClick={() => setScope(s)}><Icon name={icon} /> {name}</button>
+          ))}
+        </div>
+      )}
+      <MemoryView key={`${scope.kind}:${scope.id}`} scope={scope} />
+    </>
   );
 }
 
