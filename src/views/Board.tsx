@@ -27,7 +27,7 @@ export function Board({ projectId, bots, onOpen, onChanged, onDeleted }: {
       <header className="view-head">
         <div>
           <h2>{p.name}</h2>
-          <div className="muted small">{p.path} · {p.default_branch} · {t.board.spent(fmtUsd(total), p.budget_usd != null ? fmtUsd(p.budget_usd) : null)}</div>
+          <div className="muted small">{p.path}{t.common.sep}{p.default_branch}{t.common.sep}{t.board.spent(fmtUsd(total), p.budget_usd != null ? fmtUsd(p.budget_usd) : null)}</div>
         </div>
         <div className="spacer" />
         <button onClick={() => setNewIssue(true)}><Icon name="plus" /> {t.board.newIssue}</button>

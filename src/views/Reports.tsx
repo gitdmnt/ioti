@@ -69,7 +69,7 @@ function SectionView({ s, onOpenTask }: { s: ReportSection; onOpenTask: (taskId:
     <section className="report-section">
       {s.body && <Md text={s.body} />}
       <div className="report-byline muted small">
-        {s.task_id != null ? <a className="link" onClick={() => onOpenTask(s.task_id!)}>{t.reports.taskRef(s.task_id)}</a> : t.reports.byBot} · {fmtTime(s.created_at)}
+        {s.task_id != null ? <a className="link" onClick={() => onOpenTask(s.task_id!)}>{t.reports.taskRef(s.task_id)}</a> : t.reports.byBot}{t.common.sep}{fmtTime(s.created_at)}
       </div>
     </section>
   );
@@ -117,7 +117,7 @@ function ReportForm({ report: r }: { report: Report }) {
           <div className="report-q">
             <span className="muted">{n + 1}.</span> {it.question}
             {it.required ? <span className="error" title={t.reports.required}> *</span> : <span className="muted small">{t.reports.optional}</span>}
-            {it.task_id != null && <span className="muted small"> · {t.reports.taskRef(it.task_id)}</span>}
+            {it.task_id != null && <span className="muted small">{t.common.sep}{t.reports.taskRef(it.task_id)}</span>}
           </div>
           {it.context && <div className="muted small">{it.context}</div>}
           <ItemField item={it} value={values[it.id]} onChange={(v) => set(it.id, v)} note={notes[it.id] ?? ""} onNote={(v) => setNote(it.id, v)} />
@@ -125,7 +125,7 @@ function ReportForm({ report: r }: { report: Report }) {
       ))}
       <div className="row">
         <span className="muted small">
-          {r.items.length ? `${missing.length ? `${t.reports.requiredLeft(missing.length)} · ` : ""}${t.reports.submitHint}` : t.reports.nothingToDecide}
+          {r.items.length ? `${missing.length ? `${t.reports.requiredLeft(missing.length)}${t.common.sep}` : ""}${t.reports.submitHint}` : t.reports.nothingToDecide}
         </span>
         <span className="spacer" />
         <button type="button" className="ghost" onClick={dismiss}><Icon name="cross-circle" /> {t.reports.dismiss}</button>

@@ -35,7 +35,7 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
         <Avatar avatar={b.avatar} name={b.name} status={b.status} size={36} />
         <div className="head-title">
           <h2 className="ellipsis" title={b.name}>{b.name}</h2>
-          <div className="muted small ellipsis">{b.title} · {t.botStatus[b.status]}</div>
+          <div className="muted small ellipsis">{b.title}{t.common.sep}{t.botStatus[b.status]}</div>
         </div>
         <div className="spacer" />
         <UsageBadge modelRef={b.model} />

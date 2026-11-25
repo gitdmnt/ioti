@@ -385,7 +385,7 @@ function MemoryStatsView({ filter, fkey }: P) {
           </div>
           <div className="grid2">
             <div className="card"><h4>{t.stats.perLayer}</h4><Bars data={d.layers.map(([l, n]) => ({ label: l, value: n }))} /></div>
-            <div className="card"><h4>{t.stats.operations}</h4><Bars data={d.ops.map((o) => ({ label: `${o.op}${o.layer ? ` · ${o.layer}` : ""}`, value: o.n }))} /></div>
+            <div className="card"><h4>{t.stats.operations}</h4><Bars data={d.ops.map((o) => ({ label: `${o.op}${o.layer ? `${t.common.sep}${o.layer}` : ""}`, value: o.n }))} /></div>
           </div>
         </>
       )}

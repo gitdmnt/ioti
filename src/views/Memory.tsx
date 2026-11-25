@@ -75,8 +75,8 @@ export function MemoryView({ scope }: { scope: Scope }) {
       </div>
       <p className="muted small">
         {visibility ? t.memory.visibilityHint[visibility] : t.memory.allMemories}
-        {` · ${t.memory.permanence}`}
-        {searched && ` · ${t.memory.hits(searched.length)}`}
+        {`${t.common.sep}${t.memory.permanence}`}
+        {searched && `${t.common.sep}${t.memory.hits(searched.length)}`}
       </p>
       {list.error && <div className="error">{list.error}</div>}
       {rows.map((m) => (

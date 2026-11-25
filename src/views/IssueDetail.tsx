@@ -42,11 +42,11 @@ export function IssueDetail({ issueId, onBack }: { issueId: number; onBack: (pro
         <div className="grow">
           <h2>#{i.id} {i.title}</h2>
           <div className="muted small">
-            <span className={`tag state-${i.state}`}><Icon name={STATE_ICON[i.state]} /> {t.issueState[i.state]}</span> {t.board.tries(i.attempts, i.max_attempts)} · {fmtUsd(i.cost_usd)}
-            {i.model && ` · ${i.model}`} · {elapsed != null ? fmtMs(elapsed) : t.issue.notStarted}
-            {i.branch && <> · <code>{i.branch}</code></>}
-            {i.pr_url && <> · <a className="link" onClick={() => api.openLink(i.pr_url!)}><Icon name="link" /> PR</a></>}
-            {i.github_number != null && ` · GitHub #${i.github_number}`}
+            <span className={`tag state-${i.state}`}><Icon name={STATE_ICON[i.state]} /> {t.issueState[i.state]}</span> {t.board.tries(i.attempts, i.max_attempts)}{t.common.sep}{fmtUsd(i.cost_usd)}
+            {i.model && `${t.common.sep}${i.model}`}{t.common.sep}{elapsed != null ? fmtMs(elapsed) : t.issue.notStarted}
+            {i.branch && <>{t.common.sep}<code>{i.branch}</code></>}
+            {i.pr_url && <>{t.common.sep}<a className="link" onClick={() => api.openLink(i.pr_url!)}><Icon name="link" /> PR</a></>}
+            {i.github_number != null && `${t.common.sep}GitHub #${i.github_number}`}
           </div>
         </div>
         {i.state === "open" && <button onClick={() => act(() => api.issueQueue(i.id))}><Icon name="play" /> {t.issue.queue}</button>}
@@ -77,7 +77,7 @@ export function IssueDetail({ issueId, onBack }: { issueId: number; onBack: (pro
         ))}
         {tab === "log" && threads.data && threads.data.length > 0 && (
           <select value={threadId ?? ""} onChange={(e) => setThreadId(+e.target.value)}>
-            {threads.data.map((th, n) => <option key={th.id} value={th.id}>{t.issue.threadKind[th.kind] ?? th.kind} #{n + 1} · {fmtTime(th.created_at)}</option>)}
+            {threads.data.map((th, n) => <option key={th.id} value={th.id}>{t.issue.threadKind[th.kind] ?? th.kind} #{n + 1}{t.common.sep}{fmtTime(th.created_at)}</option>)}
           </select>
         )}
       </div>
@@ -120,7 +120,7 @@ function DiffView({ issue }: { issue: Issue }) {
   const files = diff.data.split("\n").filter((l) => l.startsWith("diff --git")).length;
   return (
     <div className="diff">
-      <div className="muted small pad-x">{t.issue.filesChanged(files)} · <button className="ghost small" onClick={diff.reload}><Icon name="refresh" /> {t.issue.refresh}</button></div>
+      <div className="muted small pad-x">{t.issue.filesChanged(files)}{t.common.sep}<button className="ghost small" onClick={diff.reload}><Icon name="refresh" /> {t.issue.refresh}</button></div>
       <pre>
         {diff.data.split("\n").map((l, n) => (
           <div key={n} className={l.startsWith("+++") || l.startsWith("---") ? "d-file" : l.startsWith("+") ? "d-add" : l.startsWith("-") ? "d-del" : l.startsWith("@@") ? "d-hunk" : l.startsWith("diff ") ? "d-head" : ""}>
@@ -142,7 +142,7 @@ function Comments({ issueId }: { issueId: number }) {
       {list.error && <div className="error">{list.error}</div>}
       {list.data?.map((c) => (
         <div key={c.id} className={`card comment ${c.author}`}>
-          <div className="muted small">{t.issue.author[c.author] ?? c.author} · {fmtTime(c.created_at)}</div>
+          <div className="muted small">{t.issue.author[c.author] ?? c.author}{t.common.sep}{fmtTime(c.created_at)}</div>
           <div className="pre">{c.body}</div>
         </div>
       ))}

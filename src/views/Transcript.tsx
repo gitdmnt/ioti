@@ -124,7 +124,7 @@ export function ThreadLog({ threadId }: { threadId: number }) {
       endTurn(`m${r.id}`);
       out.push(
         <details key={r.id} className="block summary">
-          <summary><Icon name="compress" /> {t.transcript.compactionSummary} <span className="muted">{t.transcript.epoch(r.epoch)} · {fmtTime(r.created_at)}</span></summary>
+          <summary><Icon name="compress" /> {t.transcript.compactionSummary} <span className="muted">{t.transcript.epoch(r.epoch)}{t.common.sep}{fmtTime(r.created_at)}</span></summary>
           <Md text={r.text} />
         </details>,
       );
@@ -253,7 +253,7 @@ function TurnMeta({ msgs }: { msgs: Assistant[] }) {
   const odd = msgs.map((m) => m.stop_reason).filter((s) => s !== "stop" && s !== "tool_use");
   return (
     <div className="turn-meta">
-      {last.provider}/{last.model} · {t.transcript.turnMeta(msgs.length, sum("input"), sum("output"), sum("cache_read"), sum("cache_write"))} · {fmtUsd(msgs.reduce((a, m) => a + m.usage.cost.total, 0))}
+      {last.provider}/{last.model}{t.common.sep}{t.transcript.turnMeta(msgs.length, sum("input"), sum("output"), sum("cache_read"), sum("cache_write"))}{t.common.sep}{fmtUsd(msgs.reduce((a, m) => a + m.usage.cost.total, 0))}
       {odd.map((s, i) => <span key={i} className="tag">{s}</span>)}
     </div>
   );

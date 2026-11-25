@@ -86,7 +86,7 @@ function Providers() {
             <div key={p.id} className="row provider-row">
               <b className="grow">{p.name}</b>
               {s ? (
-                <span className="ok small"><Icon name="check" /> {s.email ?? t.settings.loggedIn}{s.expires_at && ` · ${t.settings.tokenUntil(fmtTime(s.expires_at))}`}</span>
+                <span className="ok small"><Icon name="check" /> {s.email ?? t.settings.loggedIn}{s.expires_at && `${t.common.sep}${t.settings.tokenUntil(fmtTime(s.expires_at))}`}</span>
               ) : (
                 <span className="muted small">{t.settings.notLoggedIn}</span>
               )}

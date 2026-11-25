@@ -112,7 +112,7 @@ export function Avatar({ avatar, name, status, size = 32 }: { avatar: string; na
     <span
       className={`avatar ${status ?? ""}`}
       style={{ width: size, height: size, fontSize: size * 0.4, background: img ? undefined : `hsl(${nameHue(name)} 45% 42%)` }}
-      title={status ? `${name} · ${t.botStatus[status]}` : name}
+      title={status ? `${name}${t.common.sep}${t.botStatus[status]}` : name}
     >
       {img ? <img src={avatar} alt="" draggable={false} /> : initials(name)}
       {badge && <span className="avatar-status"><Icon name={badge} /></span>}

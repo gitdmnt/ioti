@@ -67,7 +67,7 @@ function TaskRow({ task, bot, now, selected, onOpen }: { task: Task; bot?: Bot; 
           </div>
         )}
         <div className="muted small ellipsis" title={t.task.roleLine(task.role ?? "-", task.model, task.effort ?? t.common.default)}>
-          {task.role && <>{task.role} · </>}{task.model.split("/").pop()}{task.effort && <> · {task.effort}</>}
+          {task.role && <>{task.role}{t.common.sep}</>}{task.model.split("/").pop()}{task.effort && <>{t.common.sep}{task.effort}</>}
         </div>
         {task.percent != null && <Progress percent={task.percent} />}
       </div>
@@ -149,8 +149,8 @@ export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number
           <h2 className="ellipsis" title={tk.title}><StatusIcon status={tk.status} /> {tk.title}</h2>
           <div className="muted small ellipsis">
             {t.taskStatus[tk.status]}
-            {tk.status === "working" && tk.activity && <> · <Icon name="tools" /> {tk.activity}</>}
-            {tk.note && <> · {tk.note}</>}
+            {tk.status === "working" && tk.activity && <>{t.common.sep}<Icon name="tools" /> {tk.activity}</>}
+            {tk.note && <>{t.common.sep}{tk.note}</>}
           </div>
         </div>
         {bot && (

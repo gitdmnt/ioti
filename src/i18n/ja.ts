@@ -26,6 +26,7 @@ export const ja: Messages = {
     default: "既定",
     yes: "はい",
     no: "いいえ",
+    sep: "　",
     range: (from, to) => `${from} から ${to}`,
   },
   time: {

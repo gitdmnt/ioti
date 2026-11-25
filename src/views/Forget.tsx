@@ -59,7 +59,7 @@ export function ForgetView({ bots, initialBotId }: { bots: Bot[]; initialBotId?:
             <div key={j.id} className={`nav-item ${j.id === selected ? "active" : ""}`} onClick={() => setSelected(j.id)}>
               <div className="nav-text">
                 <div>#{j.id} {j.target || <span className="muted">{t.forget.targetWiped}</span>}</div>
-                <div className="muted small">{botName(j.bot_id)} · {t.forget.state[j.state] ?? j.state} · {fmtTime(j.created_at)}</div>
+                <div className="muted small">{botName(j.bot_id)}{t.common.sep}{t.forget.state[j.state] ?? j.state}{t.common.sep}{fmtTime(j.created_at)}</div>
               </div>
             </div>
           ))}
@@ -103,7 +103,7 @@ function JobPanel({ job, onChanged }: { job: ForgetJob; onChanged: () => void })
           {preview.data?.map((p, n) => (
             <div key={n} className="card preview-item">
               <div className="muted small">
-                <span className={`tag ${p.after == null ? "bad" : ""}`}>{p.op}</span> {p.kind}{p.id != null && ` #${p.id}`}{p.field && ` · ${p.field}`}{p.path && ` · ${p.path}`}
+                <span className={`tag ${p.after == null ? "bad" : ""}`}>{p.op}</span> {p.kind}{p.id != null && ` #${p.id}`}{p.field && `${t.common.sep}${p.field}`}{p.path && `${t.common.sep}${p.path}`}
               </div>
               <div className="muted small">{p.reason}</div>
               <div className="before-after">
