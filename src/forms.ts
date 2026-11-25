@@ -1,0 +1,24 @@
+// Pure rules of the answer form (`views/Forms.tsx`), kept apart so they can be tested without a webview.
+import type { FormQuestion } from "./api";
+
+export type Draft = Record<string, { selected: string[]; other: string }>;
+
+/** The questions with neither a chosen option nor text in their free-text field. */
+export function unanswered(questions: FormQuestion[], draft: Draft): FormQuestion[] {
+  return questions.filter((q) => {
+    const d = draft[q.id];
+    return !d || (d.selected.length === 0 && d.other.trim() === "");
+  });
+}
+
+/** The key event fields the form looks at (a React or a DOM keyboard event fits). */
+export interface KeyLike { key: string; metaKey: boolean; ctrlKey: boolean; isComposing?: boolean; keyCode?: number }
+
+/** What Enter does inside the form: plain Enter never submits (a field must not send half an answer), and
+ * neither does the Enter that confirms an IME conversion (`isComposing`, or WebKit's keyCode 229).
+ * Cmd/Ctrl+Enter submits. `block` stops the browser's implicit submission; `none` leaves other keys alone. */
+export function enterAction(ev: KeyLike): "submit" | "block" | "none" {
+  if (ev.key !== "Enter") return "none";
+  if (ev.isComposing || ev.keyCode === 229) return "block";
+  return ev.metaKey || ev.ctrlKey ? "submit" : "block";
+}

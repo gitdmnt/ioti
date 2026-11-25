@@ -41,10 +41,8 @@ describe("project shapes (design-projects 9.1)", () => {
 });
 
 describe("closed answer forms", () => {
-  test("an answer wins over everything; a dismissed form was discarded here or withdrawn elsewhere", () => {
-    expect(formClosedWhy({ status: "answered" }, true)).toBe("answered");
-    expect(formClosedWhy({ status: "answered" }, false)).toBe("answered");
-    expect(formClosedWhy({ status: "dismissed" }, true)).toBe("discarded");
-    expect(formClosedWhy({ status: "dismissed" }, false)).toBe("withdrawn");
+  test("a refused answer says whether the form was answered or withdrawn", () => {
+    expect(formClosedWhy({ status: "answered" })).toBe("answered");
+    expect(formClosedWhy({ status: "dismissed" })).toBe("withdrawn");
   });
 });

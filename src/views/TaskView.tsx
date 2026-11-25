@@ -139,7 +139,7 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
           {tab === "queue" && <QueueRows rows={entries} onOpenBot={onOpenBot} />}
           {tab === "forms" && (
             // The last form is done: back to what still awaits the user. Other open forms keep this panel.
-            <FormCards forms={forms} onOpenTask={onOpen} onOpenBot={onOpenBot} onClosed={(id) => forms.open.every(({ form }) => form.id === id) && show("queue")} />
+            <FormCards forms={forms} taken={new Set(entries.flatMap(({ e }) => (e.status === "taken" ? [e.id] : [])))} onOpenTask={onOpen} onOpenBot={onOpenBot} onClosed={(id) => forms.open.every(({ form }) => form.id === id) && show("queue")} />
           )}
         </div>
       )}

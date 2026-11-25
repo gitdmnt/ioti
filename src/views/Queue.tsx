@@ -6,6 +6,10 @@ import { Avatar, Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
 
+/** 「保留に戻す」: a taken entry goes back to queued and its open forms close. The queue row and the form's
+ * 「後で」 both go through here. */
+export const putBack = (id: number, onError: (msg: string) => void) => attempt(() => api.reportRelease(id), onError);
+
 /** Every bot's unresolved entries (queued and taken), live. Entries of deleted bots are left out. */
 export function useOpenEntries(bots: Bot[]) {
   const list = useAsync(() => api.reportsList(null, 0), []);
@@ -47,7 +51,7 @@ export function QueueRows({ rows, onOpenBot }: { rows: ReturnType<typeof useOpen
               </span>
               <span className="row-actions" onClick={(ev) => ev.stopPropagation()}>
                 {e.status === "taken" && (
-                  <button className="ghost small" title={t.queue.release} aria-label={t.queue.release} onClick={() => attempt(() => api.reportRelease(e.id), ui.error)}>
+                  <button className="ghost small" title={t.queue.release} aria-label={t.queue.release} onClick={() => putBack(e.id, ui.error)}>
                     <Icon name="undo" />
                   </button>
                 )}

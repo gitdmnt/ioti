@@ -163,12 +163,11 @@ export interface UserForm {
   id: number; bot_id: number; entry_id: number | null; task_id: number | null; task_title: string | null; status: "open" | "answered" | "dismissed";
   title: string; questions: FormQuestion[]; answers: FormAnswer[]; created_at: number; closed_at: number | null;
 }
-/** Why a shown form is no longer open: the user discarded it here, it was withdrawn elsewhere (the bot, an
- * answer to another form of its entry, the entry closing), or it was answered (the first answer wins). */
-export type FormClosedWhy = "discarded" | "withdrawn" | "answered";
-export function formClosedWhy(form: Pick<UserForm, "status">, discardedHere: boolean): FormClosedWhy {
-  if (form.status === "answered") return "answered";
-  return discardedHere ? "discarded" : "withdrawn";
+/** Why a form refused the user's late answer: it was withdrawn (discarded, by the bot, an answer to another
+ * form of its entry, the entry closing or put back) or already answered (the first answer wins). */
+export type FormClosedWhy = "withdrawn" | "answered";
+export function formClosedWhy(form: Pick<UserForm, "status">): FormClosedWhy {
+  return form.status === "answered" ? "answered" : "withdrawn";
 }
 
 /** A bot's `model_roles`: role name → model and reasoning effort (unset fields fall back to `default`, whose model is the bot's model). */
