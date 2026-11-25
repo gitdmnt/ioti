@@ -85,7 +85,8 @@ export interface Bot {
 }
 export interface BotInput { name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[]; tools_tasks_only: boolean }
 export type EventItem = { kind: "message"; message: Message } | { kind: "summary"; text: string };
-export type EventRow = { id: number; epoch: number; created_at: number } & EventItem;
+/** `origin` (user-role rows): human, bot (orchestrator → task) or system (routines, reports, workers). */
+export type EventRow = { id: number; epoch: number; created_at: number; origin?: "human" | "bot" | "system" } & EventItem;
 
 export type MemoryLayer = "profile" | "log" | "note" | "archive";
 export type Scope = { kind: "bot"; id: number } | { kind: "project"; id: number };

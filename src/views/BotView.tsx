@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Bot, type BotInput, type Content, type EventRow, type Message, type Routine, type RoutineInput } from "../api";
+import { api, type Bot, type BotInput, type Routine, type RoutineInput } from "../api";
 import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useToast } from "../components";
-import { attempt, errText, fmtTime, fmtUsd, useAsync, useCoreEvent } from "../util";
+import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
 import { MemoryView } from "./Memory";
 import { BotTasks } from "./TaskView";
+import { Composer, ThreadLog } from "./Transcript";
 
 type Tab = "chat" | "tasks" | "memory" | "routines" | "edit";
 
@@ -63,84 +64,6 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
 }
 
 // ---------- chat ----------
-interface LivePart { kind: "text" | "thinking" | "tool"; text: string; name?: string }
-
-/** A thread transcript with live streaming of the in-flight model turn. */
-export function ThreadLog({ threadId }: { threadId: number }) {
-  const [rows, setRows] = useState<EventRow[]>([]);
-  const [live, setLive] = useState<LivePart[] | null>(null);
-  const [more, setMore] = useState(true);
-  const toast = useToast();
-  const bottom = useRef<HTMLDivElement>(null);
-
-  const loadLatest = () =>
-    api.threadEvents(threadId, null, 200).then((r) => {
-      // Rows may have been rewritten or deleted (forget): replace the latest window wholesale.
-      setRows((old) => {
-        const min = r[0]?.id ?? Infinity;
-        return [...old.filter((x) => x.id < min), ...r];
-      });
-    }, (e) => toast.error(errText(e)));
-
-  useEffect(() => {
-    setRows([]);
-    setLive(null);
-    loadLatest();
-  }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
-  }, [rows.length, live]);
-
-  useCoreEvent((e) => {
-    if (e.type === "thread_changed" && e.thread_id === threadId) loadLatest();
-    if (e.type !== "stream" || e.thread_id !== threadId) return;
-    const ev = e.event;
-    setLive((cur) => {
-      if (ev.type === "start") return [];
-      if (ev.type === "done" || ev.type === "error") return null;
-      const parts = [...(cur ?? [])];
-      const at = (i: number, kind: LivePart["kind"], name?: string) => (parts[i] ??= { kind, text: "", name });
-      if (ev.type === "text_delta") at(ev.index, "text").text += ev.delta;
-      if (ev.type === "thinking_delta") at(ev.index, "thinking").text += ev.delta;
-      if (ev.type === "tool_call_start") at(ev.index, "tool", ev.name);
-      if (ev.type === "tool_call_delta") at(ev.index, "tool").text += ev.delta;
-      return parts.map((p) => p && { ...p });
-    });
-  });
-
-  const loadOlder = () =>
-    attempt(async () => {
-      const r = await api.threadEvents(threadId, rows[0]?.id ?? null, 200);
-      if (r.length < 200) setMore(false);
-      setRows((old) => [...r.filter((x) => x.id < (old[0]?.id ?? Infinity)), ...old]);
-    }, toast.error);
-
-  return (
-    <div className="chat-log">
-      {more && rows.length >= 200 && <button className="ghost small" onClick={loadOlder}>Load older</button>}
-      {rows.map((r) =>
-        r.kind === "summary" ? (
-          <div key={r.id} className="summary">
-            <div className="muted small">Compaction summary · epoch {r.epoch} · {fmtTime(r.created_at)}</div>
-            <div className="pre">{r.text}</div>
-          </div>
-        ) : (
-          <MessageView key={r.id} msg={r.message} />
-        ),
-      )}
-      {rows.length === 0 && !live && <div className="muted pad">No messages yet.</div>}
-      {live && (
-        <div className="msg assistant live">
-          {live.filter(Boolean).map((p, i) => <LivePartView key={i} p={p} />)}
-          <span className="cursor">▍</span>
-        </div>
-      )}
-      <div ref={bottom} />
-    </div>
-  );
-}
-
 // Last prewarm time per bot id; module-level so remounting the chat keeps the throttle.
 const lastWarm = new Map<number, number>();
 
@@ -180,89 +103,6 @@ function Chat({ bot }: { bot: Bot }) {
       />
     </div>
   );
-}
-
-/** Message box: plain Enter is a newline, Ctrl/Cmd+Enter sends. `onStop` shows a Stop button. */
-export function Composer({ placeholder, onSend, onStop, onFocus, onType }: { placeholder: string; onSend: (text: string) => void; onStop?: () => void; onFocus?: () => void; onType?: () => void }) {
-  const [input, setInput] = useState("");
-  const send = () => {
-    const text = input.trim();
-    if (!text) return;
-    setInput("");
-    onSend(text);
-  };
-  return (
-    <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-      <textarea
-        value={input}
-        placeholder={`${placeholder} (Ctrl+Enter to send)`}
-        onFocus={onFocus}
-        onChange={(e) => {
-          onType?.();
-          setInput(e.target.value);
-        }}
-        onKeyDown={(e) => {
-          // installImeEnterGuard drops IME commit Enters before they reach here.
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-            e.preventDefault();
-            send();
-          }
-        }}
-      />
-      <div className="col">
-        <button type="submit" disabled={!input.trim()}><Icon name="paper-plane" /> Send</button>
-        {onStop && <button type="button" className="danger" onClick={onStop}><Icon name="stop-circle" /> Stop</button>}
-      </div>
-    </form>
-  );
-}
-
-function LivePartView({ p }: { p: LivePart }) {
-  if (p.kind === "thinking") return <details className="thinking" open><summary>thinking…</summary><div className="pre">{p.text}</div></details>;
-  if (p.kind === "tool") return <div className="tool-call"><b><Icon name="tools" /> {p.name}</b> <code className="pre">{p.text}</code></div>;
-  return <div className="pre">{p.text}</div>;
-}
-
-export function MessageView({ msg }: { msg: Message }) {
-  if (msg.role === "tool_result") {
-    const text = msg.content.map((c) => (c.type === "text" ? c.text : `[${c.type}]`)).join("\n");
-    return (
-      <details className={`tool-result ${msg.is_error ? "err" : ""}`}>
-        <summary><Icon name="arrow-turn-down-right" /> {msg.tool_name} {msg.is_error ? "failed" : "result"} <span className="muted">({text.length} chars)</span></summary>
-        <div className="pre">{text}</div>
-      </details>
-    );
-  }
-  return (
-    <div className={`msg ${msg.role}`}>
-      {msg.content.map((c, i) => <ContentView key={i} c={c} />)}
-      {msg.role === "assistant" && (
-        <div className="meta muted small">
-          {msg.provider}/{msg.model} · in {msg.usage.input} · out {msg.usage.output} · cache {msg.usage.cache_read}/{msg.usage.cache_write} · {fmtUsd(msg.usage.cost.total)}
-          {msg.stop_reason !== "stop" && msg.stop_reason !== "tool_use" && <span className="tag">{msg.stop_reason}</span>}
-        </div>
-      )}
-      {msg.role === "assistant" && msg.error && <div className="error pre">{msg.error}</div>}
-    </div>
-  );
-}
-
-function ContentView({ c }: { c: Content }) {
-  switch (c.type) {
-    case "text":
-      return <div className="pre">{c.text}</div>;
-    case "thinking":
-      return <details className="thinking"><summary>{c.redacted ? "thinking (redacted)" : "thinking"}</summary><div className="pre">{c.thinking}</div></details>;
-    case "image":
-      return <img className="msg-img" src={`data:${c.mime_type};base64,${c.data}`} />;
-    case "tool_call":
-      return (
-        <details className="tool-call">
-          <summary><Icon name="tools" /> {c.name}</summary>
-          <pre>{JSON.stringify(c.arguments, null, 2)}</pre>
-        </details>
-      );
-  }
 }
 
 // ---------- routines ----------

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api, isTaskActive, type Bot, type Project, type Task, type TaskStatus } from "../api";
 import { Avatar, Icon, useToast } from "../components";
 import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
-import { Composer, ThreadLog } from "./BotView";
+import { Composer, ThreadLog } from "./Transcript";
 
 const STATUS_ICON: Record<TaskStatus, string> = {
   queued: "hourglass-start",

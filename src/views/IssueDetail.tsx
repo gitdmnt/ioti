@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Issue } from "../api";
 import { Icon, Modal, STATE_ICON, useToast } from "../components";
 import { attempt, fmtMs, fmtTime, fmtUsd, useAsync, useCoreEvent } from "../util";
-import { ThreadLog } from "./BotView";
+import { ThreadLog } from "./Transcript";
 import { IssueEditor } from "./Board";
 
 type Tab = "log" | "diff" | "comments";
