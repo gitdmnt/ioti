@@ -343,6 +343,8 @@ export const api = {
   statsCalendar: (from: number, to: number) => invoke<CalendarInterval[]>("stats_calendar", { from, to }),
   statsTimeSeries: (filter: StatsFilter, bucketMs: number) => invoke<SeriesPoint[]>("stats_time_series", { filter, bucketMs }),
   statsBreakdown: (filter: StatsFilter, by: BreakdownBy) => invoke<BreakdownRow[]>("stats_breakdown", { filter, by }),
+  statsBreakdownSeries: (filter: StatsFilter, by: BreakdownBy, bucketMs: number) =>
+    invoke<BreakdownPoint[]>("stats_breakdown_series", { filter, by, bucketMs }),
   statsTools: (filter: StatsFilter) => invoke<ToolStats[]>("stats_tools", { filter }),
   statsLeaderboard: (filter: StatsFilter) => invoke<LeaderboardRow[]>("stats_leaderboard", { filter }),
   statsCache: (filter: StatsFilter) => invoke<CacheDiagnostics>("stats_cache", { filter }),
@@ -376,10 +378,14 @@ export interface Totals {
   requests: number; errors: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number;
   cost: number; cost_no_cache: number; cache_savings: number; cache_read_rate: number; error_rate: number;
   avg_ttft_ms: number | null; avg_duration_ms: number | null; output_tokens_per_s: number; premium_equivalent: number;
+  /** Parts of `cost`. */
+  cost_input: number; cost_output: number; cost_cache_read: number; cost_cache_write: number;
 }
 export type SeriesPoint = Totals & { ts: number };
 export type BreakdownBy = "model" | "provider" | "project" | "bot" | "thread_kind";
 export type BreakdownRow = Totals & { key: string; label: string | null };
+/** One group in one time bucket (`key` as in `BreakdownRow`). */
+export type BreakdownPoint = Totals & { ts: number; key: string };
 export interface ToolStats {
   tool: string; calls: number; errors: number; error_rate: number; p50_ms: number | null; p95_ms: number | null;
   avg_args_chars: number; avg_result_chars: number; max_result_chars: number; truncation_rate: number;
@@ -420,7 +426,7 @@ export interface RateLimitWindow {
 }
 export interface RateLimitStatus { provider: string; model: string; windows: RateLimitWindow[] }
 export interface UsageLimits { quota: QuotaStatus[]; rate_limits: RateLimitStatus[] }
-export interface BudgetStatus { scope: "daily" | "monthly" | "project"; project_id: number | null; period_start: number; limit_usd: number; spent_usd: number; exceeded: boolean }
+export interface BudgetStatus { scope: "daily" | "monthly"; period_start: number; limit_usd: number; spent_usd: number; exceeded: boolean }
 export interface MemoryStats { ops: { op: string; layer: string | null; n: number }[]; layers: [string, number][]; search_hit_rate: number; forget_runs: number }
 export interface RequestRow {
   id: number; ts: number; thread_id: number | null; epoch: number | null; thread_kind: string; bot_id: number | null; project_id: number | null;

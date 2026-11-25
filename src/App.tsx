@@ -65,7 +65,7 @@ function Shell() {
         ))}
         {bots.error && <div className="error small">{bots.error}</div>}
         <div className="spacer" />
-        <QuotaMeters onOpen={() => setRoute({ view: "stats", tab: "limits & budgets" })} />
+        <QuotaMeters onOpen={() => setRoute({ view: "stats", tab: "providers" })} />
         <div className={`nav-item ${route.view === "forget" ? "active" : ""}`} onClick={() => setRoute({ view: "forget" })}><Icon name="broom" /> {t.app.forget}</div>
         <div className={`nav-item ${route.view === "stats" ? "active" : ""}`} onClick={() => setRoute({ view: "stats" })}><Icon name="chart-histogram" /> {t.app.stats}</div>
         <div className={`nav-item ${route.view === "settings" ? "active" : ""}`} onClick={() => setRoute({ view: "settings" })}><Icon name="settings" /> {t.app.settings}</div>

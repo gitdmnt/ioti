@@ -6,10 +6,12 @@ import { locale, t } from "./i18n";
 const nf = (o: Intl.NumberFormatOptions) => new Intl.NumberFormat(locale, o);
 const fixed = (digits: number): Intl.NumberFormatOptions => ({ minimumFractionDigits: digits, maximumFractionDigits: digits });
 export const fmtUsd = (v: number | null | undefined) =>
-  v == null ? "—" : nf({ style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", ...fixed(v >= 100 ? 0 : v >= 1 ? 2 : 4) }).format(v);
+  v == null ? "—" : nf({ style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", ...fixed(v >= 100 ? 0 : v >= 1 || v === 0 ? 2 : 4) }).format(v);
 /** Compact counts: 1.2K / 3.4M in every UI language (en-US notation, not the locale's own, so Japanese is not 万). */
 export const fmtNum = (v: number | null | undefined) =>
   v == null ? "—" : Math.abs(v) >= 1e3 ? new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(v) : nf({ maximumFractionDigits: 2, useGrouping: false }).format(v);
+/** Whole counts with the locale's digit grouping (1,234). */
+export const fmtInt = (v: number | null | undefined) => (v == null ? "—" : nf({ maximumFractionDigits: 0 }).format(v));
 export const fmtPct = (v: number | null | undefined) => (v == null ? "—" : nf({ style: "percent", ...fixed(1) }).format(v));
 const unit = (v: number, u: string, digits: number) => nf({ style: "unit", unit: u, unitDisplay: "narrow", ...fixed(digits) }).format(v);
 export const fmtMs = (v: number | null | undefined) =>

@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, onLoginUi, type BotStatus, type LoginUiEvent, type ModelInfo, type QuotaStatus, type RateLimitWindow, type UsageLimits } from "./api";
-import { t } from "./i18n";
+import { locale, t } from "./i18n";
 import { paceDelta, quotaPace, unreported, type Pace } from "./pace";
 import { errText, fmtCountdown, fmtDate, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useCoreEvent, useNow } from "./util";
 
@@ -631,18 +631,51 @@ export function LoginDialog() {
 }
 
 // ---------- charts (dependency-free SVG) ----------
-export interface BarDatum { label: string; value: number; title?: string }
-export function Bars({ data, fmt = fmtNum }: { data: BarDatum[]; fmt?: (v: number) => string }) {
-  const max = Math.max(1e-12, ...data.map((d) => d.value));
+/** Series colours. Colour carries no meaning: accent shades, then greys. `PALETTE` (the bot colours) only
+ *  where many series must be told apart (context sections). */
+export const SHADES = [
+  "var(--accent)",
+  "color-mix(in srgb, var(--accent) 55%, var(--panel))",
+  "color-mix(in srgb, var(--accent) 28%, var(--panel))",
+  "var(--muted)",
+  "color-mix(in srgb, var(--muted) 50%, var(--panel))",
+];
+export const OTHER_SHADE = "color-mix(in srgb, var(--muted) 25%, var(--panel))";
+export const PALETTE = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)"];
+
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setWidth(Math.floor(el.getBoundingClientRect().width));
+    const ro = new ResizeObserver(([e]) => setWidth(Math.floor(e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
+export interface BarPart { name: string; value: number; color?: string }
+/** One ranked row: `parts` split the bar (they sum to `value`), `display` replaces the formatted value. */
+export interface BarDatum { label: string; value: number; title?: string; parts?: BarPart[]; display?: string }
+/** Horizontal bars, longest = `max` (default the largest value). */
+export function Bars({ data, fmt = fmtNum, max }: { data: BarDatum[]; fmt?: (v: number) => string; max?: number }) {
+  const top = Math.max(1e-12, max ?? Math.max(0, ...data.map((d) => d.value)));
   return (
     <div className="bars">
       {data.map((d) => (
-        <div key={d.label} className="bar-row" title={d.title ?? `${d.label}: ${fmt(d.value)}`}>
+        <div key={d.label} className="bar-row" title={d.title ?? `${d.label}: ${d.display ?? fmt(d.value)}${d.parts ? `\n${d.parts.map((p) => `${p.name}: ${fmt(p.value)}`).join("\n")}` : ""}`}>
           <span className="bar-label">{d.label}</span>
           <span className="bar-track">
-            <span className="bar-fill" style={{ width: `${(d.value / max) * 100}%` }} />
+            {d.parts ? (
+              d.parts.map((p, i) => <span key={p.name} className="bar-fill" style={{ width: `${(p.value / top) * 100}%`, background: p.color ?? SHADES[i % SHADES.length] }} />)
+            ) : (
+              <span className="bar-fill" style={{ width: `${(d.value / top) * 100}%` }} />
+            )}
           </span>
-          <span className="bar-val">{fmt(d.value)}</span>
+          <span className="bar-val">{d.display ?? fmt(d.value)}</span>
         </div>
       ))}
       {data.length === 0 && <div className="muted">{t.common.noData}</div>}
@@ -650,39 +683,186 @@ export function Bars({ data, fmt = fmtNum }: { data: BarDatum[]; fmt?: (v: numbe
   );
 }
 
-export interface Series { name: string; points: { x: number; y: number }[] }
-const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)"];
-export function LineChart({ series, height = 160, fmt = fmtNum }: { series: Series[]; height?: number; fmt?: (v: number) => string }) {
-  const all = series.flatMap((s) => s.points);
-  if (all.length === 0) return <div className="muted">{t.common.noData}</div>;
-  const W = 600;
-  const minX = Math.min(...all.map((p) => p.x));
-  const maxX = Math.max(...all.map((p) => p.x));
-  const maxY = Math.max(1e-12, ...all.map((p) => p.y));
-  const sx = (x: number) => (maxX === minX ? W / 2 : ((x - minX) / (maxX - minX)) * (W - 10) + 5);
-  const sy = (y: number) => height - 5 - (y / maxY) * (height - 20);
+export interface ShareSegment { key: string; label: string; value: number; color: string }
+/** One bar split by share, with a legend of value and percent per segment. */
+export function ShareBar({ segments, fmt = fmtNum }: { segments: ShareSegment[]; fmt?: (v: number) => string }) {
+  const total = segments.reduce((s, x) => s + Math.max(0, x.value), 0);
   return (
-    <div>
-      <svg viewBox={`0 0 ${W} ${height}`} className="chart" preserveAspectRatio="none">
-        <text x={4} y={12} className="chart-axis">{fmt(maxY)}</text>
-        {series.map((s, i) => (
-          <polyline
-            key={s.name}
-            fill="none"
-            style={{ stroke: COLORS[i % COLORS.length] }}
-            strokeWidth={2}
-            vectorEffect="non-scaling-stroke"
-            points={s.points.map((p) => `${sx(p.x)},${sy(p.y)}`).join(" ")}
-          />
+    <div className="share">
+      <div className="share-bar">
+        {total > 0 && segments.filter((s) => s.value > 0).map((s) => (
+          <span key={s.key} style={{ flexGrow: s.value / total, background: s.color }} title={`${s.label}: ${fmt(s.value)} (${fmtPct(s.value / total)})`} />
         ))}
-      </svg>
+      </div>
       <div className="legend">
-        {series.map((s, i) => (
-          <span key={s.name}><i style={{ background: COLORS[i % COLORS.length] }} /> {s.name}</span>
+        {segments.map((s) => (
+          <span key={s.key}><i style={{ background: s.color }} />{s.label} <b className="num">{fmt(s.value)}</b> <span className="muted num">{total > 0 ? fmtPct(s.value / total) : ""}</span></span>
         ))}
-        <span className="muted">{t.common.range(fmtDate(minX), fmtDate(maxX))}</span>
       </div>
     </div>
+  );
+}
+
+/** Axis-free trend line for a stat tile. */
+export function Sparkline({ values, height = 28 }: { values: number[]; height?: number }) {
+  const [ref, w] = useWidth<HTMLDivElement>();
+  const max = Math.max(0, ...values);
+  const n = values.length;
+  const pts = values.map((v, i) => `${n > 1 ? (i / (n - 1)) * w : w / 2},${max > 0 ? height - 2 - (v / max) * (height - 4) : height - 2}`);
+  return (
+    <div ref={ref} className="sparkline" style={{ height }}>
+      {w > 0 && n > 1 && (
+        <svg width={w} height={height} aria-hidden="true">
+          <path d={`M0,${height}L${pts.join("L")}L${w},${height}Z`} className="spark-area" />
+          <path d={`M${pts.join("L")}`} className="spark-line" />
+        </svg>
+      )}
+    </div>
+  );
+}
+
+export interface ChartSeries { key: string; name: string; color: string; values: (number | null)[]; kind?: "bars" | "line" }
+
+/** Round `v` up to 1, 2, 2.5 or 5 times a power of ten, times `ticks`, so the gridlines fall on round values. */
+function niceMax(v: number, ticks: number) {
+  if (!(v > 0)) return 1;
+  const raw = v / ticks;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  return ([1, 2, 2.5, 5, 10].find((m) => m * p >= raw) ?? 10) * p * ticks;
+}
+
+const PAD = { l: 52, r: 6, t: 8, b: 20 };
+const Y_TICKS = 4;
+
+/** Categorical-x chart: stacked bars plus lines, y gridlines, hover tooltip, vertical `markers` at slots. */
+export function Chart({ slots, tick, title, series, height = 180, fmt = fmtNum, fmtAxis = fmt, yMax, markers = [], total = true }: {
+  slots: number;
+  tick: (i: number) => string;
+  title?: (i: number) => string;
+  series: ChartSeries[];
+  height?: number;
+  fmt?: (v: number) => string;
+  /** Axis labels (default `fmt`): shorter, the gridlines are round values. */
+  fmtAxis?: (v: number) => string;
+  yMax?: number;
+  markers?: { index: number; label: string }[];
+  /** Legend shows each series' sum (off for rates). */
+  total?: boolean;
+}) {
+  const [ref, w] = useWidth<HTMLDivElement>();
+  const [hover, setHover] = useState<number | null>(null);
+  const bars = series.filter((s) => s.kind !== "line");
+  const lines = series.filter((s) => s.kind === "line");
+  const stackTop = Array.from({ length: slots }, (_, i) => bars.reduce((s, b) => s + (b.values[i] ?? 0), 0));
+  const peak = Math.max(0, ...stackTop, ...lines.flatMap((l) => l.values.map((v) => v ?? 0)));
+  const top = yMax ?? niceMax(peak, Y_TICKS);
+  const empty = slots === 0 || peak === 0;
+  const plotW = Math.max(0, w - PAD.l - PAD.r);
+  const plotH = height - PAD.t - PAD.b;
+  const slotW = slots > 0 ? plotW / slots : 0;
+  const x = (i: number) => PAD.l + i * slotW;
+  const y = (v: number) => PAD.t + plotH - (Math.min(v, top) / top) * plotH;
+  const gap = Math.min(2, slotW * 0.15);
+  const every = Math.max(1, Math.ceil(76 / Math.max(slotW, 1e-9)));
+  const onMove = (e: ReactMouseEvent<SVGSVGElement>) => {
+    const i = Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left - PAD.l) / slotW);
+    setHover(i >= 0 && i < slots ? i : null);
+  };
+  const linePath = (vals: (number | null)[]) => vals.map((v, i) => (v == null ? "" : `${i === 0 || vals[i - 1] == null ? "M" : "L"}${x(i) + slotW / 2},${y(v)}`)).join("");
+  const sum = (s: ChartSeries) => s.values.reduce<number>((a, v) => a + (v ?? 0), 0);
+  const marked = hover == null ? [] : markers.filter((m) => m.index === hover);
+  return (
+    <div ref={ref} className="chart-box">
+      {empty ? (
+        <div className="muted chart-empty" style={{ height }}>{t.common.noData}</div>
+      ) : w > 0 && (
+        <svg width={w} height={height} className="chart" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
+          {Array.from({ length: Y_TICKS + 1 }, (_, k) => {
+            const v = (top / Y_TICKS) * k;
+            return (
+              <g key={k}>
+                <line x1={PAD.l} x2={w - PAD.r} y1={y(v)} y2={y(v)} className={k === 0 ? "chart-base" : "chart-grid"} />
+                <text x={PAD.l - 6} y={y(v) + 3} textAnchor="end" className="chart-axis">{fmtAxis(v)}</text>
+              </g>
+            );
+          })}
+          {hover != null && <rect x={x(hover)} y={PAD.t} width={slotW} height={plotH} className="chart-hover" />}
+          {Array.from({ length: slots }, (_, i) => {
+            let base = 0;
+            return (
+              <g key={i}>
+                {bars.map((b) => {
+                  const v = b.values[i] ?? 0;
+                  if (v <= 0) return null;
+                  const y0 = y(base);
+                  base += v;
+                  return <rect key={b.key} x={x(i) + gap} width={Math.max(1, slotW - gap * 2)} y={y(base)} height={Math.max(0.5, y0 - y(base))} style={{ fill: b.color }} />;
+                })}
+                {i % every === 0 && <text x={x(i) + slotW / 2} y={height - 5} textAnchor="middle" className="chart-axis">{tick(i)}</text>}
+              </g>
+            );
+          })}
+          {lines.map((l) => (
+            <g key={l.key}>
+              <path d={linePath(l.values)} className="chart-line" style={{ stroke: l.color }} />
+              {slotW >= 6 && l.values.map((v, i) => v != null && <circle key={i} cx={x(i) + slotW / 2} cy={y(v)} r={hover === i ? 3.5 : 2} style={{ fill: l.color }} />)}
+            </g>
+          ))}
+          {markers.map((m) => (
+            <line key={m.index} x1={x(m.index) + slotW / 2} x2={x(m.index) + slotW / 2} y1={PAD.t} y2={PAD.t + plotH} className="chart-marker" />
+          ))}
+        </svg>
+      )}
+      {!empty && hover != null && (
+        <div className="chart-tip" style={{ left: Math.min(Math.max(0, x(hover) + slotW + 8), Math.max(0, w - 300)), top: PAD.t }}>
+          <b>{(title ?? tick)(hover)}</b>
+          {marked.length > 0 && <div><Icon name="marker" /> {marked.map((m) => m.label).join(", ")}</div>}
+          {series.map((s) => (
+            <div key={s.key}><i style={{ background: s.color }} />{s.name}<span className="num">{s.values[hover] == null ? t.stats.notReported : fmt(s.values[hover]!)}</span></div>
+          ))}
+          {bars.length > 1 && <div className="chart-tip-total">{t.stats.total}<span className="num">{fmt(stackTop[hover])}</span></div>}
+        </div>
+      )}
+      {series.length > 1 && (
+        <div className="legend">
+          {series.map((s) => <span key={s.key}><i style={{ background: s.color }} />{s.name}{total && <b className="num">{fmt(sum(s))}</b>}</span>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const DAY = 86_400_000;
+/** Bucket starts from `from` (or the first point) to now, aligned like the Rust `time_series` (local UTC offset). */
+export function bucketAxis(from: number | null, bucketMs: number, ts: number[]) {
+  const off = -new Date().getTimezoneOffset() * 60_000;
+  const align = (ms: number) => Math.floor((ms + off) / bucketMs) * bucketMs - off;
+  const now = Date.now();
+  const start = align(from ?? (ts.length ? Math.min(...ts) : now));
+  const end = align(Math.max(now, ...ts));
+  const out: number[] = [];
+  // ponytail: capped at 1000 buckets; the ranges of the stats view stay far below it.
+  for (let b = start; b <= end && out.length < 1000; b += bucketMs) out.push(b);
+  return out;
+}
+/** Values of `points` on `buckets`; a bucket without a point is 0. */
+export function densify<P extends { ts: number }>(points: P[], buckets: number[], f: (p: P) => number) {
+  const m = new Map(points.map((p) => [p.ts, f(p)]));
+  return buckets.map((b) => m.get(b) ?? 0);
+}
+
+/** `Chart` over a bucketed time axis. */
+export function TimeChart({ buckets, bucketMs, ...rest }: Omit<Parameters<typeof Chart>[0], "slots" | "tick" | "title"> & { buckets: number[]; bucketMs: number }) {
+  const span = buckets.length > 1 ? buckets[buckets.length - 1] - buckets[0] : 0;
+  const hm = (ms: number) => new Date(ms).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  const md = (ms: number) => new Date(ms).toLocaleDateString(locale, { month: "numeric", day: "numeric" });
+  return (
+    <Chart
+      {...rest}
+      slots={buckets.length}
+      tick={(i) => (bucketMs < DAY && span <= 2 * DAY ? hm(buckets[i]) : md(buckets[i]))}
+      title={(i) => (bucketMs < DAY ? `${md(buckets[i])} ${hm(buckets[i])}` : fmtDate(buckets[i]))}
+    />
   );
 }
 

@@ -1,384 +1,693 @@
-import { useState } from "react";
-import { api, type Bot, type BreakdownBy, type Project, type RequestRow, type StatsFilter, type Totals } from "../api";
-import { Bars, Icon, LimitRow, LineChart, QuotaRow, Table, providerLabel, useToast, useUsageLimits } from "../components";
+import { useMemo, useState, type ReactNode } from "react";
+import { api, type Bot, type BreakdownBy, type BreakdownRow, type Project, type RequestRow, type SeriesPoint, type StatsFilter, type Totals } from "../api";
+import {
+  Bars, Chart, Icon, LimitRow, Meter, OTHER_SHADE, PALETTE, QuotaRow, SHADES, ShareBar, Sparkline, Table, TimeChart,
+  bucketAxis, densify, providerLabel, useToast, useUsageLimits, type ChartSeries,
+} from "../components";
 import { Calendar, type OpenTarget } from "./Calendar";
-import { t } from "../i18n";
-import { attempt, fmtMs, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useNow } from "../util";
+import { locale, t } from "../i18n";
+import { attempt, fmtDate, fmtInt, fmtMs, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useNow } from "../util";
 
-const RANGES: { label: string; ms: number | null }[] = [
-  { label: "24h", ms: 86_400_000 },
-  { label: "7d", ms: 7 * 86_400_000 },
-  { label: "30d", ms: 30 * 86_400_000 },
-  { label: "90d", ms: 90 * 86_400_000 },
-  { label: "all", ms: null },
+const HOUR = 3_600_000;
+const DAY = 86_400_000;
+/** Range presets and the chart bucket of each (about 24 to 90 bars). */
+const RANGES: { label: string; ms: number | null; bucket: number }[] = [
+  { label: "24h", ms: DAY, bucket: HOUR },
+  { label: "7d", ms: 7 * DAY, bucket: 6 * HOUR },
+  { label: "30d", ms: 30 * DAY, bucket: DAY },
+  { label: "90d", ms: 90 * DAY, bucket: DAY },
+  { label: "all", ms: null, bucket: DAY },
 ];
-const TABS = ["overview", "models", "calendar", "cache", "context", "tools", "providers", "limits & budgets", "memory", "requests"] as const;
+const TABS = ["overview", "models", "providers", "cache", "tools", "memory", "requests", "calendar"] as const;
 type Tab = (typeof TABS)[number];
 export type StatsTab = Tab;
+const TAB_ICON: Record<Tab, string> = {
+  overview: "dashboard",
+  models: "microchip",
+  providers: "plug",
+  cache: "layers",
+  tools: "wrench-simple",
+  memory: "brain",
+  requests: "list",
+  calendar: "calendar",
+};
+const KINDS = ["bot", "forget", "compaction", "memory", "image"];
+const DIMS: BreakdownBy[] = ["model", "provider", "project", "bot", "thread_kind"];
 
 export function StatsView({ bots, projects, onOpen, initialTab }: { bots: Bot[]; projects: Project[]; onOpen?: OpenTarget; initialTab?: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab ?? "overview");
   const [range, setRange] = useState(1);
   const [f, setF] = useState<StatsFilter>({});
-  const toast = useToast();
-  const span = RANGES[range].ms;
+  const { ms: span, bucket } = RANGES[range];
   // Rounded to the minute so the filter object is stable across renders.
   const from = span ? Math.floor((Date.now() - span) / 60_000) * 60_000 : null;
   const filter: StatsFilter = { ...f, from };
   const key = JSON.stringify(filter);
   const set = (patch: Partial<StatsFilter>) => setF({ ...f, ...patch });
-  const exportCsv = (table: "requests" | "tool_calls") =>
-    attempt(async () => toast.push({ title: t.stats.csvExported, body: await api.statsExportCsv(table, filter), kind: "info" }), toast.error);
+  // Model and provider choices: everything seen in the range, whatever the other filters.
+  const seen = useAsync(() => api.statsBreakdown({ from }, "model"), [from]);
+  const models = (seen.data ?? []).map((r) => r.key).filter(Boolean).sort();
+  const providers = [...new Set(models.map((m) => m.split("/")[0]))];
+  const p: P = { filter, fkey: key, from, bucket, bots, projects };
 
   return (
     <div className="stats-view">
-      <header className="view-head wrap">
+      <header className="view-head">
         <h2>{t.stats.title}</h2>
+        <div className="tabs" role="tablist">
+          {TABS.map((k) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}><Icon name={TAB_ICON[k]} /> {t.stats.tabs[k]}</button>)}
+        </div>
+      </header>
+      <div className="filter-bar">
         {tab !== "calendar" && <div className="tabs" role="tablist">
           {RANGES.map((r, i) => <button key={r.label} role="tab" aria-selected={range === i} onClick={() => setRange(i)}>{t.stats.ranges[r.label] ?? r.label}</button>)}
         </div>}
         <select value={f.project_id ?? ""} onChange={(e) => set({ project_id: e.target.value ? +e.target.value : null })}>
           <option value="">{t.stats.allProjects}</option>
-          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {projects.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
         </select>
         <select value={f.bot_id ?? ""} onChange={(e) => set({ bot_id: e.target.value ? +e.target.value : null })}>
           <option value="">{t.stats.allBots}</option>
           {bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>
-        <select value={f.thread_kind ?? ""} onChange={(e) => set({ thread_kind: e.target.value || null })}>
-          <option value="">{t.stats.allKinds}</option>
-          {["bot", "forget", "compaction", "memory", "image"].map((k) => <option key={k} value={k}>{t.stats.threadKind[k]}</option>)}
-        </select>
-        <input className="narrow-ish" placeholder={t.stats.provider} value={f.provider ?? ""} onChange={(e) => set({ provider: e.target.value || null })} />
-        <input className="narrow-ish" placeholder={t.stats.providerModel} value={f.model ?? ""} onChange={(e) => set({ model: e.target.value || null })} />
-        <div className="spacer" />
-        <button className="ghost" onClick={() => exportCsv("requests")}><Icon name="download" /> {t.stats.exportRequests}</button>
-        <button className="ghost" onClick={() => exportCsv("tool_calls")}><Icon name="download" /> {t.stats.exportTools}</button>
-      </header>
-      <div className="tabs pad-x" role="tablist">
-        {TABS.map((k) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{t.stats.tabs[k]}</button>)}
+        {tab !== "calendar" && <>
+          <select value={f.thread_kind ?? ""} onChange={(e) => set({ thread_kind: e.target.value || null })}>
+            <option value="">{t.stats.allKinds}</option>
+            {KINDS.map((k) => <option key={k} value={k}>{t.stats.threadKind[k]}</option>)}
+          </select>
+          <select value={f.provider ?? ""} onChange={(e) => set({ provider: e.target.value || null, model: null })}>
+            <option value="">{t.stats.allProviders}</option>
+            {[...new Set([...providers, ...(f.provider ? [f.provider] : [])])].map((x) => <option key={x} value={x}>{providerLabel(x)}</option>)}
+          </select>
+          <select value={f.model ?? ""} onChange={(e) => set({ model: e.target.value || null })}>
+            <option value="">{t.stats.allModels}</option>
+            {[...new Set([...models.filter((m) => !f.provider || m.startsWith(`${f.provider}/`)), ...(f.model ? [f.model] : [])])].map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+        </>}
       </div>
       <div className="page">
-        {tab === "overview" && <Overview filter={filter} fkey={key} span={span} />}
-        {tab === "models" && <Models filter={filter} fkey={key} />}
+        {tab === "overview" && <Overview {...p} />}
+        {tab === "models" && <Models {...p} />}
+        {tab === "providers" && <Providers {...p} />}
+        {tab === "cache" && <CacheContext {...p} />}
+        {tab === "tools" && <Tools {...p} />}
+        {tab === "memory" && <MemoryStatsView {...p} />}
+        {tab === "requests" && <Requests {...p} />}
         {tab === "calendar" && <Calendar f={f} onOpen={onOpen} />}
-        {tab === "cache" && <Cache filter={filter} fkey={key} />}
-        {tab === "context" && <Context filter={filter} fkey={key} bots={bots} />}
-        {tab === "tools" && <Tools filter={filter} fkey={key} />}
-        {tab === "providers" && <Providers filter={filter} fkey={key} />}
-        {tab === "limits & budgets" && <LimitsBudgets projects={projects} />}
-        {tab === "memory" && <MemoryStatsView filter={filter} fkey={key} />}
-        {tab === "requests" && <Requests filter={filter} fkey={key} />}
       </div>
     </div>
   );
 }
 
-interface P { filter: StatsFilter; fkey: string }
+interface P { filter: StatsFilter; fkey: string; from: number | null; bucket: number; bots: Bot[]; projects: Project[] }
 
 function Err({ e }: { e: string | null }) {
   return e ? <div className="error">{e}</div> : null;
 }
 
-function Kpi({ label, v, sub, bad }: { label: string; v: string; sub?: string; bad?: boolean }) {
+/** "Not reported" for a value the source did not give (never shown as 0). */
+const NA = () => <span className="muted">{t.stats.notReported}</span>;
+const opt = (v: number | null | undefined, f: (n: number) => string): ReactNode => (v == null ? <NA /> : f(v));
+const fmtChars = (v: number) => t.stats.chars(fmtNum(Math.round(v)));
+/** Cost on a chart axis: gridlines are round, so fewer digits than `fmtUsd`. */
+const usdAxis = (v: number) => `$${v >= 10 || v === 0 ? v.toFixed(0) : v >= 0.1 ? v.toFixed(2) : v.toPrecision(2)}`;
+const tokensOf = (x: Totals) => x.input_tokens + x.output_tokens + x.cache_read_tokens + x.cache_write_tokens;
+
+/** Stat tile: label, big value, one sub line, an optional trend. `strong` = needs attention (accent frame). */
+function Stat({ label, v, sub, spark, strong }: { label: string; v: ReactNode; sub?: ReactNode; spark?: number[]; strong?: boolean }) {
   return (
-    <div className={`kpi ${bad ? "bad" : ""}`}>
-      <div className="kpi-v">{v}</div>
-      <div className="muted small">{label}</div>
-      {sub && <div className="muted small">{sub}</div>}
+    <div className={`stat ${strong ? "strong" : ""}`}>
+      <div className="muted small">{strong && <Icon name="exclamation" />} {label}</div>
+      <div className="stat-v num">{v}</div>
+      {sub != null && <div className="muted small">{sub}</div>}
+      {spark && <Sparkline values={spark} />}
     </div>
   );
 }
 
-function TotalsKpis({ totals: x }: { totals: Totals }) {
+/** Label and value pairs in one line, for secondary figures. */
+function Strip({ items }: { items: [string, ReactNode][] }) {
+  return <div className="stat-strip">{items.map(([k, v]) => <span key={k}><span className="muted">{k}</span> <b className="num">{v}</b></span>)}</div>;
+}
+
+/** Card title row with optional controls on the right. */
+function Head({ title, hint, children }: { title: string; hint?: string; children?: ReactNode }) {
   return (
-    <div className="kpis">
-      <Kpi label={t.stats.cost} v={fmtUsd(x.cost)} sub={t.stats.noCache(fmtUsd(x.cost_no_cache))} />
-      <Kpi label={t.stats.cacheSavings} v={fmtUsd(x.cache_savings)} sub={t.stats.readRate(fmtPct(x.cache_read_rate))} />
-      <Kpi label={t.stats.requests} v={fmtNum(x.requests)} sub={t.stats.premiumEq(fmtNum(x.premium_equivalent))} />
-      <Kpi label={t.stats.errors} v={fmtPct(x.error_rate)} sub={t.stats.failed(x.errors)} bad={x.error_rate > 0.05} />
-      <Kpi label={t.stats.tokensInOut} v={`${fmtNum(x.input_tokens)} / ${fmtNum(x.output_tokens)}`} sub={t.stats.cacheRW(fmtNum(x.cache_read_tokens), fmtNum(x.cache_write_tokens))} />
-      <Kpi label={t.stats.ttftDuration} v={`${fmtMs(x.avg_ttft_ms)} / ${fmtMs(x.avg_duration_ms)}`} sub={t.stats.tokPerS(fmtNum(x.output_tokens_per_s))} />
+    <div className="card-head">
+      <h4 title={hint}>{title}{hint && <> <Icon name="info" /></>}</h4>
+      {children}
     </div>
   );
 }
 
-function Overview({ filter, fkey, span }: P & { span: number | null }) {
-  const bucket = span != null && span <= 2 * 86_400_000 ? 3_600_000 : 86_400_000;
+function Seg<K extends string>({ options, value, onChange, label }: { options: readonly K[]; value: K; onChange: (k: K) => void; label: (k: K) => string }) {
+  return (
+    <div className="tabs" role="tablist">
+      {options.map((k) => <button key={k} role="tab" aria-selected={value === k} onClick={() => onChange(k)}>{label(k)}</button>)}
+    </div>
+  );
+}
+
+/** Share of a whole as a thin bar inside a table cell. */
+function CellBar({ fraction, children }: { fraction: number; children?: ReactNode }) {
+  return <span className="cell-bar"><span className="cell-bar-track"><span style={{ width: `${Math.min(1, Math.max(0, fraction)) * 100}%` }} /></span>{children}</span>;
+}
+
+/** Counts of one row split into parts (e.g. task outcomes), as one small stacked bar. */
+function CellStack({ parts }: { parts: { name: string; value: number; color: string }[] }) {
+  const total = parts.reduce((s, p) => s + p.value, 0);
+  return (
+    <span className="cell-stack" title={parts.map((p) => `${p.name}: ${fmtInt(p.value)}`).join("\n")}>
+      {total > 0 && parts.filter((p) => p.value > 0).map((p) => <span key={p.name} style={{ flexGrow: p.value, background: p.color }} />)}
+    </span>
+  );
+}
+
+const TOKEN_PARTS = [
+  { key: "input", color: SHADES[0], tokens: (x: Totals) => x.input_tokens, cost: (x: Totals) => x.cost_input },
+  { key: "output", color: SHADES[1], tokens: (x: Totals) => x.output_tokens, cost: (x: Totals) => x.cost_output },
+  { key: "cacheRead", color: SHADES[2], tokens: (x: Totals) => x.cache_read_tokens, cost: (x: Totals) => x.cost_cache_read },
+  { key: "cacheWrite", color: SHADES[3], tokens: (x: Totals) => x.cache_write_tokens, cost: (x: Totals) => x.cost_cache_write },
+] as const;
+
+/** Series of a range on its full bucket axis (empty buckets are 0; `rate` buckets without requests are gaps). */
+function useBuckets(points: SeriesPoint[], from: number | null, bucket: number) {
+  return useMemo(() => {
+    const buckets = bucketAxis(from, bucket, points.map((p) => p.ts));
+    const byTs = new Map(points.map((p) => [p.ts, p]));
+    return {
+      buckets,
+      of: (f: (p: SeriesPoint) => number) => densify(points, buckets, f),
+      rate: (f: (p: SeriesPoint) => number) => buckets.map((b) => { const p = byTs.get(b); return p && p.requests > 0 ? f(p) : null; }),
+    };
+  }, [points, from, bucket]);
+}
+
+type Metric = "cost" | "tokens" | "requests";
+const METRICS: Metric[] = ["cost", "tokens", "requests"];
+const metricOf: Record<Metric, (x: Totals) => number> = { cost: (x) => x.cost, tokens: tokensOf, requests: (x) => x.requests };
+const metricFmt: Record<Metric, (v: number) => string> = { cost: fmtUsd, tokens: fmtNum, requests: fmtInt };
+
+// ---------- overview ----------
+function Overview({ filter, fkey, from, bucket, bots, projects }: P) {
   const totals = useAsync(() => api.statsOverview(filter), [fkey]);
   const series = useAsync(() => api.statsTimeSeries(filter, bucket), [fkey, bucket]);
-  const [by, setBy] = useState<BreakdownBy>("model");
-  const breakdown = useAsync(() => api.statsBreakdown(filter, by), [fkey, by]);
-  const s = series.data ?? [];
+  const ax = useBuckets(series.data ?? [], from, bucket);
+  const [chart, setChart] = useState<Metric | "rates">("cost");
+  const x = totals.data;
+  const s = t.stats;
+  const chartSeries: ChartSeries[] =
+    chart === "cost" ? [
+      { key: "cost", name: s.cost, color: SHADES[0], values: ax.of((p) => p.cost) },
+      { key: "nc", name: s.withoutCache, color: SHADES[3], values: ax.of((p) => p.cost_no_cache), kind: "line" },
+    ] : chart === "tokens" ? TOKEN_PARTS.map((tp) => ({ key: tp.key, name: s.part[tp.key], color: tp.color, values: ax.of(tp.tokens) }))
+    : chart === "requests" ? [
+      { key: "ok", name: s.succeeded, color: SHADES[1], values: ax.of((p) => p.requests - p.errors) },
+      { key: "err", name: s.failedSeries, color: SHADES[0], values: ax.of((p) => p.errors) },
+    ] : [
+      { key: "cache", name: s.cacheReadRate, color: SHADES[0], values: ax.rate((p) => p.cache_read_rate), kind: "line" },
+      { key: "err", name: s.errorRate, color: SHADES[3], values: ax.rate((p) => p.error_rate), kind: "line" },
+    ];
   return (
     <>
-      <Err e={totals.error ?? series.error ?? breakdown.error} />
-      {totals.data && <TotalsKpis totals={totals.data} />}
-      <div className="grid2">
-        <div className="card">
-          <h4>{bucket === 3_600_000 ? t.stats.costPerHour : t.stats.costPerDay}</h4>
-          <LineChart fmt={fmtUsd} series={[
-            { name: t.stats.cost, points: s.map((p) => ({ x: p.ts, y: p.cost })) },
-            { name: t.stats.withoutCache, points: s.map((p) => ({ x: p.ts, y: p.cost_no_cache })) },
-          ]} />
-        </div>
-        <div className="card">
-          <h4>{t.stats.tokens}</h4>
-          <LineChart series={[
-            { name: t.stats.input, points: s.map((p) => ({ x: p.ts, y: p.input_tokens })) },
-            { name: t.stats.output, points: s.map((p) => ({ x: p.ts, y: p.output_tokens })) },
-            { name: t.stats.cacheRead, points: s.map((p) => ({ x: p.ts, y: p.cache_read_tokens })) },
-          ]} />
-        </div>
-      </div>
-      <div className="card">
-        <div className="row">
-          <h4>{t.stats.breakdownBy}</h4>
-          <div className="tabs" role="tablist">
-            {(["model", "provider", "project", "bot", "thread_kind"] as BreakdownBy[]).map((b) => (
-              <button key={b} role="tab" aria-selected={by === b} onClick={() => setBy(b)}>{t.stats.breakdown[b]}</button>
-            ))}
+      <Err e={totals.error ?? series.error} />
+      {x && (
+        <>
+          <div className="stat-grid">
+            <Stat label={s.cost} v={fmtUsd(x.cost)} sub={s.noCache(fmtUsd(x.cost_no_cache))} spark={ax.of((p) => p.cost)} />
+            <Stat label={s.tokens} v={fmtNum(tokensOf(x))} sub={s.outputN(fmtNum(x.output_tokens))} spark={ax.of(tokensOf)} />
+            <Stat label={s.requests} v={fmtInt(x.requests)} sub={s.failed(fmtInt(x.errors))} spark={ax.of((p) => p.requests)} />
+            <Stat label={s.cacheReadRate} v={fmtPct(x.cache_read_rate)} sub={s.saved(fmtUsd(x.cache_savings))} spark={ax.rate((p) => p.cache_read_rate).map((v) => v ?? 0)} />
+            <Stat label={s.errorRate} v={fmtPct(x.error_rate)} sub={s.failed(fmtInt(x.errors))} spark={ax.of((p) => p.errors)} strong={x.error_rate > 0.05} />
           </div>
+          <Strip items={[
+            [s.avgTtft, opt(x.avg_ttft_ms, fmtMs)],
+            [s.avgDuration, opt(x.avg_duration_ms, fmtMs)],
+            [s.outputSpeed, x.output_tokens_per_s > 0 ? s.tokPerS(fmtNum(Math.round(x.output_tokens_per_s))) : <NA />],
+            ...(x.premium_equivalent > 0 ? [[s.premiumEq, fmtInt(x.premium_equivalent)] as [string, ReactNode]] : []),
+          ]} />
+        </>
+      )}
+      <div className="grid-main-side">
+        <div className="card">
+          <Head title={bucket < DAY ? s.perBucketH(bucket / HOUR) : s.perDay}>
+            <Seg options={[...METRICS, "rates"] as const} value={chart} onChange={setChart} label={(k) => s.metric[k]} />
+          </Head>
+          <TimeChart buckets={ax.buckets} bucketMs={bucket} series={chartSeries} height={220}
+            fmt={chart === "cost" ? fmtUsd : chart === "rates" ? fmtPct : chart === "requests" ? fmtInt : fmtNum}
+            fmtAxis={chart === "cost" ? usdAxis : undefined}
+            yMax={chart === "rates" ? 1 : undefined} total={chart !== "rates"} />
         </div>
-        <Table rows={breakdown.data ?? []} cols={[
-          { h: t.stats.breakdown[by], f: (r) => r.label ?? (r.key || "—") },
-          { h: t.stats.colRequests, f: (r) => fmtNum(r.requests), num: true },
-          { h: t.stats.colCost, f: (r) => fmtUsd(r.cost), num: true },
-          { h: t.stats.colSavings, f: (r) => fmtUsd(r.cache_savings), num: true },
-          { h: t.stats.colCacheRead, f: (r) => fmtPct(r.cache_read_rate), num: true },
-          { h: t.stats.colErrors, f: (r) => fmtPct(r.error_rate), num: true },
-          { h: t.stats.colIn, f: (r) => fmtNum(r.input_tokens), num: true },
-          { h: t.stats.colOut, f: (r) => fmtNum(r.output_tokens), num: true },
-          { h: "TTFT", f: (r) => fmtMs(r.avg_ttft_ms), num: true },
-          { h: t.stats.colTokS, f: (r) => fmtNum(r.output_tokens_per_s), num: true },
-        ]} />
+        <div className="card">
+          <Head title={s.composition} />
+          {x && <>
+            <div className="muted small">{s.cost}</div>
+            <ShareBar fmt={fmtUsd} segments={TOKEN_PARTS.map((tp) => ({ key: tp.key, label: s.part[tp.key], value: tp.cost(x), color: tp.color }))} />
+            <div className="muted small">{s.tokens}</div>
+            <ShareBar segments={TOKEN_PARTS.map((tp) => ({ key: tp.key, label: s.part[tp.key], value: tp.tokens(x), color: tp.color }))} />
+          </>}
+        </div>
       </div>
+      <Breakdown filter={filter} fkey={fkey} from={from} bucket={bucket} bots={bots} projects={projects} />
     </>
   );
 }
+
+/** Display name of a breakdown key. */
+function keyLabel(by: BreakdownBy, r: { key: string; label?: string | null }) {
+  if (by === "thread_kind") return t.stats.threadKind[r.key] ?? r.key;
+  if (!r.key) return t.stats.unattributed[by] ?? t.common.none;
+  if (by === "provider") return providerLabel(r.key);
+  if (by === "project") return r.label ?? t.stats.projectN(r.key);
+  if (by === "bot") return r.label ?? t.stats.botN(r.key);
+  return r.label ?? r.key;
+}
+
+const TOP = 5;
+/** Cost (or tokens, requests) per model, provider, project, bot or kind: stacked over time and ranked. */
+function Breakdown({ filter, fkey, from, bucket }: P) {
+  const [by, setBy] = useState<BreakdownBy>("model");
+  const [metric, setMetric] = useState<Metric>("cost");
+  const rows = useAsync(() => api.statsBreakdown(filter, by), [fkey, by]);
+  const pts = useAsync(() => api.statsBreakdownSeries(filter, by, bucket), [fkey, by, bucket]);
+  const m = metricOf[metric];
+  const fmt = metricFmt[metric];
+  const ranked = [...(rows.data ?? [])].sort((a, b) => m(b) - m(a));
+  const top = ranked.slice(0, TOP).map((r) => r.key);
+  const color = (k: string) => { const i = top.indexOf(k); return i < 0 ? OTHER_SHADE : SHADES[i]; };
+  const total = ranked.reduce((a, r) => a + m(r), 0);
+  const chart = useMemo(() => {
+    const data = pts.data ?? [];
+    const buckets = bucketAxis(from, bucket, data.map((p) => p.ts));
+    const idx = new Map(buckets.map((b, i) => [b, i]));
+    const keys = [...top, ...(ranked.length > TOP ? [""] : [])];
+    const vals = keys.map(() => buckets.map(() => 0));
+    for (const p of data) {
+      const i = idx.get(p.ts);
+      if (i == null) continue;
+      const k = top.indexOf(p.key);
+      vals[k < 0 ? keys.length - 1 : k][i] += m(p);
+    }
+    const byKey = new Map(ranked.map((r) => [r.key, r]));
+    const series: ChartSeries[] = keys.map((k, j) => ({
+      key: `s${j}`,
+      name: j < top.length ? keyLabel(by, byKey.get(k) ?? { key: k }) : t.stats.others,
+      color: j < top.length ? SHADES[j] : OTHER_SHADE,
+      values: vals[j],
+    }));
+    return { buckets, series };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pts.data, rows.data, metric, from, bucket]);
+  return (
+    <div className="card">
+      <Head title={t.stats.breakdownBy}>
+        <Seg options={DIMS} value={by} onChange={setBy} label={(k) => t.stats.breakdown[k]} />
+        <div className="spacer" />
+        <Seg options={METRICS} value={metric} onChange={setMetric} label={(k) => t.stats.metric[k]} />
+      </Head>
+      <Err e={rows.error ?? pts.error} />
+      <TimeChart buckets={chart.buckets} bucketMs={bucket} series={chart.series} fmt={fmt} fmtAxis={metric === "cost" ? usdAxis : undefined} height={180} />
+      <Table<BreakdownRow> rows={ranked} cols={[
+        { h: t.stats.breakdown[by], f: (r) => <span className="swatch-label"><i style={{ background: color(r.key) }} />{keyLabel(by, r)}</span> },
+        { h: t.stats.metric[metric], f: (r) => <CellBar fraction={total > 0 ? m(r) / total : 0}>{fmt(m(r))}</CellBar>, num: true },
+        { h: t.stats.share, f: (r) => fmtPct(total > 0 ? m(r) / total : 0), num: true },
+        ...(metric === "requests" ? [] : [{ h: t.stats.colRequests, f: (r: BreakdownRow) => fmtInt(r.requests), num: true }]),
+        ...(metric === "cost" ? [] : [{ h: t.stats.colCost, f: (r: BreakdownRow) => fmtUsd(r.cost), num: true }]),
+        { h: t.stats.colSavings, f: (r) => fmtUsd(r.cache_savings), num: true },
+        { h: t.stats.colCacheRead, f: (r) => fmtPct(r.cache_read_rate), num: true },
+        { h: t.stats.colErrors, f: (r) => fmtPct(r.error_rate), num: true },
+        ...(metric === "tokens" ? [] : [{ h: t.stats.colTokens, f: (r: BreakdownRow) => fmtNum(tokensOf(r)), num: true }]),
+        { h: "TTFT", f: (r) => opt(r.avg_ttft_ms, fmtMs), num: true },
+        { h: t.stats.colTokS, f: (r) => (r.output_tokens_per_s > 0 ? fmtNum(Math.round(r.output_tokens_per_s)) : <NA />), num: true },
+      ]} />
+    </div>
+  );
+}
+
+// ---------- models ----------
+const OUTCOME = [
+  { key: "done", color: SHADES[0] },
+  { key: "failed", color: SHADES[3] },
+  { key: "cancelled", color: SHADES[4] },
+] as const;
 
 function Models({ filter, fkey }: P) {
   const d = useAsync(() => api.statsLeaderboard(filter), [fkey]);
+  const perf = useAsync(() => api.statsBreakdown(filter, "model"), [fkey]);
   const m = t.stats.models;
-  const opt = (v: number | null, fmt: (n: number) => string) => (v == null ? <span className="muted">{m.notReported}</span> : fmt(v));
+  const rows = perf.data ?? [];
+  const ttft = rows.filter((r) => r.avg_ttft_ms != null).sort((a, b) => a.avg_ttft_ms! - b.avg_ttft_ms!);
+  const speed = rows.filter((r) => r.output_tokens_per_s > 0).sort((a, b) => b.output_tokens_per_s - a.output_tokens_per_s);
+  const perReq = rows.filter((r) => r.requests > 0).map((r) => ({ r, v: r.cost / r.requests })).sort((a, b) => b.v - a.v);
   return (
     <>
-      <Err e={d.error} />
-      <p className="muted small">{m.note}</p>
-      <Table rows={d.data ?? []} cols={[
-        { h: m.model, f: (r) => r.model },
-        { h: m.effort, f: (r) => r.effort ?? <span className="muted">{m.noEffort}</span> },
-        { h: m.tasks, f: (r) => fmtNum(r.tasks), num: true },
-        { h: m.done, f: (r) => fmtNum(r.done), num: true },
-        { h: m.failed, f: (r) => fmtNum(r.failed), num: true },
-        { h: m.cancelled, f: (r) => fmtNum(r.cancelled), num: true },
-        { h: m.successRate, f: (r) => fmtPct(r.success_rate), num: true },
-        { h: m.avgDuration, f: (r) => opt(r.avg_duration_ms, fmtMs), num: true },
-        { h: m.avgRequests, f: (r) => opt(r.avg_requests, (n) => fmtNum(Math.round(n))), num: true },
-        { h: m.avgIn, f: (r) => opt(r.avg_input_tokens, (n) => fmtNum(Math.round(n))), num: true },
-        { h: m.avgOut, f: (r) => opt(r.avg_output_tokens, (n) => fmtNum(Math.round(n))), num: true },
-        { h: m.avgCost, f: (r) => opt(r.avg_cost, fmtUsd), num: true },
-      ]} />
-    </>
-  );
-}
-
-function Cache({ filter, fkey }: P) {
-  const d = useAsync(() => api.statsCache(filter), [fkey]);
-  const c = d.data;
-  return (
-    <>
-      <Err e={d.error} />
-      {c && (
-        <>
-          <div className="kpis"><Kpi label={t.stats.lostToMisses} v={fmtUsd(c.miss_cost_total)} bad={c.miss_cost_total > 0} /></div>
-          <div className="grid2">
-            <div className="card">
-              <h4>{t.stats.whichSection}</h4>
-              <Bars fmt={fmtUsd} data={c.breaks.map((b) => ({ label: b.section, value: b.miss_cost, title: t.stats.breaks(b.count, fmtUsd(b.miss_cost)) }))} />
-            </div>
-            <div className="card">
-              <h4>{t.stats.compactionWarm}</h4>
-              <Table rows={c.compactions} cols={[
-                { h: t.stats.colWhen, f: (r) => fmtTime(r.ts) },
-                { h: t.stats.colThread, f: (r) => r.thread_id },
-                { h: t.stats.colGap, f: (r) => fmtMs(r.gap_ms), num: true },
-                { h: t.stats.colWarm, f: (r) => (r.warm ? <span><Icon name="check" /> {t.stats.warm}</span> : <span className="muted"><Icon name="cross-small" /> {t.stats.cold}</span>) },
-              ]} />
-            </div>
-          </div>
-          <div className="card">
-            <h4>{t.stats.hitRateEpoch}</h4>
-            <Table rows={c.by_epoch} cols={[
-              { h: t.stats.colBot, f: (r) => r.bot_id ?? "—" },
-              { h: t.stats.colThread, f: (r) => r.thread_id ?? "—" },
-              { h: t.stats.colEpoch, f: (r) => r.epoch ?? "—" },
-              { h: t.stats.colRequests, f: (r) => r.requests, num: true },
-              { h: t.stats.colCacheRead, f: (r) => fmtPct(r.cache_read_rate), num: true },
-              { h: t.stats.colMissCost, f: (r) => fmtUsd(r.miss_cost), num: true },
-            ]} />
-          </div>
-        </>
-      )}
-    </>
-  );
-}
-
-function Context({ filter, fkey, bots }: P & { bots: Bot[] }) {
-  const [threadId, setThreadId] = useState<number | null>(bots[0]?.thread_id ?? null);
-  const pts = useAsync(() => (threadId ? api.statsContext(threadId, filter) : Promise.resolve([])), [fkey, threadId]);
-  const data = pts.data ?? [];
-  const sections = [...new Set(data.flatMap((p) => Object.keys(p.sections)))];
-  return (
-    <>
-      <div className="row">
-        <label>{t.stats.thread}
-          <select value={threadId ?? ""} onChange={(e) => setThreadId(e.target.value ? +e.target.value : null)}>
-            {bots.map((b) => <option key={b.id} value={b.thread_id}>{t.stats.botThread(b.name)}</option>)}
-          </select>
-        </label>
-        <label>{t.stats.orThreadId}<input className="narrow" type="number" onChange={(e) => e.target.value && setThreadId(+e.target.value)} /></label>
-      </div>
-      <Err e={pts.error} />
+      <Err e={d.error ?? perf.error} />
       <div className="card">
-        <h4>{t.stats.utilization}</h4>
-        <LineChart fmt={fmtPct} series={[{ name: t.stats.utilizationSeries, points: data.map((p) => ({ x: p.ts, y: p.utilization })) }]} />
-      </div>
-      <div className="card">
-        <h4>{t.stats.tokensBySection}</h4>
-        <LineChart series={sections.map((s) => ({ name: s, points: data.map((p) => ({ x: p.ts, y: p.sections[s] ?? 0 })) }))} />
-      </div>
-      <div className="card">
-        <h4>{t.stats.requestsCompactions}</h4>
-        <Table rows={[...data].reverse()} cols={[
-          { h: t.stats.colWhen, f: (r) => fmtTime(r.ts) },
-          { h: t.stats.colEpoch, f: (r) => r.epoch ?? "—" },
-          { h: t.stats.colPrompt, f: (r) => fmtNum(r.prompt_tokens), num: true },
-          { h: t.stats.colWindow, f: (r) => fmtNum(r.context_window), num: true },
-          { h: t.stats.colUsed, f: (r) => fmtPct(r.utilization), num: true },
-          ...sections.map((s) => ({ h: s, f: (r: (typeof data)[number]) => fmtNum(r.sections[s] ?? 0), num: true })),
-          { h: "", f: (r) => (r.compacted ? <span className="tag">{t.stats.compacted}</span> : null) },
+        <Head title={m.title} hint={m.note}>
+          <div className="spacer" />
+          <div className="legend">{OUTCOME.map((o) => <span key={o.key}><i style={{ background: o.color }} />{m[o.key]}</span>)}</div>
+        </Head>
+        <Table rows={d.data ?? []} cols={[
+          { h: m.model, f: (r) => r.model },
+          { h: m.effort, f: (r) => r.effort ?? <span className="muted">{m.noEffort}</span> },
+          { h: m.outcome, f: (r) => <CellStack parts={OUTCOME.map((o) => ({ name: m[o.key], value: r[o.key], color: o.color }))} /> },
+          { h: m.tasks, f: (r) => fmtInt(r.tasks), num: true },
+          { h: m.successRate, f: (r) => fmtPct(r.success_rate), num: true },
+          { h: m.failed, f: (r) => fmtInt(r.failed), num: true },
+          { h: m.avgDuration, f: (r) => opt(r.avg_duration_ms, fmtMs), num: true },
+          { h: m.avgRequests, f: (r) => opt(r.avg_requests, (n) => fmtInt(Math.round(n))), num: true },
+          { h: m.avgIn, f: (r) => opt(r.avg_input_tokens, fmtNum), num: true },
+          { h: m.avgOut, f: (r) => opt(r.avg_output_tokens, fmtNum), num: true },
+          { h: m.avgCost, f: (r) => opt(r.avg_cost, fmtUsd), num: true },
         ]} />
       </div>
+      <div className="grid3">
+        <div className="card"><Head title={m.ttft} /><Bars fmt={fmtMs} data={ttft.map((r) => ({ label: r.key, value: r.avg_ttft_ms! }))} /></div>
+        <div className="card"><Head title={m.speed} /><Bars data={speed.map((r) => ({ label: r.key, value: r.output_tokens_per_s, display: t.stats.tokPerS(fmtNum(Math.round(r.output_tokens_per_s))) }))} /></div>
+        <div className="card"><Head title={m.costPerRequest} /><Bars fmt={fmtUsd} data={perReq.map(({ r, v }) => ({ label: r.key, value: v }))} /></div>
+      </div>
     </>
   );
 }
 
-function Tools({ filter, fkey }: P) {
-  const tools = useAsync(() => api.statsTools(filter), [fkey]);
-  return (
-    <>
-      <Err e={tools.error} />
-      <Table rows={tools.data ?? []} cols={[
-        { h: t.stats.colTool, f: (r) => r.tool },
-        { h: t.stats.colCalls, f: (r) => r.calls, num: true },
-        { h: t.stats.colErrors, f: (r) => `${r.errors} (${fmtPct(r.error_rate)})`, num: true },
-        { h: "p50", f: (r) => fmtMs(r.p50_ms), num: true },
-        { h: "p95", f: (r) => fmtMs(r.p95_ms), num: true },
-        { h: t.stats.colAvgArgs, f: (r) => fmtNum(r.avg_args_chars), num: true },
-        { h: t.stats.colAvgResult, f: (r) => fmtNum(r.avg_result_chars), num: true },
-        { h: t.stats.colMaxResult, f: (r) => fmtNum(r.max_result_chars), num: true },
-        { h: t.stats.colTruncated, f: (r) => fmtPct(r.truncation_rate), num: true },
-      ]} />
-    </>
-  );
-}
+// ---------- providers and limits ----------
+/** Provider health counters and the `error_kind` each counts. */
+const ERROR_KINDS = [
+  { key: "http_429", kind: "http_429", color: SHADES[0] },
+  { key: "http_5xx", kind: "http_5xx", color: SHADES[1] },
+  { key: "auth_errors", kind: "auth", color: SHADES[2] },
+  { key: "network_errors", kind: "network", color: SHADES[3] },
+  { key: "other_errors", kind: "other", color: SHADES[4] },
+] as const;
 
 function Providers({ filter, fkey }: P) {
   const h = useAsync(() => api.statsProviderHealth(filter), [fkey]);
+  const s = t.stats;
+  const rows = h.data ?? [];
+  const errs = (r: (typeof rows)[number]) => ERROR_KINDS.reduce((a, k) => a + r[k.key], 0);
   return (
     <>
       <Err e={h.error} />
-      <Table rows={h.data ?? []} cols={[
-        { h: t.stats.colProvider, f: (r) => r.provider },
-        { h: t.stats.colRequests, f: (r) => r.requests, num: true },
-        { h: "429", f: (r) => `${r.http_429} (${fmtPct(r.rate_429)})`, num: true },
-        { h: "5xx", f: (r) => `${r.http_5xx} (${fmtPct(r.rate_5xx)})`, num: true },
-        { h: t.stats.colAuth, f: (r) => r.auth_errors, num: true },
-        { h: t.stats.colNetwork, f: (r) => r.network_errors, num: true },
-        { h: t.stats.colOther, f: (r) => r.other_errors, num: true },
-        { h: t.stats.colRetries, f: (r) => r.retries, num: true },
-        { h: "TTFT", f: (r) => fmtMs(r.avg_ttft_ms), num: true },
-        { h: "p50", f: (r) => fmtMs(r.p50_duration_ms), num: true },
-        { h: "p95", f: (r) => fmtMs(r.p95_duration_ms), num: true },
-      ]} />
+      <div className="grid2">
+        <div className="card">
+          <Head title={s.failuresByKind}>
+            <div className="spacer" />
+            <div className="legend">{ERROR_KINDS.map((k) => <span key={k.key}><i style={{ background: k.color }} />{s.errorKind[k.kind]}</span>)}</div>
+          </Head>
+          <Bars fmt={fmtInt} data={rows.map((r) => ({
+            label: providerLabel(r.provider),
+            value: errs(r),
+            display: `${fmtInt(errs(r))} (${fmtPct(r.requests > 0 ? errs(r) / r.requests : 0)})`,
+            parts: ERROR_KINDS.map((k) => ({ name: s.errorKind[k.kind], value: r[k.key], color: k.color })),
+          }))} />
+        </div>
+        <div className="card">
+          <Head title={s.latency}>
+            <div className="spacer" />
+            <div className="legend"><span><i style={{ background: SHADES[0] }} />p50</span><span><i style={{ background: SHADES[2] }} />p95</span></div>
+          </Head>
+          <Bars fmt={fmtMs} data={rows.filter((r) => r.p95_duration_ms != null).map((r) => ({
+            label: providerLabel(r.provider),
+            value: r.p95_duration_ms!,
+            display: `${fmtMs(r.p50_duration_ms)} / ${fmtMs(r.p95_duration_ms)}`,
+            parts: [
+              { name: "p50", value: r.p50_duration_ms ?? 0, color: SHADES[0] },
+              { name: "p95", value: r.p95_duration_ms! - (r.p50_duration_ms ?? 0), color: SHADES[2] },
+            ],
+          }))} />
+        </div>
+      </div>
+      <div className="card">
+        <Table rows={rows} cols={[
+          { h: s.colProvider, f: (r) => providerLabel(r.provider) },
+          { h: s.colRequests, f: (r) => fmtInt(r.requests), num: true },
+          ...ERROR_KINDS.map((k) => ({ h: s.errorKind[k.kind], f: (r: (typeof rows)[number]) => fmtInt(r[k.key]), num: true })),
+          { h: s.colRetries, f: (r) => fmtInt(r.retries), num: true },
+          { h: "TTFT", f: (r) => opt(r.avg_ttft_ms, fmtMs), num: true },
+          { h: "p50", f: (r) => opt(r.p50_duration_ms, fmtMs), num: true },
+          { h: "p95", f: (r) => opt(r.p95_duration_ms, fmtMs), num: true },
+        ]} />
+      </div>
+      <Limits />
     </>
   );
 }
 
-function LimitsBudgets({ projects }: { projects: Project[] }) {
+function Limits() {
   const u = useUsageLimits();
   const b = useAsync(api.statsBudgets, []);
   const now = useNow(1000);
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const s = t.stats;
   const quotaProviders = [...new Set(u.data?.quota.map((q) => q.provider))];
   return (
     <>
       <Err e={u.error ?? b.error} />
       <div className="card">
-        <div className="row">
-          <h4>{t.stats.subscriptionQuota}</h4>
+        <Head title={s.subscriptionQuota} hint={s.quotaHint}>
           <div className="spacer" />
-          <button disabled={busy} onClick={() => { setBusy(true); attempt(async () => { await api.quotaFetch(); u.reload(); }, toast.error).finally(() => setBusy(false)); }}>
-            <Icon name="refresh" /> {busy ? t.stats.fetching : t.stats.refreshNow}
+          <button className="primary" disabled={busy} onClick={() => { setBusy(true); attempt(async () => { await api.quotaFetch(); u.reload(); }, toast.error).finally(() => setBusy(false)); }}>
+            <Icon name="refresh" /> {busy ? s.fetching : s.refreshNow}
           </button>
-        </div>
+        </Head>
         {quotaProviders.map((p) => (
           <div key={p} className="limit-group">
             <b className="ellipsis" title={p}>{providerLabel(p)}</b>
             {u.data!.quota.filter((q) => q.provider === p).map((q) => <QuotaRow key={q.window} q={q} now={now} />)}
           </div>
         ))}
-        {quotaProviders.length === 0 && <div className="muted pad">{t.stats.noQuota}</div>}
-        <p className="muted small">{t.stats.quotaHint}</p>
+        {quotaProviders.length === 0 && <div className="muted">{s.noQuota}</div>}
       </div>
       <div className="card">
-        <h4>{t.stats.rateLimits}</h4>
-        {u.data?.rate_limits.map((s) => (
-          <div key={`${s.provider}/${s.model}`} className="limit-group">
+        <Head title={s.rateLimits} hint={s.rateLimitsHint} />
+        {u.data?.rate_limits.map((r) => (
+          <div key={`${r.provider}/${r.model}`} className="limit-group">
             <div className="row">
-              <b className="ellipsis" title={`${s.provider}/${s.model}`}>{s.provider}/{s.model}</b>
+              <b className="ellipsis" title={`${r.provider}/${r.model}`}>{r.provider}/{r.model}</b>
               <span className="spacer" />
-              <span className="muted small">{t.limits.asOf(fmtTime(Math.max(...s.windows.map((w) => w.ts))))}</span>
+              <span className="muted small">{t.limits.asOf(fmtTime(Math.max(...r.windows.map((w) => w.ts))))}</span>
             </div>
-            {s.windows.map((w) => <LimitRow key={w.dimension} w={w} now={now} />)}
+            {r.windows.map((w) => <LimitRow key={w.dimension} w={w} now={now} />)}
           </div>
         ))}
-        {u.data?.rate_limits.length === 0 && <div className="muted pad">{t.stats.noRateLimits}</div>}
-        <p className="muted small">{t.stats.rateLimitsHint}</p>
+        {u.data?.rate_limits.length === 0 && <div className="muted">{s.noRateLimits}</div>}
       </div>
       <div className="card">
-        <h4>{t.stats.budgets}</h4>
-        <Table rows={b.data ?? []} cols={[
-          { h: t.stats.colScope, f: (r) => (r.project_id != null ? projects.find((p) => p.id === r.project_id)?.name ?? t.stats.projectN(r.project_id) : t.stats.scope[r.scope] ?? r.scope) },
-          { h: t.stats.colSince, f: (r) => fmtTime(r.period_start) },
-          { h: t.stats.colSpent, f: (r) => <span className="meter"><span className={r.exceeded ? "bad" : ""} style={{ width: `${Math.min(100, (r.spent_usd / Math.max(r.limit_usd, 1e-9)) * 100)}%` }} /></span> },
-          { h: t.stats.colSpent, f: (r) => fmtUsd(r.spent_usd), num: true },
-          { h: t.stats.colLimit, f: (r) => fmtUsd(r.limit_usd), num: true },
-          { h: "", f: (r) => (r.exceeded ? <span className="tag bad">{t.stats.exceeded}</span> : null) },
-        ]} />
-        <p className="muted small">{t.stats.budgetsHint}</p>
+        <Head title={s.budgets} hint={s.budgetsHint} />
+        {(["daily", "monthly"] as const).map((scope) => {
+          const r = b.data?.find((x) => x.scope === scope);
+          return (
+            <div key={scope} className="budget-row">
+              <span>{s.scope[scope]}</span>
+              {r ? (
+                <>
+                  <Meter fraction={r.limit_usd > 0 ? r.spent_usd / r.limit_usd : 1} />
+                  <span className="num">{s.spentOf(fmtUsd(r.spent_usd), fmtUsd(r.limit_usd))}</span>
+                  <span className="muted small">{s.since(fmtDate(r.period_start))}</span>
+                  {r.exceeded ? <span className="tag bad"><Icon name="exclamation" /> {s.exceeded}</span> : <span />}
+                </>
+              ) : (
+                <span className="muted">{s.notSet}</span>
+              )}
+            </div>
+          );
+        })}
       </div>
     </>
   );
 }
 
+// ---------- cache and context ----------
+function CacheContext({ filter, fkey, from, bucket, bots }: P) {
+  const d = useAsync(() => api.statsCache(filter), [fkey]);
+  const totals = useAsync(() => api.statsOverview(filter), [fkey]);
+  const series = useAsync(() => api.statsTimeSeries(filter, bucket), [fkey, bucket]);
+  const ax = useBuckets(series.data ?? [], from, bucket);
+  const c = d.data;
+  const x = totals.data;
+  const s = t.stats;
+  const botName = (id: number | null) => (id == null ? s.unattributed.bot : bots.find((b) => b.id === id)?.name ?? s.botN(String(id)));
+  const warm = c?.compactions.filter((r) => r.warm).length ?? 0;
+  const epochs = [...(c?.by_epoch ?? [])].sort((a, b) => b.miss_cost - a.miss_cost);
+  return (
+    <>
+      <Err e={d.error ?? totals.error ?? series.error} />
+      {c && x && (
+        <div className="stat-grid">
+          <Stat label={s.cacheReadRate} v={fmtPct(x.cache_read_rate)} sub={s.cacheRW(fmtNum(x.cache_read_tokens), fmtNum(x.cache_write_tokens))} spark={ax.rate((p) => p.cache_read_rate).map((v) => v ?? 0)} />
+          <Stat label={s.cacheSavings} v={fmtUsd(x.cache_savings)} sub={s.noCache(fmtUsd(x.cost_no_cache))} spark={ax.of((p) => p.cache_savings)} />
+          <Stat label={s.lostToMisses} v={fmtUsd(c.miss_cost_total)} sub={s.breaksN(fmtInt(c.breaks.reduce((a, b) => a + b.count, 0)))} />
+          <Stat label={s.warmCompactions} v={c.compactions.length ? fmtPct(warm / c.compactions.length) : <NA />} sub={s.ofN(fmtInt(warm), fmtInt(c.compactions.length))} />
+        </div>
+      )}
+      <div className="card">
+        <Head title={s.cacheReadRate} />
+        <TimeChart buckets={ax.buckets} bucketMs={bucket} fmt={fmtPct} yMax={1} total={false} height={160}
+          series={[{ key: "rate", name: s.cacheReadRate, color: SHADES[0], values: ax.rate((p) => p.cache_read_rate), kind: "line" }]} />
+      </div>
+      {c && (
+        <div className="grid2">
+          <div className="card">
+            <Head title={s.whichSection} />
+            <Bars fmt={fmtUsd} data={c.breaks.map((b) => ({ label: b.section, value: b.miss_cost, display: s.breaks(fmtInt(b.count), fmtUsd(b.miss_cost)) }))} />
+          </div>
+          <div className="card">
+            <Head title={s.compactionWarm} />
+            <ShareBar fmt={fmtInt} segments={[
+              { key: "warm", label: s.warm, value: warm, color: SHADES[0] },
+              { key: "cold", label: s.cold, value: c.compactions.length - warm, color: SHADES[3] },
+            ]} />
+            <Table rows={[...c.compactions].reverse().slice(0, 20)} cols={[
+              { h: s.colWhen, f: (r) => fmtTime(r.ts) },
+              { h: s.colThread, f: (r) => r.thread_id },
+              { h: s.colGap, f: (r) => opt(r.gap_ms, fmtMs), num: true },
+              { h: s.colWarm, f: (r) => (r.warm ? <b><Icon name="check" /> {s.warm}</b> : <span className="muted"><Icon name="cross-small" /> {s.cold}</span>) },
+            ]} />
+          </div>
+        </div>
+      )}
+      {c && (
+        <div className="card">
+          <Head title={s.hitRateEpoch} />
+          <Table rows={epochs} cols={[
+            { h: s.colBot, f: (r) => botName(r.bot_id) },
+            { h: s.colThread, f: (r) => opt(r.thread_id, String) },
+            { h: s.colEpoch, f: (r) => opt(r.epoch, String) },
+            { h: s.colRequests, f: (r) => fmtInt(r.requests), num: true },
+            { h: s.colCacheRead, f: (r) => <CellBar fraction={r.cache_read_rate}>{fmtPct(r.cache_read_rate)}</CellBar>, num: true },
+            { h: s.colMissCost, f: (r) => fmtUsd(r.miss_cost), num: true },
+          ]} />
+        </div>
+      )}
+      <Context filter={filter} bots={bots} />
+    </>
+  );
+}
+
+function Context({ filter, bots }: { filter: StatsFilter; bots: Bot[] }) {
+  const [threadId, setThreadId] = useState<number | null>(bots[0]?.thread_id ?? null);
+  const pts = useAsync(() => (threadId ? api.statsContext(threadId, filter) : Promise.resolve([])), [JSON.stringify(filter), threadId]);
+  const data = pts.data ?? [];
+  const sections = [...new Set(data.flatMap((p) => Object.keys(p.sections)))];
+  const markers = data.flatMap((p, i) => (p.compacted ? [{ index: i, label: t.stats.compacted }] : []));
+  const title = (i: number) => fmtTime(data[i].ts);
+  const short = data.length > 1 && data[data.length - 1].ts - data[0].ts <= 2 * DAY;
+  const tick = (i: number) => new Date(data[i].ts)[short ? "toLocaleTimeString" : "toLocaleDateString"](locale, short ? { hour: "2-digit", minute: "2-digit" } : { month: "numeric", day: "numeric" });
+  const s = t.stats;
+  return (
+    <div className="card">
+      <Head title={s.context}>
+        <select value={threadId ?? ""} onChange={(e) => setThreadId(e.target.value ? +e.target.value : null)}>
+          {bots.map((b) => <option key={b.id} value={b.thread_id}>{s.botThread(b.name)}</option>)}
+          {threadId != null && !bots.some((b) => b.thread_id === threadId) && <option value={threadId}>{s.threadN(threadId)}</option>}
+        </select>
+        <input className="narrow-ish" type="number" placeholder={s.threadId} onChange={(e) => e.target.value && setThreadId(+e.target.value)} />
+      </Head>
+      <Err e={pts.error} />
+      <div className="muted small">{s.utilization}</div>
+      <Chart slots={data.length} tick={tick} title={title}
+        fmt={fmtPct} yMax={1} total={false} height={120} markers={markers}
+        series={[{ key: "u", name: s.utilization, color: SHADES[0], values: data.map((p) => p.utilization), kind: "line" }]} />
+      <div className="muted small">{s.tokensBySection}</div>
+      <Chart slots={data.length} tick={tick} title={title}
+        height={200} markers={markers} total={false}
+        series={sections.map((sec, i) => ({ key: sec, name: sec, color: PALETTE[i % PALETTE.length], values: data.map((p) => p.sections[sec] ?? 0) }))} />
+    </div>
+  );
+}
+
+// ---------- tools ----------
+function Tools({ filter, fkey }: P) {
+  const tools = useAsync(() => api.statsTools(filter), [fkey]);
+  const toast = useToast();
+  const rows = tools.data ?? [];
+  const s = t.stats;
+  const calls = rows.reduce((a, r) => a + r.calls, 0);
+  const errors = rows.reduce((a, r) => a + r.errors, 0);
+  const truncated = rows.reduce((a, r) => a + r.truncation_rate * r.calls, 0);
+  const bySize = [...rows].sort((a, b) => b.avg_result_chars - a.avg_result_chars);
+  const bySlow = rows.filter((r) => r.p95_ms != null).sort((a, b) => b.p95_ms! - a.p95_ms!);
+  return (
+    <>
+      <Err e={tools.error} />
+      <div className="stat-grid">
+        <Stat label={s.colCalls} v={fmtInt(calls)} sub={s.toolsN(fmtInt(rows.length))} />
+        <Stat label={s.errorRate} v={calls ? fmtPct(errors / calls) : <NA />} sub={s.failed(fmtInt(errors))} strong={calls > 0 && errors / calls > 0.05} />
+        <Stat label={s.colTruncated} v={calls ? fmtPct(truncated / calls) : <NA />} sub={s.truncatedN(fmtInt(Math.round(truncated)))} />
+      </div>
+      <div className="grid3">
+        <div className="card">
+          <Head title={s.callsByTool}>
+            <div className="spacer" />
+            <div className="legend"><span><i style={{ background: SHADES[1] }} />{s.succeeded}</span><span><i style={{ background: SHADES[0] }} />{s.failedSeries}</span></div>
+          </Head>
+          <Bars fmt={fmtInt} data={rows.map((r) => ({
+            label: r.tool, value: r.calls,
+            display: r.errors ? `${fmtInt(r.calls)} (${fmtPct(r.error_rate)})` : fmtInt(r.calls),
+            parts: [{ name: s.succeeded, value: r.calls - r.errors, color: SHADES[1] }, { name: s.failedSeries, value: r.errors, color: SHADES[0] }],
+          }))} />
+        </div>
+        <div className="card">
+          <Head title={s.latency}>
+            <div className="spacer" />
+            <div className="legend"><span><i style={{ background: SHADES[0] }} />p50</span><span><i style={{ background: SHADES[2] }} />p95</span></div>
+          </Head>
+          <Bars fmt={fmtMs} data={bySlow.map((r) => ({
+            label: r.tool, value: r.p95_ms!, display: `${fmtMs(r.p50_ms)} / ${fmtMs(r.p95_ms)}`,
+            parts: [{ name: "p50", value: r.p50_ms ?? 0, color: SHADES[0] }, { name: "p95", value: r.p95_ms! - (r.p50_ms ?? 0), color: SHADES[2] }],
+          }))} />
+        </div>
+        <div className="card">
+          <Head title={s.resultSize} />
+          <Bars fmt={fmtChars} data={bySize.map((r) => ({ label: r.tool, value: r.avg_result_chars }))} />
+        </div>
+      </div>
+      <div className="card">
+        <Head title={s.allTools}>
+          <div className="spacer" />
+          <ExportButton table="tool_calls" filter={filter} toast={toast} />
+        </Head>
+        <Table rows={rows} cols={[
+          { h: s.colTool, f: (r) => r.tool },
+          { h: s.colCalls, f: (r) => fmtInt(r.calls), num: true },
+          { h: s.colErrors, f: (r) => `${fmtInt(r.errors)} (${fmtPct(r.error_rate)})`, num: true },
+          { h: "p50", f: (r) => opt(r.p50_ms, fmtMs), num: true },
+          { h: "p95", f: (r) => opt(r.p95_ms, fmtMs), num: true },
+          { h: s.colAvgArgs, f: (r) => fmtChars(r.avg_args_chars), num: true },
+          { h: s.colAvgResult, f: (r) => fmtChars(r.avg_result_chars), num: true },
+          { h: s.colMaxResult, f: (r) => fmtChars(r.max_result_chars), num: true },
+          { h: s.colTruncated, f: (r) => fmtPct(r.truncation_rate), num: true },
+        ]} />
+      </div>
+    </>
+  );
+}
+
+function ExportButton({ table, filter, toast }: { table: "requests" | "tool_calls"; filter: StatsFilter; toast: ReturnType<typeof useToast> }) {
+  const run = () => attempt(async () => toast.push({ title: t.stats.csvExported, body: await api.statsExportCsv(table, filter), kind: "info" }), toast.error);
+  return <button className="ghost" onClick={run}><Icon name="download" /> {table === "requests" ? t.stats.exportRequests : t.stats.exportTools}</button>;
+}
+
+// ---------- memory ----------
 function MemoryStatsView({ filter, fkey }: P) {
   const m = useAsync(() => api.statsMemory(filter), [fkey]);
   const d = m.data;
+  const s = t.stats;
+  const searches = d ? d.ops.filter((o) => o.op === "search_hit" || o.op === "search_miss").reduce((a, o) => a + o.n, 0) : 0;
   return (
     <>
       <Err e={m.error} />
       {d && (
         <>
-          <div className="kpis">
-            <Kpi label={t.stats.searchHitRate} v={fmtPct(d.search_hit_rate)} />
-            <Kpi label={t.stats.forgetRuns} v={String(d.forget_runs)} />
+          <div className="stat-grid">
+            <Stat label={s.memories} v={fmtInt(d.layers.reduce((a, [, n]) => a + n, 0))} />
+            <Stat label={s.searchHitRate} v={searches ? fmtPct(d.search_hit_rate) : <NA />} sub={s.searchesN(fmtInt(searches))} />
+            <Stat label={s.forgetRuns} v={fmtInt(d.forget_runs)} />
           </div>
           <div className="grid2">
-            <div className="card"><h4>{t.stats.perLayer}</h4><Bars data={d.layers.map(([l, n]) => ({ label: l, value: n }))} /></div>
-            <div className="card"><h4>{t.stats.operations}</h4><Bars data={d.ops.map((o) => ({ label: `${o.op}${o.layer ? `${t.common.sep}${o.layer}` : ""}`, value: o.n }))} /></div>
+            <div className="card"><Head title={s.perLayer} /><Bars fmt={fmtInt} data={d.layers.map(([l, n]) => ({ label: l, value: n }))} /></div>
+            <div className="card"><Head title={s.operations} /><Bars fmt={fmtInt} data={[...d.ops].sort((a, b) => b.n - a.n).map((o) => ({ label: `${o.op}${o.layer ? `${t.common.sep}${o.layer}` : ""}`, value: o.n }))} /></div>
           </div>
         </>
       )}
@@ -386,53 +695,91 @@ function MemoryStatsView({ filter, fkey }: P) {
   );
 }
 
+// ---------- requests ----------
 const PAGE = 100;
-function Requests({ filter, fkey }: P) {
+function Requests({ filter, fkey, bots, projects }: P) {
   const [offset, setOffset] = useState(0);
   const rows = useAsync(() => api.statsRequests(filter, PAGE, offset), [fkey, offset]);
   const [open, setOpen] = useState<RequestRow | null>(null);
   const detail = useAsync(() => (open ? api.statsRequestDetail(open.id) : Promise.resolve(null)), [open?.id]);
+  const toast = useToast();
+  const s = t.stats;
   return (
     <>
       <Err e={rows.error} />
-      <Table rows={rows.data ?? []} onRow={setOpen} cols={[
-        { h: t.stats.colWhen, f: (r) => fmtTime(r.ts) },
-        { h: t.stats.colKind, f: (r) => t.stats.threadKind[r.thread_kind] ?? r.thread_kind },
-        { h: t.stats.colModel, f: (r) => `${r.provider}/${r.model}` },
-        { h: t.stats.colStop, f: (r) => (r.error_kind ? <span className="tag bad">{r.error_kind}</span> : r.stop_reason) },
-        { h: t.stats.colIn, f: (r) => fmtNum(r.input_tokens), num: true },
-        { h: t.stats.colOut, f: (r) => fmtNum(r.output_tokens), num: true },
-        { h: t.stats.colCacheR, f: (r) => fmtNum(r.cache_read_tokens), num: true },
-        { h: t.stats.colCost, f: (r) => fmtUsd(r.cost_total), num: true },
-        { h: "TTFT", f: (r) => fmtMs(r.ttft_ms), num: true },
-        { h: t.stats.colDur, f: (r) => fmtMs(r.duration_ms), num: true },
-        { h: t.stats.colBreak, f: (r) => r.cache_break ?? "" },
-      ]} />
-      <div className="row end">
-        <button className="ghost" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}><Icon name="arrow-left" /> {t.stats.newer}</button>
-        <button className="ghost" disabled={(rows.data?.length ?? 0) < PAGE} onClick={() => setOffset(offset + PAGE)}>{t.stats.older} <Icon name="arrow-right" /></button>
+      <div className="card">
+        <Head title={s.tabs.requests}>
+          <div className="spacer" />
+          <ExportButton table="requests" filter={filter} toast={toast} />
+          <button className="ghost" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}><Icon name="arrow-left" /> {s.newer}</button>
+          <button className="ghost" disabled={(rows.data?.length ?? 0) < PAGE} onClick={() => setOffset(offset + PAGE)}>{s.older} <Icon name="arrow-right" /></button>
+        </Head>
+        <Table rows={rows.data ?? []} onRow={setOpen} cols={[
+          { h: s.colWhen, f: (r) => fmtTime(r.ts) },
+          { h: s.colKind, f: (r) => s.threadKind[r.thread_kind] ?? r.thread_kind },
+          { h: s.colModel, f: (r) => `${r.provider}/${r.model}` },
+          { h: s.colStop, f: (r) => (r.error_kind ? <span className="tag bad"><Icon name="exclamation" /> {s.errorKind[r.error_kind] ?? r.error_kind}</span> : r.stop_reason) },
+          { h: s.colIn, f: (r) => fmtNum(r.input_tokens), num: true },
+          { h: s.colOut, f: (r) => fmtNum(r.output_tokens), num: true },
+          { h: s.colCacheR, f: (r) => fmtNum(r.cache_read_tokens), num: true },
+          { h: s.colCost, f: (r) => fmtUsd(r.cost_total), num: true },
+          { h: "TTFT", f: (r) => opt(r.ttft_ms, fmtMs), num: true },
+          { h: s.colDur, f: (r) => fmtMs(r.duration_ms), num: true },
+          { h: s.colBreak, f: (r) => r.cache_break ?? "" },
+        ]} />
       </div>
       {open && (
         <div className="drawer">
-          <div className="row"><h3>{t.stats.requestN(open.id)}</h3><div className="spacer" /><button className="ghost" aria-label={t.common.close} title={t.common.close} onClick={() => setOpen(null)}><Icon name="cross" /></button></div>
+          <div className="row"><h3>{s.requestN(open.id)}</h3><div className="spacer" /><button className="ghost" aria-label={t.common.close} title={t.common.close} onClick={() => setOpen(null)}><Icon name="cross" /></button></div>
           <Err e={detail.error} />
           <dl className="kv">
-            {Object.entries(open).filter(([k]) => k !== "sections" && k !== "prefix_hashes").map(([k, v]) => (
-              <div key={k}><dt>{k}</dt><dd>{k === "ts" ? fmtTime(v as number) : String(v ?? "—")}</dd></div>
-            ))}
+            {([
+              [s.colWhen, fmtTime(open.ts)],
+              [s.colModel, `${open.provider}/${open.model}`],
+              ["API", open.api],
+              [s.colKind, s.threadKind[open.thread_kind] ?? open.thread_kind],
+              [s.colBot, open.bot_id == null ? <NA /> : bots.find((b) => b.id === open.bot_id)?.name ?? s.botN(String(open.bot_id))],
+              [s.colProject, open.project_id == null ? <NA /> : projects.find((x) => x.id === open.project_id)?.name ?? s.projectN(String(open.project_id))],
+              [s.colThread, opt(open.thread_id, String)],
+              [s.colEpoch, opt(open.epoch, String)],
+              [s.colStop, open.stop_reason],
+              [s.colError, open.error_kind ? `${s.errorKind[open.error_kind] ?? open.error_kind}${open.http_status ? ` (HTTP ${open.http_status})` : ""}` : t.common.none],
+              [s.colRetries, fmtInt(open.retries)],
+              ["TTFT", opt(open.ttft_ms, fmtMs)],
+              [s.colDur, fmtMs(open.duration_ms)],
+              [s.colWindow, fmtNum(open.context_window)],
+              [s.colCost, fmtUsd(open.cost_total)],
+              [s.withoutCache, fmtUsd(open.cost_no_cache)],
+              [s.colMissCost, fmtUsd(open.cache_miss_cost)],
+              [s.colBreak, open.cache_break ?? t.common.none],
+            ] as [string, ReactNode][]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
-          <h4>{t.stats.contextSections}</h4>
-          <Bars data={Object.entries(open.sections).map(([k, v]) => ({ label: k, value: v }))} />
-          <h4>{t.stats.prefixHashes}</h4>
-          <dl className="kv">{Object.entries(open.prefix_hashes).map(([k, v]) => <div key={k}><dt>{k}</dt><dd><code>{v.slice(0, 16)}</code></dd></div>)}</dl>
-          <h4>{t.stats.toolCalls}</h4>
-          <Table rows={detail.data?.[1] ?? []} cols={[
-            { h: t.stats.colTool, f: (r) => r.tool },
-            { h: t.stats.colDur, f: (r) => fmtMs(r.duration_ms), num: true },
-            { h: t.stats.colArgs, f: (r) => r.args_chars, num: true },
-            { h: t.stats.colResult, f: (r) => r.result_chars, num: true },
-            { h: "", f: (r) => [r.is_error && t.stats.error, r.truncated && t.stats.truncated].filter(Boolean).join(" ") },
+          <h4>{s.tokens}</h4>
+          <ShareBar segments={[
+            { key: "input", label: s.part.input, value: open.input_tokens, color: SHADES[0] },
+            { key: "output", label: s.part.output, value: open.output_tokens, color: SHADES[1] },
+            { key: "cacheRead", label: s.part.cacheRead, value: open.cache_read_tokens, color: SHADES[2] },
+            { key: "cacheWrite", label: s.part.cacheWrite, value: open.cache_write_tokens, color: SHADES[3] },
           ]} />
+          <h4>{s.cost}</h4>
+          <ShareBar fmt={fmtUsd} segments={[
+            { key: "input", label: s.part.input, value: open.cost_input, color: SHADES[0] },
+            { key: "output", label: s.part.output, value: open.cost_output, color: SHADES[1] },
+            { key: "cacheRead", label: s.part.cacheRead, value: open.cost_cache_read, color: SHADES[2] },
+            { key: "cacheWrite", label: s.part.cacheWrite, value: open.cost_cache_write, color: SHADES[3] },
+          ]} />
+          <h4>{s.contextSections}</h4>
+          <Bars data={Object.entries(open.sections).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, value: v }))} />
+          <h4>{s.toolCalls}</h4>
+          <Table rows={detail.data?.[1] ?? []} cols={[
+            { h: s.colTool, f: (r) => r.tool },
+            { h: s.colDur, f: (r) => fmtMs(r.duration_ms), num: true },
+            { h: s.colArgs, f: (r) => fmtChars(r.args_chars), num: true },
+            { h: s.colResult, f: (r) => fmtChars(r.result_chars), num: true },
+            { h: "", f: (r) => <>{r.is_error && <span className="tag bad"><Icon name="exclamation" /> {s.error}</span>}{r.truncated && <span className="tag">{s.truncated}</span>}</> },
+          ]} />
+          <h4>{s.prefixHashes}</h4>
+          <dl className="kv">{Object.entries(open.prefix_hashes).map(([k, v]) => <div key={k}><dt>{k}</dt><dd><code>{v.slice(0, 16)}</code></dd></div>)}</dl>
         </div>
       )}
     </>
