@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onCoreEvent, type CoreEvent } from "./api";
+import { locale, t } from "./i18n";
 
+// Number and date formats follow the UI language (`locale` is a live binding, read at call time).
+const nf = (o: Intl.NumberFormatOptions) => new Intl.NumberFormat(locale, o);
+const fixed = (digits: number): Intl.NumberFormatOptions => ({ minimumFractionDigits: digits, maximumFractionDigits: digits });
 export const fmtUsd = (v: number | null | undefined) =>
-  v == null ? "—" : v >= 100 ? `$${v.toFixed(0)}` : v >= 1 ? `$${v.toFixed(2)}` : `$${v.toFixed(4)}`;
+  v == null ? "—" : nf({ style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", ...fixed(v >= 100 ? 0 : v >= 1 ? 2 : 4) }).format(v);
+/** Compact counts: 1.2K / 3.4M in English, 1.2万 / 340万 in Japanese. */
 export const fmtNum = (v: number | null | undefined) =>
-  v == null ? "—" : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : `${Math.round(v * 100) / 100}`;
-export const fmtPct = (v: number | null | undefined) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
+  v == null ? "—" : Math.abs(v) >= 1e3 ? nf({ notation: "compact", maximumFractionDigits: 1 }).format(v) : nf({ maximumFractionDigits: 2, useGrouping: false }).format(v);
+export const fmtPct = (v: number | null | undefined) => (v == null ? "—" : nf({ style: "percent", ...fixed(1) }).format(v));
+const unit = (v: number, u: string, digits: number) => nf({ style: "unit", unit: u, unitDisplay: "narrow", ...fixed(digits) }).format(v);
 export const fmtMs = (v: number | null | undefined) =>
-  v == null ? "—" : v >= 3_600_000 ? `${(v / 3_600_000).toFixed(1)}h` : v >= 60_000 ? `${(v / 60_000).toFixed(1)}m` : v >= 1000 ? `${(v / 1000).toFixed(1)}s` : `${Math.round(v)}ms`;
-export const fmtTime = (ms: number | null | undefined) => (ms == null ? "—" : new Date(ms).toLocaleString());
+  v == null ? "—" : v >= 3_600_000 ? unit(v / 3_600_000, "hour", 1) : v >= 60_000 ? unit(v / 60_000, "minute", 1) : v >= 1000 ? unit(v / 1000, "second", 1) : unit(Math.round(v), "millisecond", 0);
+export const fmtTime = (ms: number | null | undefined) => (ms == null ? "—" : new Date(ms).toLocaleString(locale));
+export const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(locale);
 export const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e));
 /** Keeps the Enter that commits an IME conversion away from every handler (send, pick, implicit form submit).
  *  WebKit (the macOS Tauri webview) fires `compositionend` before that keydown, with `isComposing` false and
@@ -29,12 +36,16 @@ export function installImeEnterGuard() {
     true,
   );
 }
-/** "3h 12m", "4m 05s", "12s"; `ms` ≤ 0 is "now". */
-export const fmtCountdown = (ms: number) => {
-  if (ms <= 0) return "now";
-  const s = Math.round(ms / 1000);
+/** "3h 12m", "4m 05s", "12s" (in the UI language); `ms` ≤ 0 is "now". `minutes` drops the seconds. */
+export const fmtCountdown = (ms: number, minutes = false) => {
+  if (ms <= 0) return t.time.now;
+  if (minutes && ms < 60_000) return t.time.underMinute;
+  const s = minutes ? Math.floor(ms / 60_000) * 60 : Math.round(ms / 1000);
   const [d, h, m, sec] = [Math.floor(s / 86400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60];
-  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${String(sec).padStart(2, "0")}s` : `${sec}s`;
+  if (d) return t.time.days(d, h);
+  if (h) return t.time.hours(h, m);
+  if (m) return minutes ? t.time.minutesOnly(m) : t.time.minutes(m, String(sec).padStart(2, "0"));
+  return t.time.seconds(sec);
 };
 
 // ---------- theme ----------

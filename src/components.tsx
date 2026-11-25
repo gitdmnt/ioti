@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, onLoginUi, type BotStatus, type IssueState, type LoginUiEvent, type ModelInfo, type QuotaStatus, type RateLimitWindow, type UsageLimits } from "./api";
-import { errText, fmtCountdown, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useCoreEvent, useNow } from "./util";
+import { t } from "./i18n";
+import { errText, fmtCountdown, fmtDate, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useCoreEvent, useNow } from "./util";
 
 // ---------- toasts + confirm ----------
 // window.confirm is not available in the macOS webview, so confirmations are rendered here.
@@ -18,14 +19,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [question, setQuestion] = useState<{ message: string; resolve: (ok: boolean) => void } | null>(null);
   const next = useRef(0);
-  const push = (t: Omit<Toast, "id">) => {
+  const push = (toast: Omit<Toast, "id">) => {
     const id = ++next.current;
-    setToasts((ts) => [...ts, { ...t, id }]);
-    setTimeout(() => setToasts((ts) => ts.filter((x) => x.id !== id)), t.kind === "error" ? 9000 : 6000);
+    setToasts((ts) => [...ts, { ...toast, id }]);
+    setTimeout(() => setToasts((ts) => ts.filter((x) => x.id !== id)), toast.kind === "error" ? 9000 : 6000);
   };
   const api_ = useRef<ToastApi>({
     push,
-    error: (msg) => push({ title: "Error", body: msg, kind: "error" }),
+    error: (msg) => push({ title: t.common.error, body: msg, kind: "error" }),
     ask: (message) => new Promise((resolve) => setQuestion({ message, resolve })),
   });
   const answer = (ok: boolean) => {
@@ -36,26 +37,26 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastCtx.Provider value={api_.current}>
       {children}
       {question && (
-        <Modal title="Confirm" onClose={() => answer(false)}>
+        <Modal title={t.common.confirm} onClose={() => answer(false)}>
           <p className="pre">{question.message}</p>
           <div className="row end">
-            <button className="ghost" onClick={() => answer(false)}>Cancel</button>
-            <button className="danger" autoFocus onClick={() => answer(true)}>OK</button>
+            <button className="ghost" onClick={() => answer(false)}>{t.common.cancel}</button>
+            <button className="danger" autoFocus onClick={() => answer(true)}>{t.common.ok}</button>
           </div>
         </Modal>
       )}
       <div className="toasts">
-        {toasts.map((t) => (
+        {toasts.map((x) => (
           <div
-            key={t.id}
-            className={`toast ${t.kind}`}
+            key={x.id}
+            className={`toast ${x.kind}`}
             onClick={() => {
-              t.onClick?.();
-              setToasts((ts) => ts.filter((x) => x.id !== t.id));
+              x.onClick?.();
+              setToasts((ts) => ts.filter((y) => y.id !== x.id));
             }}
           >
-            <b><Icon name={t.kind === "error" ? "exclamation" : "bell"} /> {t.title}</b>
-            {t.body && <div className="pre">{t.body}</div>}
+            <b><Icon name={x.kind === "error" ? "exclamation" : "bell"} /> {x.title}</b>
+            {x.body && <div className="pre">{x.body}</div>}
           </div>
         ))}
       </div>
@@ -111,7 +112,7 @@ export function Avatar({ avatar, name, status, size = 32 }: { avatar: string; na
     <span
       className={`avatar ${status ?? ""}`}
       style={{ width: size, height: size, fontSize: size * 0.4, background: img ? undefined : `hsl(${nameHue(name)} 45% 42%)` }}
-      title={status ? `${name} · ${status}` : name}
+      title={status ? `${name} · ${t.botStatus[status]}` : name}
     >
       {img ? <img src={avatar} alt="" draggable={false} /> : initials(name)}
       {badge && <span className="avatar-status"><Icon name={badge} /></span>}
@@ -154,9 +155,9 @@ export function AvatarInput({ value, name, onChange }: { value: string; name: st
   // Read as a data URI: the CSP allows `data:` images but not `blob:`.
   const load = (file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) return toast.error(`${file.name} is not an image`);
+    if (!file.type.startsWith("image/")) return toast.error(t.avatar.notImage(file.name));
     const reader = new FileReader();
-    reader.onerror = () => toast.error(`Could not read ${file.name}`);
+    reader.onerror = () => toast.error(t.avatar.readFailed(file.name));
     reader.onload = () => {
       const im = new Image();
       im.onload = () => {
@@ -164,7 +165,7 @@ export function AvatarInput({ value, name, onChange }: { value: string; name: st
         setZoom(1);
         setCenter({ x: im.naturalWidth / 2, y: im.naturalHeight / 2 });
       };
-      im.onerror = () => toast.error(`Could not decode ${file.name}`);
+      im.onerror = () => toast.error(t.avatar.decodeFailed(file.name));
       im.src = reader.result as string;
     };
     reader.readAsDataURL(file);
@@ -201,17 +202,17 @@ export function AvatarInput({ value, name, onChange }: { value: string; name: st
             className="avatar-crop"
             width={AVATAR_PX}
             height={AVATAR_PX}
-            title="Drag to reposition"
+            title={t.avatar.dragToReposition}
             onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY }; }}
             onPointerMove={pan}
             onPointerUp={() => (drag.current = null)}
           />
           <div className="col">
-            <label className="check">Zoom <input type="range" min={1} max={5} step={0.01} value={zoom} onChange={(e) => setZoom(+e.target.value)} /></label>
-            <span className="muted small">Drag the image to reposition.</span>
+            <label className="check">{t.avatar.zoom} <input type="range" min={1} max={5} step={0.01} value={zoom} onChange={(e) => setZoom(+e.target.value)} /></label>
+            <span className="muted small">{t.avatar.dragHint}</span>
             <div className="row">
-              <button type="button" onClick={apply}><Icon name="check" /> Use image</button>
-              <button type="button" className="ghost" onClick={() => setImg(null)}>Cancel</button>
+              <button type="button" onClick={apply}><Icon name="check" /> {t.avatar.useImage}</button>
+              <button type="button" className="ghost" onClick={() => setImg(null)}>{t.common.cancel}</button>
             </div>
           </div>
         </>
@@ -220,10 +221,10 @@ export function AvatarInput({ value, name, onChange }: { value: string; name: st
           <Avatar avatar={value} name={name || "?"} size={64} />
           <div className="col">
             <div className="row">
-              <button type="button" onClick={() => fileInput.current?.click()}><Icon name="picture" /> Choose image…</button>
-              {isImageAvatar(value) && <button type="button" className="ghost danger" onClick={() => onChange("")}><Icon name="trash" /> Remove</button>}
+              <button type="button" onClick={() => fileInput.current?.click()}><Icon name="picture" /> {t.avatar.choose}</button>
+              {isImageAvatar(value) && <button type="button" className="ghost danger" onClick={() => onChange("")}><Icon name="trash" /> {t.common.remove}</button>}
             </div>
-            <span className="muted small">or drop an image here · cropped to a square, {AVATAR_PX} px</span>
+            <span className="muted small">{t.avatar.dropHint(AVATAR_PX)}</span>
           </div>
         </>
       )}
@@ -239,7 +240,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
       <div className={`modal ${wide ? "wide" : ""}`}>
         <div className="modal-head">
           <h3>{title}</h3>
-          <button className="ghost" onClick={onClose} aria-label="Close" title="Close"><Icon name="cross" /></button>
+          <button className="ghost" onClick={onClose} aria-label={t.common.close} title={t.common.close}><Icon name="cross" /></button>
         </div>
         {children}
       </div>
@@ -249,7 +250,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 
 // ---------- model picker ----------
 const modelMeta = (m: ModelInfo) =>
-  `ctx ${fmtNum(m.context_window)} · in ${fmtUsd(m.cost.input)}/M · out ${fmtUsd(m.cost.output)}/M · cache r ${fmtUsd(m.cost.cache_read)}/M`;
+  t.picker.meta(fmtNum(m.context_window), fmtUsd(m.cost.input), fmtUsd(m.cost.output), fmtUsd(m.cost.cache_read));
 
 /** Searchable model list in a viewport-clamped popover; ↑/↓ move, Enter picks, Esc closes.
  *  Lists chat models, or only image generation models with `kind="image"`. */
@@ -310,8 +311,8 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
       );
     };
     const outside = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!pop.current?.contains(t) && !btn.current?.contains(t)) setOpen(false);
+      const target = e.target as Node;
+      if (!pop.current?.contains(target) && !btn.current?.contains(target)) setOpen(false);
     };
     place();
     window.addEventListener("resize", place);
@@ -354,13 +355,13 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
         ref={btn}
         type="button"
         className="picker-btn"
-        title={value ?? "Change model"}
+        title={value ?? t.picker.change}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => e.key === "ArrowDown" && !open && (e.preventDefault(), setOpen(true))}
       >
-        <span className="ellipsis">{value || placeholder || "Select model"}</span> <Icon name="angle-small-down" />
+        <span className="ellipsis">{value || placeholder || t.picker.select}</span> <Icon name="angle-small-down" />
       </button>
       {open &&
         createPortal(
@@ -368,7 +369,7 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
             <div className="row">
               <input
                 autoFocus
-                placeholder="Search models…"
+                placeholder={t.picker.search}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 role="combobox"
@@ -376,19 +377,19 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
                 aria-controls={listId}
                 aria-activedescendant={results[active] ? `${listId}-${active}` : undefined}
               />
-              <select value={provider} onChange={(e) => setProvider(e.target.value)} title={provider || "All providers"}>
-                <option value="">All providers</option>
+              <select value={provider} onChange={(e) => setProvider(e.target.value)} title={provider || t.picker.allProviders}>
+                <option value="">{t.picker.allProviders}</option>
                 {providers?.map((p) => (
                   <option key={p}>{p}</option>
                 ))}
               </select>
             </div>
             <div className="row small">
-              <label className="check" title="Only providers with credentials in Settings, plus custom models"><input type="checkbox" checked={configured} onChange={(e) => setConfigured(e.target.checked)} /> configured</label>
-              {!kind && <label className="check"><input type="checkbox" checked={reasoning} onChange={(e) => setReasoning(e.target.checked)} /> reasoning</label>}
-              <label className="check" title={kind ? "Accepts reference images" : undefined}><input type="checkbox" checked={image} onChange={(e) => setImage(e.target.checked)} /> image input</label>
+              <label className="check" title={t.picker.configuredTitle}><input type="checkbox" checked={configured} onChange={(e) => setConfigured(e.target.checked)} /> {t.picker.configured}</label>
+              {!kind && <label className="check"><input type="checkbox" checked={reasoning} onChange={(e) => setReasoning(e.target.checked)} /> {t.picker.reasoning}</label>}
+              <label className="check" title={kind ? t.picker.referenceImages : undefined}><input type="checkbox" checked={image} onChange={(e) => setImage(e.target.checked)} /> {t.picker.imageInput}</label>
               <span className="spacer" />
-              <span className="muted">{results.length} shown</span>
+              <span className="muted">{t.picker.shown(results.length)}</span>
             </div>
             <div ref={list} id={listId} className="picker-list" role="listbox">
               {results.map((m, i) => (
@@ -404,15 +405,15 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
                 >
                   <div className="picker-line">
                     <b className="ellipsis">{m.name}</b>
-                    {m.custom && <span className="tag">custom</span>}
-                    {m.reasoning && <span className="tag">reasoning</span>}
-                    {m.input.includes("image") && <span className="tag">image</span>}
+                    {m.custom && <span className="tag">{t.picker.custom}</span>}
+                    {m.reasoning && <span className="tag">{t.picker.reasoning}</span>}
+                    {m.input.includes("image") && <span className="tag">{t.picker.image}</span>}
                   </div>
                   <div className="ellipsis muted small">{m.ref}</div>
                   <div className="ellipsis muted small">{modelMeta(m)}</div>
                 </div>
               ))}
-              {results.length === 0 && <div className="muted pad">{configured ? "No models for configured providers. Add credentials in Settings → providers, or untick \"configured\"." : "No models."}</div>}
+              {results.length === 0 && <div className="muted pad">{configured ? t.picker.noConfigured : t.picker.noModels}</div>}
             </div>
           </div>,
           document.body,
@@ -422,12 +423,7 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
 }
 
 // ---------- usage limits ----------
-const DIMENSION_LABEL: Record<RateLimitWindow["dimension"], string> = {
-  requests: "requests",
-  tokens: "tokens",
-  input_tokens: "input tokens",
-  output_tokens: "output tokens",
-};
+const dimensionLabel = (d: RateLimitWindow["dimension"]) => t.limits.dimension[d] ?? d;
 
 export function Meter({ fraction, width }: { fraction: number; width?: number }) {
   const level = fraction >= 0.9 ? "bad" : fraction >= 0.7 ? "warn" : "";
@@ -442,13 +438,13 @@ export function Meter({ fraction, width }: { fraction: number; width?: number })
 export function LimitRow({ w, now }: { w: RateLimitWindow; now: number }) {
   const used = w.stale ? null : w.used_fraction;
   return (
-    <div className={`limit-row ${w.stale ? "stale" : ""}`} title={`as of ${fmtTime(w.ts)}`}>
-      <span className="ellipsis">{DIMENSION_LABEL[w.dimension] ?? w.dimension}</span>
+    <div className={`limit-row ${w.stale ? "stale" : ""}`} title={t.limits.asOf(fmtTime(w.ts))}>
+      <span className="ellipsis">{dimensionLabel(w.dimension)}</span>
       <Meter fraction={used ?? 0} />
       <span className="num">{fmtPct(used)}</span>
-      <span className="ellipsis">{fmtNum(w.remaining)} / {fmtNum(w.limit)} left</span>
+      <span className="ellipsis">{t.limits.left(fmtNum(w.remaining), fmtNum(w.limit))}</span>
       <span className="ellipsis">
-        {w.stale ? <span className="tag" title={`Window reset at ${fmtTime(w.reset_at)}; no newer response yet`}>stale</span> : w.reset_at != null ? `resets in ${fmtCountdown(w.reset_at - now)}` : "—"}
+        {w.stale ? <span className="tag" title={t.limits.windowResetAt(fmtTime(w.reset_at))}>{t.limits.stale}</span> : w.reset_at != null ? t.limits.resetsIn(fmtCountdown(w.reset_at - now)) : "—"}
       </span>
     </div>
   );
@@ -462,21 +458,20 @@ const PROVIDER_LABEL: Record<string, string> = {
   "xai-oauth": "Grok",
 };
 export const providerLabel = (p: string) => PROVIDER_LABEL[p] ?? p;
-const WINDOW_LABEL: Record<string, string> = { "5h": "5 hours", weekly: "weekly" };
-const windowLabel = (w: string) => WINDOW_LABEL[w] ?? w;
+const windowLabel = (w: string) => t.limits.window[w] ?? w;
 
 /** Subscription quota window in the same row layout as `LimitRow`; a window that has reset since is dimmed. */
 export function QuotaRow({ q, now }: { q: QuotaStatus; now: number }) {
   const stale = q.stale || (q.resets_at != null && q.resets_at <= now);
   return (
-    <div className={`limit-row ${stale ? "stale" : ""}`} title={`as of ${fmtTime(q.ts)}${q.resets_at != null ? `\nresets ${fmtTime(q.resets_at)}` : ""}`}>
+    <div className={`limit-row ${stale ? "stale" : ""}`} title={`${t.limits.asOf(fmtTime(q.ts))}${q.resets_at != null ? `\n${t.limits.resetsAt(fmtTime(q.resets_at))}` : ""}`}>
       <span className="ellipsis">{windowLabel(q.window)}</span>
       <Meter fraction={stale ? 0 : q.used_fraction} />
       <span className="num">{stale ? "—" : fmtPct(q.used_fraction)}</span>
       <span className="ellipsis">
-        {stale ? "" : q.limited ? <span className="tag bad">limit reached</span> : q.exhausts_before_reset ? <span className="tag bad" title={`Exhausts ${fmtTime(q.exhausts_at)}`}>exhausts before reset</span> : q.burn_per_hour != null ? `${fmtPct(q.burn_per_hour)}/h` : ""}
+        {stale ? "" : q.limited ? <span className="tag bad">{t.limits.limitReached}</span> : q.exhausts_before_reset ? <span className="tag bad" title={t.limits.exhaustsAt(fmtTime(q.exhausts_at))}>{t.limits.exhaustsBeforeReset}</span> : q.burn_per_hour != null ? t.limits.perHour(fmtPct(q.burn_per_hour)) : ""}
       </span>
-      <span className="ellipsis">{stale ? <span className="tag" title={`Reset at ${fmtTime(q.resets_at)}; no newer snapshot yet`}>reset</span> : q.resets_at != null ? `resets in ${fmtCountdown(q.resets_at - now)}` : "—"}</span>
+      <span className="ellipsis">{stale ? <span className="tag" title={t.limits.resetAt(fmtTime(q.resets_at))}>{t.limits.reset}</span> : q.resets_at != null ? t.limits.resetsIn(fmtCountdown(q.resets_at - now)) : "—"}</span>
     </div>
   );
 }
@@ -491,7 +486,7 @@ export function useUsageLimits() {
 }
 
 /** `2h 10m`, `6d 4h`, `12m`: minute precision for a display refreshed every 30s. */
-const fmtLeft = (ms: number) => (ms < 60_000 ? "<1m" : fmtCountdown(Math.floor(ms / 60_000) * 60_000).replace(/ 00s$/, ""));
+const fmtLeft = (ms: number) => fmtCountdown(ms, true);
 
 /** Sidebar meters: the 5 hour and weekly windows of each subscription, always in view. */
 export function QuotaMeters({ onOpen }: { onOpen: () => void }) {
@@ -501,7 +496,7 @@ export function QuotaMeters({ onOpen }: { onOpen: () => void }) {
   const providers = [...new Set(rows.map((q) => q.provider))];
   if (providers.length === 0) return null;
   return (
-    <div className="quota-meters" role="button" tabIndex={0} title="Subscription limits (Stats)" onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
+    <div className="quota-meters" role="button" tabIndex={0} title={t.limits.metersTitle} onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
       {providers.map((p) => (
         <div key={p} className="quota-provider">
           <span className="muted small">{providerLabel(p)}</span>
@@ -509,10 +504,10 @@ export function QuotaMeters({ onOpen }: { onOpen: () => void }) {
             const stale = q.stale || (q.resets_at != null && q.resets_at <= now);
             const left = q.resets_at != null && !stale ? fmtLeft(q.resets_at - now) : "";
             return (
-              <div key={q.window} className={`quota-meter ${stale ? "stale" : ""}`} title={`${providerLabel(p)} ${windowLabel(q.window)}: ${stale ? "reset" : `${fmtPct(q.used_fraction)} used`}${left ? `, resets in ${left}` : ""}${q.limited ? " (limit reached)" : ""}`}>
-                <span>{q.window === "5h" ? "5h" : "wk"}</span>
+              <div key={q.window} className={`quota-meter ${stale ? "stale" : ""}`} title={`${providerLabel(p)} ${windowLabel(q.window)}: ${stale ? t.limits.reset : t.limits.used(fmtPct(q.used_fraction))}${left ? `, ${t.limits.resetsIn(left)}` : ""}${q.limited ? ` (${t.limits.limitReached})` : ""}`}>
+                <span>{t.limits.windowShort[q.window] ?? q.window}</span>
                 <Meter fraction={stale ? 0 : q.used_fraction} />
-                <span className="num">{stale ? "—" : q.limited ? "limit" : `${Math.round(q.used_fraction * 100)}%`}</span>
+                <span className="num">{stale ? "—" : q.limited ? t.limits.limitShort : `${Math.round(q.used_fraction * 100)}%`}</span>
                 <span className="num muted">{left}</span>
               </div>
             );
@@ -532,9 +527,9 @@ export function UsageBadge({ modelRef }: { modelRef: string }) {
   const quota = u.data?.quota.filter((q) => q.provider === provider && !q.stale && (q.resets_at == null || q.resets_at > now)) ?? [];
   const lines = [
     ...(rl?.windows ?? []).map((w) =>
-      `${DIMENSION_LABEL[w.dimension] ?? w.dimension}: ${w.stale ? "stale (window reset)" : `${fmtPct(w.used_fraction)} used, ${fmtNum(w.remaining)}/${fmtNum(w.limit)} left`}${!w.stale && w.reset_at != null ? `, resets in ${fmtCountdown(w.reset_at - now)}` : ""}`,
+      `${dimensionLabel(w.dimension)}: ${w.stale ? t.limits.staleWindow : t.limits.usedLeft(fmtPct(w.used_fraction), fmtNum(w.remaining), fmtNum(w.limit))}${!w.stale && w.reset_at != null ? `, ${t.limits.resetsIn(fmtCountdown(w.reset_at - now))}` : ""}`,
     ),
-    ...quota.map((q) => `quota ${q.window}: ${q.limited ? "limit reached" : `${fmtPct(q.used_fraction)} used`}${q.resets_at != null ? `, resets in ${fmtCountdown(q.resets_at - now)}` : ""}`),
+    ...quota.map((q) => `${t.limits.quota(windowLabel(q.window))}: ${q.limited ? t.limits.limitReached : t.limits.used(fmtPct(q.used_fraction))}${q.resets_at != null ? `, ${t.limits.resetsIn(fmtCountdown(q.resets_at - now))}` : ""}`),
   ];
   if (lines.length === 0) return null;
   const fractions = [
@@ -543,9 +538,9 @@ export function UsageBadge({ modelRef }: { modelRef: string }) {
   ];
   const max = fractions.length ? Math.max(...fractions) : null;
   return (
-    <span className="usage-badge" title={`Usage limits for ${modelRef}\n${lines.join("\n")}`}>
+    <span className="usage-badge" title={`${t.limits.badgeTitle(modelRef)}\n${lines.join("\n")}`}>
       <Icon name="tachometer-fast" />
-      {max == null ? <span className="muted">stale</span> : <><Meter fraction={max} /> {fmtPct(max)}</>}
+      {max == null ? <span className="muted">{t.limits.stale}</span> : <><Meter fraction={max} /> {fmtPct(max)}</>}
     </span>
   );
 }
@@ -570,19 +565,19 @@ export function LoginDialog() {
     setEv(null);
   };
   return (
-    <Modal title={`Login: ${ev.provider}`} onClose={close}>
+    <Modal title={t.login.title(ev.provider)} onClose={close}>
       {ev.type === "open_url" && (
         <p>
-          A browser window was opened to sign in. If it did not open, visit:
+          {t.login.browserOpened}
           <br />
           <a onClick={() => api.openLink(ev.url)} className="link break">{ev.url}</a>
         </p>
       )}
       {ev.type === "device_code" && (
         <div>
-          <p>Enter this code at <a className="link" onClick={() => api.openLink(ev.url)}>{ev.url}</a>:</p>
+          <p>{t.login.enterCodeBefore}<a className="link" onClick={() => api.openLink(ev.url)}>{ev.url}</a>{t.login.enterCodeAfter}</p>
           <div className="device-code">{ev.code}</div>
-          <button onClick={() => navigator.clipboard.writeText(ev.code)}><Icon name="copy" /> Copy code</button>
+          <button onClick={() => navigator.clipboard.writeText(ev.code)}><Icon name="copy" /> {t.login.copyCode}</button>
         </div>
       )}
       {ev.type === "prompt" && (
@@ -596,8 +591,8 @@ export function LoginDialog() {
           <p className="pre">{ev.message}</p>
           <input autoFocus value={value} onChange={(e) => setValue(e.target.value)} />
           <div className="row end">
-            <button type="button" className="ghost" onClick={close}>Cancel</button>
-            <button type="submit"><Icon name="check" /> Submit</button>
+            <button type="button" className="ghost" onClick={close}>{t.common.cancel}</button>
+            <button type="submit"><Icon name="check" /> {t.common.submit}</button>
           </div>
         </form>
       )}
@@ -620,7 +615,7 @@ export function Bars({ data, fmt = fmtNum }: { data: BarDatum[]; fmt?: (v: numbe
           <span className="bar-val">{fmt(d.value)}</span>
         </div>
       ))}
-      {data.length === 0 && <div className="muted">No data.</div>}
+      {data.length === 0 && <div className="muted">{t.common.noData}</div>}
     </div>
   );
 }
@@ -629,7 +624,7 @@ export interface Series { name: string; points: { x: number; y: number }[] }
 const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)"];
 export function LineChart({ series, height = 160, fmt = fmtNum }: { series: Series[]; height?: number; fmt?: (v: number) => string }) {
   const all = series.flatMap((s) => s.points);
-  if (all.length === 0) return <div className="muted">No data.</div>;
+  if (all.length === 0) return <div className="muted">{t.common.noData}</div>;
   const W = 600;
   const minX = Math.min(...all.map((p) => p.x));
   const maxX = Math.max(...all.map((p) => p.x));
@@ -655,7 +650,7 @@ export function LineChart({ series, height = 160, fmt = fmtNum }: { series: Seri
         {series.map((s, i) => (
           <span key={s.name}><i style={{ background: COLORS[i % COLORS.length] }} /> {s.name}</span>
         ))}
-        <span className="muted">{new Date(minX).toLocaleDateString()} – {new Date(maxX).toLocaleDateString()}</span>
+        <span className="muted">{t.common.range(fmtDate(minX), fmtDate(maxX))}</span>
       </div>
     </div>
   );
@@ -680,7 +675,7 @@ export function Table<T>({ rows, cols, onRow }: {
           ))}
         </tbody>
       </table>
-      {rows.length === 0 && <div className="muted pad">No rows.</div>}
+      {rows.length === 0 && <div className="muted pad">{t.common.noRows}</div>}
     </div>
   );
 }

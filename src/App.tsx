@@ -9,6 +9,7 @@ import { ForgetView } from "./views/Forget";
 import { StatsView, type StatsTab } from "./views/Stats";
 import { SettingsView } from "./views/Settings";
 import { TaskTray, TaskView } from "./views/TaskView";
+import { LANG_KEY, langPref, setLangPref, t, useLang, type LangPref } from "./i18n";
 import "./App.css";
 
 export type Route =
@@ -55,22 +56,22 @@ function Shell() {
       <nav className="sidebar">
         <div className="brand">my-harness</div>
         <div className="section">
-          <span><Icon name="robot" /> Bots</span>
-          <button className="ghost small" aria-label="New bot" title="New bot" onClick={() => setNewBot(true)}><Icon name="plus" /></button>
+          <span><Icon name="robot" /> {t.app.bots}</span>
+          <button className="ghost small" aria-label={t.app.newBot} title={t.app.newBot} onClick={() => setNewBot(true)}><Icon name="plus" /></button>
         </div>
         {bots.data?.map((b) => (
           <div key={b.id} className={`nav-item ${sel({ view: "bot", botId: b.id }) ? "active" : ""}`} onClick={() => setRoute({ view: "bot", botId: b.id })}>
             <Avatar avatar={b.avatar} name={b.name} status={b.status} size={26} />
             <div className="nav-text">
               <div>{b.name}</div>
-              <div className="muted small">{b.title || b.status}</div>
+              <div className="muted small">{b.title || t.botStatus[b.status]}</div>
             </div>
           </div>
         ))}
         {bots.error && <div className="error small">{bots.error}</div>}
         <div className="section">
-          <span><Icon name="folder" /> Projects</span>
-          <button className="ghost small" aria-label="New project" title="New project" onClick={() => setNewProject(true)}><Icon name="plus" /></button>
+          <span><Icon name="folder" /> {t.app.projects}</span>
+          <button className="ghost small" aria-label={t.app.newProject} title={t.app.newProject} onClick={() => setNewProject(true)}><Icon name="plus" /></button>
         </div>
         {projects.data?.map((p) => (
           <div key={p.id} className={`nav-item ${route.view === "board" && route.projectId === p.id ? "active" : ""}`} onClick={() => setRoute({ view: "board", projectId: p.id })}>
@@ -81,9 +82,9 @@ function Shell() {
         {projects.error && <div className="error small">{projects.error}</div>}
         <div className="spacer" />
         <QuotaMeters onOpen={() => setRoute({ view: "stats", tab: "limits & budgets" })} />
-        <div className={`nav-item ${route.view === "forget" ? "active" : ""}`} onClick={() => setRoute({ view: "forget" })}><Icon name="broom" /> Forget</div>
-        <div className={`nav-item ${route.view === "stats" ? "active" : ""}`} onClick={() => setRoute({ view: "stats" })}><Icon name="chart-histogram" /> Stats</div>
-        <div className={`nav-item ${route.view === "settings" ? "active" : ""}`} onClick={() => setRoute({ view: "settings" })}><Icon name="settings" /> Settings</div>
+        <div className={`nav-item ${route.view === "forget" ? "active" : ""}`} onClick={() => setRoute({ view: "forget" })}><Icon name="broom" /> {t.app.forget}</div>
+        <div className={`nav-item ${route.view === "stats" ? "active" : ""}`} onClick={() => setRoute({ view: "stats" })}><Icon name="chart-histogram" /> {t.app.stats}</div>
+        <div className={`nav-item ${route.view === "settings" ? "active" : ""}`} onClick={() => setRoute({ view: "settings" })}><Icon name="settings" /> {t.app.settings}</div>
       </nav>
       <main className="main">
         {route.view === "home" && <Home bots={bots.data ?? []} projects={projects.data ?? []} onNewBot={() => setNewBot(true)} onNewProject={() => setNewProject(true)} />}
@@ -97,12 +98,12 @@ function Shell() {
       </main>
       <TaskTray bots={bots.data ?? []} openTaskId={route.view === "task" ? route.taskId : null} onOpen={(taskId) => setRoute({ view: "task", taskId })} />
       {newBot && (
-        <Modal title="New bot" onClose={() => setNewBot(false)}>
+        <Modal title={t.app.newBot} onClose={() => setNewBot(false)}>
           <BotEditor onSaved={(b) => { setNewBot(false); bots.reload(); setRoute({ view: "bot", botId: b.id }); }} />
         </Modal>
       )}
       {newProject && (
-        <Modal title="New project" onClose={() => setNewProject(false)}>
+        <Modal title={t.app.newProject} onClose={() => setNewProject(false)}>
           <ProjectEditor bots={bots.data ?? []} onSaved={(p) => { setNewProject(false); projects.reload(); setRoute({ view: "board", projectId: p.id }); }} />
         </Modal>
       )}
@@ -115,17 +116,23 @@ function Home({ bots, projects, onNewBot, onNewProject }: { bots: Bot[]; project
   return (
     <div className="page">
       <h2>my-harness</h2>
-      <p className="muted">Persistent bots orchestrate their work as sub-agent tasks (top right) and consume project issues in git worktrees. Pick a bot or project from the sidebar.</p>
+      <p className="muted">{t.app.homeIntro}</p>
       <div className="row">
-        <button onClick={onNewBot}><Icon name="robot" /> New bot</button>
-        <button onClick={onNewProject}><Icon name="folder" /> New project</button>
+        <button onClick={onNewBot}><Icon name="robot" /> {t.app.newBot}</button>
+        <button onClick={onNewProject}><Icon name="folder" /> {t.app.newProject}</button>
       </div>
-      <p className="muted">{bots.length} bots · {projects.length} projects</p>
+      <p className="muted">{t.app.homeCounts(bots.length, projects.length)}</p>
     </div>
   );
 }
 
 export default function App() {
+  // Reading the language here re-renders the whole tree on a switch, so every `t.*` and formatter picks it up.
+  useLang();
+  useEffect(() => {
+    // The setting is the source of truth; localStorage only caches it for the first paint.
+    api.settingsGet<LangPref>(LANG_KEY).then((v) => v && v !== langPref() && setLangPref(v), () => {});
+  }, []);
   return (
     <ToastProvider>
       <Shell />
