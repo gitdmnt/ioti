@@ -180,7 +180,7 @@ Agent Skills の仕様に合わせる。
 | 4 | 外部 | `~/.claude/skills/` と `~/.agents/skills/` (既定で読む)。`~/.omp/agent/skills/` と `~/.codex/skills/` (設定で入れたとき) | 全部のボットとタスク | ロックされていなければ自動の仕組みも直す (7.3)。リンクのものは直せない |
 | 5 | 自動 | アプリデータの `skills-managed/project-<id>/`、`skills-managed/bot-<id>/` | project のものはその project のタスク、ボットのものはそのボットとそのタスク | 自動の仕組みと、ユーザー |
 
-- アプリデータは `~/Library/Application Support/com.naot.myharness/` である。
+- アプリデータは `~/Library/Application Support/<identifier>/` である。
 - 外部のディレクトリは、既定で `~/.claude/skills/` と `~/.agents/skills/` を読む (K2)。どのスキルも、画面で個別に無効にできる。`~/.claude/skills/synced/` は Claude Code が claude.ai から同期したものを置く予約済みの場所なので、読まず、書かない。
 - 自動のスキルの範囲は、project のあるタスクから作ったものは project、ないものはボットにする。記憶が project ごとに分かれているのと同じ考え方である。全部のボットで使いたいものは、ユーザーが画面で共通の場所へ移す (ユーザーのスキルになる)。
 - ボットが作業ディレクトリ (`bots/<id>/`) に持つファイルのツールで `bots/<id>/skills/` に書いたものは、ユーザーのスキルとして扱う。ユーザーが頼んで書かせたものだからである (Hermes も、表の会話で作ったものはユーザーのものとして扱う)。

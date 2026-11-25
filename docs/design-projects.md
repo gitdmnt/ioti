@@ -32,7 +32,7 @@ task #58 の成果物である。コードは変えていない。
 | tasks | 58 |
 | tasks のうち project_id を持つもの | 0 |
 
-タスクは 58 件すべてが Bot の作業ディレクトリ (`bots/<id>`) を cwd にして始まり、`bash` で `cd /Users/naot/programs/my-harness` してからリポジトリを触っている。
+タスクは 58 件すべてが Bot の作業ディレクトリ (`bots/<id>`) を cwd にして始まり、`bash` で `cd ~/programs/my-harness` してからリポジトリを触っている。
 `read` や `edit` は cwd の外を拒否するので、リポジトリのファイルは `bash` 経由でしか読めていない。この設計タスク自身もそうだった。
 つまり「project を指定したタスクが worktree を作らない」以前に、project がそもそも使われていない。
 タスクに project を割り当てる経路を Bot の手元に置くことが、worktree より先に要る。
@@ -71,7 +71,7 @@ omp (`pi-coding-agent/src`、18.22) を読んだ結果は次のとおりであ�
 
 ### 2.4 target の実測
 
-`/Users/naot/programs/my-harness/target` は 62 GB、ファイル数は 15 万である。
+`~/programs/my-harness/target` は 62 GB、ファイル数は 15 万である。
 内訳を見ると、依存 crate の成果物は合計 10 GB ほどで、残りの約 48 GB は workspace の crate (`harness-core` 21 GB、`my-harness` と `my-herness` 計 20 GB、`router` 4.6 GB、`herness-core` 2.6 GB) の古いハッシュの成果物だった。`harness-core` だけで 41 個のハッシュがある。
 つまりディスクを食っているのは依存ではなく、作り直すたびに溜まる workspace の古い成果物である。原因の調査と掃除は別のタスクで行う (5.8)。
 
@@ -331,7 +331,7 @@ init の手順は次のとおりにする。
 ### 5.1 場所とブランチ
 
 - ブランチ名は `harness/task-<task_id>` にする。
-- 置き場は、設定 `worktree_root` (既定 `~/Library/Caches/com.naot.myharness/wt`) の下の `<project_id>/<task_id>` にする。
+- 置き場は、設定 `worktree_root` (既定 `~/Library/Caches/<identifier>/wt`) の下の `<project_id>/<task_id>` にする。
 
 今の worker は `<アプリのデータ>/worktrees/` に置くが、そのパスは `Application Support` の空白を含み、ビルドスクリプトやシェルの引数で壊れやすい。
 リポジトリの中 (`<repo>/.worktrees/`) に置く案は、メインのチェックアウトで動く vite、cargo、grep が中を歩くのでやめる。
@@ -496,7 +496,7 @@ APFS でないボリュームでは `cp -c` が失敗するので、そのとき
 
 #### V0 の結果
 
-条件: cargo 1.100.0、rustc 1.100.0。本体の `target` は 21.7 GB、ファイル 29,743 個 (直前に掃除されていた)。本体で `cargo test --workspace` と `cargo clippy --workspace --all-targets -- -D warnings` を通して温めた。`cargo build --workspace` は本体では走らせず (動いているアプリのバイナリを置き換えないため)、`tauri dev` が本体で作った成果物をそのまま使った。worktree は `~/Library/Caches/com.naot.myharness/wt/v0` に作った。容量は、全部のファイルについて `getattrlist` の `ATTR_CMNEXT_PRIVATESIZE` (クローン元と共有していない分) を足して測った。S1 の容量の表示もこの方法で取れる。
+条件: cargo 1.100.0、rustc 1.100.0。本体の `target` は 21.7 GB、ファイル 29,743 個 (直前に掃除されていた)。本体で `cargo test --workspace` と `cargo clippy --workspace --all-targets -- -D warnings` を通して温めた。`cargo build --workspace` は本体では走らせず (動いているアプリのバイナリを置き換えないため)、`tauri dev` が本体で作った成果物をそのまま使った。worktree は `~/Library/Caches/<identifier>/wt/v0` に作った。容量は、全部のファイルについて `getattrlist` の `ATTR_CMNEXT_PRIVATESIZE` (クローン元と共有していない分) を足して測った。S1 の容量の表示もこの方法で取れる。
 
 表 1: コマンドごとに、クローンし直した `target` で 1 回ずつ走らせた。
 
@@ -542,7 +542,7 @@ APFS でないボリュームでは `cp -c` が失敗するので、そのとき
 
 ### 5.8 IOTI 自身を編集するタスク
 
-動いているアプリは、本体のチェックアウト (`/Users/naot/programs/my-harness`) から `bun run dev:manual` で起動した dev ビルドである。ファイルの監視はしていないので、本体のファイルが取り込みで変わっても、`reload` を呼ぶまでアプリは変わらない。
+動いているアプリは、本体のチェックアウト (`~/programs/my-harness`) から `bun run dev:manual` で起動した dev ビルドである。ファイルの監視はしていないので、本体のファイルが取り込みで変わっても、`reload` を呼ぶまでアプリは変わらない。
 
 - サブエージェントは worktree で検査 (`cargo fmt`、`clippy`、`test`、`bun run build`) を通す。UI の見た目は、今までどおりモックのブラウザのスクリーンショットで確かめる。
 - サブエージェントは `bun run reload` を呼ばない。`reload` が読むのは本体のソースで、自分の worktree の変更は映らない。`reload rust` はアプリごと再起動して、ほかのタスクのターンを中断する。
@@ -837,7 +837,7 @@ role は Bot のロール表の名前である。`slow` は強くて深いモデ
 | D7 | 衝突を誰が解くか | そのタスク自身が 2 回まで。だめならメインエージェントへ | 5.5 |
 | D8 | 取り込みの前の検査 | 固定の検査はしない。project ごとのフック (`post_create`、`pre_merge`、`post_merge`) と、Bot の CRUD ツール | 5.4、4 章 |
 | D9 | `target` の扱い | APFS クローン。`cargo test`、clippy、Tauri のビルドでの確認を最初の段階に入れる | 5.7、10 章の V0 |
-| D10 | worktree の置き場 | `~/Library/Caches/com.naot.myharness/wt` | 5.1 |
+| D10 | worktree の置き場 | `~/Library/Caches/<identifier>/wt` | 5.1 |
 | D11 | 上限 | なし。数と容量の表示と、個別の削除を作る | 5.6、6.2 |
 | D12 | worktree を消すタイミング | 取り込み済みで判断待ちがなくなったらすぐ | 5.6 |
 | D13 | 読むだけのタスク | `worktree: false` で本体を読む | 5.2 |
