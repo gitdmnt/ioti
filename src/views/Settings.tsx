@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, type Model, type NotificationKind } from "../api";
 import { Icon, ModelPicker, Table, useUi } from "../components";
 import { LANG_KEY, LANGS, langPref, setLangPref, t, type LangPref } from "../i18n";
+import { clearFocusLog, focusLogEnabled, focusLogText, onFocusLog, readFocusLog } from "../focuslog";
 import { attempt, fmtTime, fmtUsd, setThemePref, themePref, useAsync, type ThemePref } from "../util";
 import { UserMdEditor } from "./Persona";
 import { ProjectsSettings } from "./Projects";
@@ -440,7 +441,26 @@ function About() {
         <p>Uicons by <ExtLink href="https://www.flaticon.com/uicons">Flaticon</ExtLink></p>
         <p className="muted small">{t.settings.creditsOmp} <ExtLink href="https://github.com/can1357/oh-my-pi">github.com/can1357/oh-my-pi</ExtLink></p>
       </div>
+      {focusLogEnabled && <FocusLog />}
     </>
+  );
+}
+
+/** Dev builds: the focus record (src/focuslog.ts), newest first. */
+function FocusLog() {
+  const [entries, setEntries] = useState(readFocusLog);
+  useEffect(() => onFocusLog(() => setEntries(readFocusLog())), []);
+  const text = focusLogText([...entries].reverse());
+  return (
+    <div className="card form">
+      <h4>{t.settings.focusLog}</h4>
+      <p className="muted small">{t.settings.focusLogHint}</p>
+      <div className="row">
+        <button className="ghost" disabled={!entries.length} onClick={() => navigator.clipboard.writeText(text)}><Icon name="copy" /> {t.settings.focusLogCopy}</button>
+        <button className="ghost" disabled={!entries.length} onClick={clearFocusLog}><Icon name="trash" /> {t.settings.focusLogClear}</button>
+      </div>
+      {entries.length ? <pre className="small" style={{ maxHeight: 360, overflow: "auto", whiteSpace: "pre-wrap" }}>{text}</pre> : <p className="muted small">{t.settings.focusLogEmpty}</p>}
+    </div>
   );
 }
 

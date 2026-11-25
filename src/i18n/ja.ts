@@ -256,6 +256,11 @@ export const ja: Messages = {
     licenseText: "IOTI は MIT ライセンスで公開しています。",
     credits: "クレジット",
     creditsOmp: "一部は oh-my-pi (MIT) をもとにしています。",
+    focusLog: "フォーカスの記録（開発版）",
+    focusLogHint: "文字欄からフォーカスが外れるたびに、外れた先、その直前の操作やスクリプトの呼び出し、届いたイベントを記録します。打った文字は記録しません。外れたら、すぐあとにここを開いて写してください。",
+    focusLogCopy: "写す",
+    focusLogClear: "消す",
+    focusLogEmpty: "まだ記録はありません。",
     projects: {
       free: "worktree の置き場の空き",
       colName: "名前",

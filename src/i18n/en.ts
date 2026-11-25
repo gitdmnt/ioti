@@ -258,6 +258,11 @@ export const en = {
     licenseText: "IOTI is released under the MIT License.",
     credits: "Credits",
     creditsOmp: "Parts are derived from oh-my-pi (MIT).",
+    focusLog: "Focus record (dev build)",
+    focusLogHint: "Each time a text field loses the focus, this records where it went, the click, key or script call just before, and the events that arrived. Typed text is not recorded. When it happens, open this soon after and copy it.",
+    focusLogCopy: "Copy",
+    focusLogClear: "Clear",
+    focusLogEmpty: "Nothing recorded yet.",
     projects: {
       free: "Free space where worktrees live",
       colName: "name",
