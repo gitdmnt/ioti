@@ -408,19 +408,25 @@ LLM を使わずに機械が判定する無効化の条件である。
 - `task_create` の説明文に、呼び出した Bot のロールの一覧 (名前、モデル、effort) を入れる。ツールの定義はキャッシュされるプレフィックスに入るが、変わるのは Bot を編集したときだけなので許容した。
 - プロジェクトの worker とレビュアーは、リードの Bot の `default` ロールを使う。モデルは従来どおり `worker_model`、なければリードの Bot のモデルで、effort はリードの Bot の `default` の effort を付ける。リードの Bot がいないプロジェクトでは effort を付けない。忘却の呼び出しは `forget_model` か Bot のモデルのままで、ロールは使わない。
 - 以前のグローバルの設定 `model_roles` は、起動時の移行で各 Bot の表 (まだ表がない Bot) に写し、設定は消す。設定の「model roles」タブも消した。グローバルの `default` のモデルは写さない (各 Bot のモデルが `default` になる)。Bot のモデルと違うときは、それを引き継いでいたロール (`slow`、`smol`、`image` と、モデル未設定の独自ロール) にそのモデルを書き込み、解決結果が変わらないようにした。ただし、ロールを指定しないタスクは Bot のモデルで動くようになる。
-- effort は router の `StreamOptions.reasoning` (`low`、`medium`、`high`) で送る。provider ごとの扱いは次のとおりで、カタログで reasoning に対応しないモデルでは無視する。
+- effort は router の `StreamOptions.reasoning` で送る。段階は omp に合わせて `minimal`、`low`、`medium`、`high`、`xhigh`、`max` の6つで、この順に強い。保存する値は小文字の名前なので、以前の `low`、`medium`、`high` (`bots.model_roles` と `tasks.effort`) はそのまま読める。effort が未設定のときは、今までどおり何も送らない。omp の `off`、`inherit`、`auto` (毎ターン judge モデルが段階を選ぶ) は入れていない。
+- 段階の情報はカタログに入れた (`crates/router/src/thinking.rs`)。`scripts/dump-catalog.ts` が pi-catalog の `thinking` を、各行の `compat.thinking` (方式 `mode`、対応する段階 `efforts`、`default_level`、`effort_map`、`effort_budgets`、`effort_routing`、`supports_display`) に書き出す。Chat Completions と Responses のホストが持つ値の読み替え (`compat.reasoningEffortMap`) は `compat.reasoning_effort_map` に入れる。reasoning に対応するが effort の指定を受け付けないモデル (xAI の Grok 4 など) は、段階を空にして何も送らない。カタログに情報のないカスタムモデルは、`low`、`medium`、`high` の3段階とし、API ごとの従来の方式で送る。
+- 丸めは omp の `clampThinkingLevelForModel` と同じである。対応する段階ならそのまま使う。対応しない段階は、`effort_map` が対応する段階へ読み替えていて、その段階が読み替えなしで送られるならそれを使う。それ以外は、すぐ下の対応する段階へ下げる。下に段階がなければ、いちばん低い段階を使う。丸めは router の wire 層で、リクエストを組み立てるたびに行う (`thinking::Plan`)。
+- 段階ごとに別のモデル ID へ振り分けるモデル (Antigravity の `gemini-3-pro-high` など) は、effort を付けたときだけ `effort_routing` の ID を送る。
+- provider ごとの送り方は次のとおりである。表の値は丸めた後の段階に対するもので、テスト (`wire/thinking_tests.rs`) は omp 18.22 が同じ行に送る本文 (pi-ai の `onPayload` で取得) と照合した。
 
 | wire | effort の送り方 |
 |---|---|
-| Anthropic (adaptive のモデル) | `thinking: {type: adaptive}` と `output_config.effort` |
-| Anthropic (それ以外) | `thinking.budget_tokens` を 4,096、10,240、24,576 (max_tokens より 1,024 小さい値で頭打ち) |
-| OpenAI Responses、Codex | `reasoning.effort` |
-| Chat Completions | `reasoning_effort`。OpenRouter は `reasoning.effort`、qwen や zai などは thinking を有効にするだけ |
-| Gemini、Vertex、Gemini CLI | Gemini 3 は `thinkingLevel`、それ以前は `thinkingBudget` (2,048、8,192、24,576。pro は 32,768) |
-| Bedrock | `genai` の `ReasoningEffort` |
-| Ollama | 送らない |
+| Anthropic (`anthropic-adaptive`) | `thinking: {type: adaptive}` と `output_config.effort` (`effort_map` で読み替え、`minimal` は `low`、`adaptive` に読み替えるモデルは effort を付けない)。`supports_display` のモデル (Opus 4.7 以降) は `display: summarized` を付ける。max_tokens には下の予算を上乗せする |
+| Anthropic (`budget`、`anthropic-budget-effort`) | `thinking: {type: enabled, budget_tokens, display: summarized}`。予算は minimal から max の順に 1,024、4,096、8,192、16,384、32,768、32,768 で、max_tokens に上乗せする。max_tokens はモデルの上限まで上げて、予算の後に 4,000 トークン残す。残らなければ予算を削り、1,024 を下回れば thinking を付けない。`anthropic-budget-effort` (Opus 4.5) は `output_config.effort` も付ける |
+| OpenAI Responses、Azure、Codex | `reasoning.effort` (ホストの読み替え、次にモデルの `effort_map`、なければ段階の名前) |
+| Chat Completions | 同じ値を `reasoning_effort` で送る。OpenRouter と `openrouter` 方言は `reasoning.effort`、zai 方言は `thinking: {type: enabled}` と `reasoning_effort`、kimi 方言は `thinking: {type: enabled, effort}`、qwen 方言は `enable_thinking`、qwen-chat-template 方言は `chat_template_kwargs.enable_thinking` |
+| Gemini、Vertex | `thinkingLevel` のモデルは `MINIMAL`、`LOW`、`MEDIUM`、`HIGH`、`xhigh` (`max` は `HIGH`)。予算のモデルはカタログの `effort_budgets`、なければ -1 (動的)。maxOutputTokens に thinking の分を上乗せする |
+| Gemini CLI、Antigravity | Gemini と同じ。予算のモデルはカタログの予算、なければ 1,024、4,096、8,192、16,384、24,575、32,768 |
+| Bedrock | `genai` の `ReasoningEffort`。予算のモデルは `Budget` (1,024、2,048、8,192、16,384、16,384、32,768)、adaptive と effort のモデルは段階の名前 |
+| Ollama | `think` を `low`、`medium`、`high`、`max` で送る (`minimal` は `low`、`xhigh` は `high`)。未設定なら従来どおり `think: false` |
 
-- 裏で走る LLM 呼び出しのうち、更新パス、`invalidate_note` の判定、統合は、その Bot の `smol` のモデルと effort を使う。どれも独自のプロンプトで、Bot のキャッシュを共有しないためである。統合では `memory_model` を設定するとモデルだけを上書きする。effort を付けるときは、答えの上限に thinking の分 (low 4,096、medium 10,240、high 24,576) を足した max_tokens にする (`roles::background_opts`)。圧縮は温まったプレフィックスのキャッシュを再利用するので、ターンのモデルのままにした。
+- UI：Bot の編集画面のロールの表で、effort の選択肢をそのロールのモデルが対応する段階だけにする (`catalog_get` が返す `efforts`)。保存済みの値がモデルの対応しない段階なら、その値も「丸めて送る」と添えて残す。
+- 裏で走る LLM 呼び出しのうち、更新パス、`invalidate_note` の判定、統合は、その Bot の `smol` のモデルと effort を使う。どれも独自のプロンプトで、Bot のキャッシュを共有しないためである。統合では `memory_model` を設定するとモデルだけを上書きする。effort を付けるときは、答えの上限に Anthropic の予算 (上の表) を足した max_tokens にする (`roles::background_opts`)。Anthropic と Gemini は router も予算を上乗せするので二重になるが、上限が大きくなるだけで害はない。OpenAI 系は reasoning のトークンが上限に含まれるので、ここで足す分が要る。圧縮は温まったプレフィックスのキャッシュを再利用するので、ターンのモデルのままにした。
 - 忘却：`tasks.role` と `bots.model_roles` のロール名はユーザーが付けた設定の名前、effort は列挙値で、会話の本文を含まないので忘却の対象にしない。
 
 #### タスク
@@ -434,7 +440,9 @@ LLM を使わずに機械が判定する無効化の条件である。
 - [x] Bot 自身のターンと、リードの Bot がいるプロジェクトの worker に `default` の effort を付ける
 - [x] 裏で走る呼び出し (更新パス、`invalidate_note` の判定、統合) に `smol` の effort を渡す
 - [x] M8 で `image` ロールを画像生成 (`image_generate`) のモデルに使う。アバター生成の UI はまだない
-- [ ] 実際のプロバイダでの確認 (特に Anthropic の adaptive thinking と Codex の reasoning effort)
+- [x] effort の段階を omp に合わせて6つに広げ、モデルごとの段階と丸めをカタログから行う (`thinking.rs`)。UI はモデルが対応する段階だけを出す
+- [ ] 実際のプロバイダでの確認 (特に Anthropic の adaptive thinking、`xhigh` と `max`、`display`、Codex の reasoning effort、Antigravity の段階ごとのモデル ID)
+- [ ] omp の `auto` (毎ターン judge モデルが段階を選ぶ)
 
 ### M12 ユーザーへのレポート
 
