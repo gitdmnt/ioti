@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { api, type Report, type ReportAnswers, type ReportItem, type ReportNotes, type ReportSection } from "../api";
 import { Icon, useToast } from "../components";
+import { t } from "../i18n";
 import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
 import { Md } from "./Transcript";
 
@@ -30,12 +31,12 @@ export function ReportsView({ botId, onOpenTask }: { botId: number; onOpenTask: 
     <div className="page reports">
       {list.error && <div className="error">{list.error}</div>}
       {list.data && open.length === 0 && (
-        <p className="muted"><Icon name="memo-circle-check" /> No open reports. When this bot or its tasks need your decision, a report shows up here.</p>
+        <p className="muted"><Icon name="memo-circle-check" /> {t.reports.noneOpen}</p>
       )}
       {open.map((r, n) => <ReportCard key={r.id} report={r} initiallyOpen={n === 0} onOpenTask={onOpenTask} />)}
       {closed.length > 0 && (
         <>
-          <h4 className="muted reports-history">History</h4>
+          <h4 className="muted reports-history">{t.reports.history}</h4>
           {closed.map((r) => <ReportCard key={r.id} report={r} initiallyOpen={false} onOpenTask={onOpenTask} />)}
         </>
       )}
@@ -52,9 +53,9 @@ function ReportCard({ report: r, initiallyOpen, onOpenTask }: { report: Report; 
       <summary>
         <Icon name={icon} />
         <b className="ellipsis grow">{r.title}</b>
-        {isOpen && r.items.length > 0 && <span className="tag">{pending} decision{pending === 1 ? "" : "s"}</span>}
-        {!isOpen && <span className="muted small">{r.status}</span>}
-        <span className="muted small nowrap" title={isOpen ? "last updated" : r.status}>{fmtTime(isOpen ? r.updated_at : r.answered_at)}</span>
+        {isOpen && r.items.length > 0 && <span className="tag">{t.reports.decisions(pending)}</span>}
+        {!isOpen && <span className="muted small">{t.reports.status[r.status]}</span>}
+        <span className="muted small nowrap" title={isOpen ? t.reports.lastUpdated : t.reports.status[r.status]}>{fmtTime(isOpen ? r.updated_at : r.answered_at)}</span>
       </summary>
       {r.sections.map((s) => <SectionView key={s.id} s={s} onOpenTask={onOpenTask} />)}
       {isOpen ? <ReportForm report={r} /> : <Answers items={r.items} />}
@@ -68,7 +69,7 @@ function SectionView({ s, onOpenTask }: { s: ReportSection; onOpenTask: (taskId:
     <section className="report-section">
       {s.body && <Md text={s.body} />}
       <div className="report-byline muted small">
-        {s.task_id != null ? <a className="link" onClick={() => onOpenTask(s.task_id!)}>task #{s.task_id}</a> : "bot"} · {fmtTime(s.created_at)}
+        {s.task_id != null ? <a className="link" onClick={() => onOpenTask(s.task_id!)}>{t.reports.taskRef(s.task_id)}</a> : t.reports.byBot} · {fmtTime(s.created_at)}
       </div>
     </section>
   );
@@ -96,7 +97,7 @@ function ReportForm({ report: r }: { report: Report }) {
   };
   const dismiss = () =>
     toast
-      .ask(`Dismiss report "${r.title}"${r.items.length ? " without answering" : ""}?`)
+      .ask(t.reports.confirmDismiss(r.title, r.items.length > 0))
       .then((ok) => ok && attempt(() => api.reportDismiss(r.id), toast.error));
 
   return (
@@ -115,8 +116,8 @@ function ReportForm({ report: r }: { report: Report }) {
         <div key={it.id} className="report-item">
           <div className="report-q">
             <span className="muted">{n + 1}.</span> {it.question}
-            {it.required ? <span className="error" title="required"> *</span> : <span className="muted small"> (optional)</span>}
-            {it.task_id != null && <span className="muted small"> · task #{it.task_id}</span>}
+            {it.required ? <span className="error" title={t.reports.required}> *</span> : <span className="muted small">{t.reports.optional}</span>}
+            {it.task_id != null && <span className="muted small"> · {t.reports.taskRef(it.task_id)}</span>}
           </div>
           {it.context && <div className="muted small">{it.context}</div>}
           <ItemField item={it} value={values[it.id]} onChange={(v) => set(it.id, v)} note={notes[it.id] ?? ""} onNote={(v) => setNote(it.id, v)} />
@@ -124,12 +125,12 @@ function ReportForm({ report: r }: { report: Report }) {
       ))}
       <div className="row">
         <span className="muted small">
-          {r.items.length ? `${missing.length ? `${missing.length} required left · ` : ""}Ctrl+Enter to submit` : "Nothing to decide"}
+          {r.items.length ? `${missing.length ? `${t.reports.requiredLeft(missing.length)} · ` : ""}${t.reports.submitHint}` : t.reports.nothingToDecide}
         </span>
         <span className="spacer" />
-        <button type="button" className="ghost" onClick={dismiss}><Icon name="cross-circle" /> Dismiss</button>
+        <button type="button" className="ghost" onClick={dismiss}><Icon name="cross-circle" /> {t.reports.dismiss}</button>
         <button type="submit" disabled={busy || missing.length > 0}>
-          {r.items.length ? <><Icon name="paper-plane" /> Submit answers</> : <><Icon name="check-circle" /> Mark as read</>}
+          {r.items.length ? <><Icon name="paper-plane" /> {t.reports.submitAnswers}</> : <><Icon name="check-circle" /> {t.reports.markRead}</>}
         </button>
       </div>
     </form>
@@ -140,7 +141,7 @@ function ItemField({ item: it, value, onChange, note, onNote }: {
   item: ReportItem; value: string | string[] | undefined; onChange: (v: string | string[]) => void; note: string; onNote: (v: string) => void;
 }) {
   if (it.kind === "text")
-    return <textarea rows={2} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} placeholder="Your answer…" />;
+    return <textarea rows={2} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} placeholder={t.reports.yourAnswer} />;
   const multi = it.kind === "multi_choice";
   const picked = multi ? ((value as string[]) ?? []) : [value as string];
   return (
@@ -155,8 +156,8 @@ function ItemField({ item: it, value, onChange, note, onNote }: {
             // A second click on the chosen radio clears it, so free text alone can answer ("other").
             onClick={() => !multi && picked.includes(o) && onChange("")}
           />
-          <span>{o}</span>
-          {it.recommended === o && <span className="report-rec" title="recommended"><Icon name="star" /> recommended</span>}
+          <span>{optionLabel(it, o)}</span>
+          {it.recommended === o && <span className="report-rec" title={t.reports.recommended}><Icon name="star" /> {t.reports.recommended}</span>}
         </label>
       ))}
       <NoteField value={note} onChange={onNote} />
@@ -180,15 +181,18 @@ function NoteField({ value, onChange }: { value: string; onChange: (v: string) =
       rows={1}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      placeholder="Other, or a note…"
-      title="Free text: answers on its own (other) or adds to the chosen option"
+      placeholder={t.reports.notePlaceholder}
+      title={t.reports.noteTitle}
     />
   );
 }
 
+/** yes_no options stay "yes"/"no" on the wire (the bot reads them); only their label is translated. */
+const optionLabel = (it: ReportItem, o: string) => (it.kind === "yes_no" && (o === "yes" || o === "no") ? t.common[o] : o);
+
 const shown = (it: ReportItem) => {
   if (it.answer == null) return null;
-  if (it.kind !== "multi_choice") return it.answer;
+  if (it.kind !== "multi_choice") return optionLabel(it, it.answer);
   try {
     return (JSON.parse(it.answer) as string[]).join(", ");
   } catch {
@@ -206,10 +210,10 @@ function Answers({ items }: { items: ReportItem[] }) {
           <div key={it.id}>
             <dt>{it.question}</dt>
             <dd>
-              {picked ?? (it.note == null && <span className="muted">no answer</span>)}
+              {picked ?? (it.note == null && <span className="muted">{t.reports.noAnswer}</span>)}
               {it.note != null && (
                 <div className="report-answer-note">
-                  <span className="muted">{picked == null ? "Other: " : "Note: "}</span>
+                  <span className="muted">{picked == null ? t.reports.other : t.reports.note}</span>
                   {it.note}
                 </div>
               )}

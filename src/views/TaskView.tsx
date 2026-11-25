@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { api, isTaskActive, type Bot, type Project, type Task, type TaskStatus } from "../api";
 import { Avatar, Icon, useToast } from "../components";
+import { t } from "../i18n";
 import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
 import { Composer, ThreadLog } from "./Transcript";
 
@@ -18,13 +19,13 @@ const COLLAPSED_KEY = "taskTrayCollapsed";
 
 function StatusIcon({ status }: { status: TaskStatus }) {
   return (
-    <span className={`task-status ${status}`} title={status}>
+    <span className={`task-status ${status}`} title={t.taskStatus[status]}>
       {status === "thinking" || status === "working" ? <span className="spinner" /> : <Icon name={STATUS_ICON[status]} />}
     </span>
   );
 }
 
-const elapsed = (t: Task, now: number) => fmtCountdown((t.finished_at ?? now) - t.created_at);
+const elapsed = (tk: Task, now: number) => fmtCountdown((tk.finished_at ?? now) - tk.created_at);
 
 /** Active first, then newest. */
 const byActivity = (a: Task, b: Task) => Number(isTaskActive(b.status)) - Number(isTaskActive(a.status)) || b.created_at - a.created_at;
@@ -35,7 +36,7 @@ function useTasks(botId: number | null) {
   useCoreEvent((e) => {
     if (e.type !== "task_changed" || (botId != null && e.bot_id !== botId)) return;
     api.taskGet(e.task_id).then(
-      (t) => list.setData((ts) => [t, ...(ts ?? []).filter((x) => x.id !== t.id)].sort(byActivity)),
+      (tk) => list.setData((ts) => [tk, ...(ts ?? []).filter((x) => x.id !== tk.id)].sort(byActivity)),
       // Gone (bot deleted): drop it.
       () => list.setData((ts) => ts && ts.filter((x) => x.id !== e.task_id)),
     );
@@ -65,7 +66,7 @@ function TaskRow({ task, bot, now, selected, onOpen }: { task: Task; bot?: Bot; 
             {task.status === "working" && task.activity && <Icon name="tools" />} {detail}
           </div>
         )}
-        <div className="muted small ellipsis" title={`role ${task.role ?? "-"} · ${task.model} · effort ${task.effort ?? "default"}`}>
+        <div className="muted small ellipsis" title={t.task.roleLine(task.role ?? "-", task.model, task.effort ?? t.common.default)}>
           {task.role && <>{task.role} · </>}{task.model.split("/").pop()}{task.effort && <> · {task.effort}</>}
         </div>
         {task.percent != null && <Progress percent={task.percent} />}
@@ -79,10 +80,10 @@ export function TaskTray({ bots, openTaskId, onOpen }: { bots: Bot[]; openTaskId
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   const tasks = useTasks(null);
   const now = useNow();
-  const botOf = (t: Task) => bots.find((b) => b.id === t.bot_id);
+  const botOf = (tk: Task) => bots.find((b) => b.id === tk.bot_id);
   // Rows of deleted bots are hidden until the next reload drops them.
-  const shown = (tasks.data ?? []).filter((t) => botOf(t) && (isTaskActive(t.status) || now - (t.finished_at ?? t.updated_at) < RECENT_MS));
-  const activeCount = shown.filter((t) => isTaskActive(t.status)).length;
+  const shown = (tasks.data ?? []).filter((tk) => botOf(tk) && (isTaskActive(tk.status) || now - (tk.finished_at ?? tk.updated_at) < RECENT_MS));
+  const activeCount = shown.filter((tk) => isTaskActive(tk.status)).length;
   const toggle = () => {
     localStorage.setItem(COLLAPSED_KEY, collapsed ? "0" : "1");
     setCollapsed(!collapsed);
@@ -91,7 +92,7 @@ export function TaskTray({ bots, openTaskId, onOpen }: { bots: Bot[]; openTaskId
   if (collapsed)
     return (
       <aside className="task-tray collapsed">
-        <button className={`task-pill ${activeCount ? "busy" : ""}`} onClick={toggle} title="Show tasks">
+        <button className={`task-pill ${activeCount ? "busy" : ""}`} onClick={toggle} title={t.task.showTasks}>
           {activeCount ? <span className="spinner" /> : <Icon name="list-check" />} {activeCount}
         </button>
       </aside>
@@ -99,14 +100,14 @@ export function TaskTray({ bots, openTaskId, onOpen }: { bots: Bot[]; openTaskId
   return (
     <aside className="task-tray">
       <div className="task-tray-head">
-        <Icon name="list-check" /> <b>Tasks</b> <span className="muted small">{activeCount} active</span>
+        <Icon name="list-check" /> <b>{t.task.tasks}</b> <span className="muted small">{t.task.active(activeCount)}</span>
         <div className="spacer" />
-        <button className="ghost small" onClick={toggle} title="Collapse" aria-label="Collapse tasks"><Icon name="angle-double-right" /></button>
+        <button className="ghost small" onClick={toggle} title={t.task.collapse} aria-label={t.task.collapseTasks}><Icon name="angle-double-right" /></button>
       </div>
       <div className="task-tray-list">
         {tasks.error && <div className="error small">{tasks.error}</div>}
-        {shown.map((t) => <TaskRow key={t.id} task={t} bot={botOf(t)} now={now} selected={t.id === openTaskId} onOpen={() => onOpen(t.id)} />)}
-        {shown.length === 0 && <div className="muted small pad">No tasks right now. Bots delegate work here.</div>}
+        {shown.map((tk) => <TaskRow key={tk.id} task={tk} bot={botOf(tk)} now={now} selected={tk.id === openTaskId} onOpen={() => onOpen(tk.id)} />)}
+        {shown.length === 0 && <div className="muted small pad">{t.task.noneNow}</div>}
       </div>
     </aside>
   );
@@ -119,8 +120,8 @@ export function BotTasks({ botId, onOpen }: { botId: number; onOpen: (taskId: nu
   return (
     <div className="page">
       {tasks.error && <div className="error">{tasks.error}</div>}
-      {tasks.data?.map((t) => <TaskRow key={t.id} task={t} now={now} onOpen={() => onOpen(t.id)} />)}
-      {tasks.data?.length === 0 && <p className="muted">No tasks yet. This bot delegates work to sub-agent tasks; they show up here.</p>}
+      {tasks.data?.map((tk) => <TaskRow key={tk.id} task={tk} now={now} onOpen={() => onOpen(tk.id)} />)}
+      {tasks.data?.length === 0 && <p className="muted">{t.task.noneYet}</p>}
     </div>
   );
 }
@@ -135,48 +136,48 @@ export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number
   });
 
   if (task.error) return <div className="page error">{task.error}</div>;
-  const t = task.data;
-  if (!t) return <div className="page muted">Loading…</div>;
-  const bot = bots.find((b) => b.id === t.bot_id);
-  const project = projects.find((p) => p.id === t.project_id);
-  const active = isTaskActive(t.status);
+  const tk = task.data;
+  if (!tk) return <div className="page muted">{t.common.loading}</div>;
+  const bot = bots.find((b) => b.id === tk.bot_id);
+  const project = projects.find((p) => p.id === tk.project_id);
+  const active = isTaskActive(tk.status);
 
   return (
     <div className="task-view">
       <header className="view-head">
         <div className="head-title">
-          <h2 className="ellipsis" title={t.title}><StatusIcon status={t.status} /> {t.title}</h2>
+          <h2 className="ellipsis" title={tk.title}><StatusIcon status={tk.status} /> {tk.title}</h2>
           <div className="muted small ellipsis">
-            {t.status}
-            {t.status === "working" && t.activity && <> · <Icon name="tools" /> {t.activity}</>}
-            {t.note && <> · {t.note}</>}
+            {t.taskStatus[tk.status]}
+            {tk.status === "working" && tk.activity && <> · <Icon name="tools" /> {tk.activity}</>}
+            {tk.note && <> · {tk.note}</>}
           </div>
         </div>
         {bot && (
-          <button className="ghost" onClick={() => onOpenBot(bot.id)} title={`Back to ${bot.name}`}>
+          <button className="ghost" onClick={() => onOpenBot(bot.id)} title={t.task.backTo(bot.name)}>
             <Avatar avatar={bot.avatar} name={bot.name} status={bot.status} size={22} /> {bot.name}
           </button>
         )}
-        {t.role && <span className="tag" title="model role"><Icon name="user-gear" /> {t.role}</span>}
-        <span className="tag" title="model">{t.model}</span>
-        <span className="tag" title="reasoning effort"><Icon name="brain" /> {t.effort ?? "default"}</span>
-        <span className="tag" title="working directory"><Icon name="folder" /> {project ? project.name : "bot workspace"}</span>
-        <span className="muted small" title="elapsed"><Icon name="clock" /> {elapsed(t, now)}</span>
-        {t.percent != null && <Progress percent={t.percent} />}
+        {tk.role && <span className="tag" title={t.task.modelRole}><Icon name="user-gear" /> {tk.role}</span>}
+        <span className="tag" title={t.task.model}>{tk.model}</span>
+        <span className="tag" title={t.task.effort}><Icon name="brain" /> {tk.effort ?? t.common.default}</span>
+        <span className="tag" title={t.task.workingDir}><Icon name="folder" /> {project ? project.name : t.task.botWorkspace}</span>
+        <span className="muted small" title={t.task.elapsed}><Icon name="clock" /> {elapsed(tk, now)}</span>
+        {tk.percent != null && <Progress percent={tk.percent} />}
         <div className="spacer" />
         {active && (
-          <button className="danger" onClick={() => attempt(() => api.taskCancel(t.id), toast.error)}><Icon name="stop-circle" /> Cancel</button>
+          <button className="danger" onClick={() => attempt(() => api.taskCancel(tk.id), toast.error)}><Icon name="stop-circle" /> {t.common.cancel}</button>
         )}
       </header>
       <details className="card instruction" open>
-        <summary className="muted small">Instruction</summary>
-        <div className="pre">{t.instruction}</div>
+        <summary className="muted small">{t.task.instruction}</summary>
+        <div className="pre">{tk.instruction}</div>
       </details>
       <div className="chat">
-        <ThreadLog threadId={t.thread_id} />
+        <ThreadLog threadId={tk.thread_id} />
         <Composer
-          placeholder={active ? "Instruct this sub-agent (interrupts its current turn)…" : "Instruct this sub-agent (reopens the task)…"}
-          onSend={(text) => attempt(() => api.taskSend(t.id, text), toast.error)}
+          placeholder={active ? t.task.instructActive : t.task.instructDone}
+          onSend={(text) => attempt(() => api.taskSend(tk.id, text), toast.error)}
         />
       </div>
     </div>
