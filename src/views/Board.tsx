@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, ISSUE_STATES, type Bot, type Issue, type IssueInput, type Project } from "../api";
-import { Modal, ModelPicker, useToast } from "../components";
+import { Icon, Modal, ModelPicker, STATE_ICON, useToast } from "../components";
 import { attempt, fmtUsd, useAsync, useCoreEvent } from "../util";
 import { MemoryView } from "./Memory";
 
@@ -29,11 +29,11 @@ export function Board({ projectId, bots, onOpen, onChanged, onDeleted }: {
           <div className="muted small">{p.path} · {p.default_branch} · {fmtUsd(total)}{p.budget_usd != null && ` / ${fmtUsd(p.budget_usd)}`} spent</div>
         </div>
         <div className="spacer" />
-        <button onClick={() => setNewIssue(true)}>New issue</button>
-        <button onClick={() => setImporting(true)}>Import roadmap</button>
+        <button onClick={() => setNewIssue(true)}><Icon name="plus" /> New issue</button>
+        <button onClick={() => setImporting(true)}><Icon name="file-import" /> Import roadmap</button>
         <div className="tabs">
-          {(["board", "memory", "settings"] as const).map((t) => (
-            <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
+          {([["board", "table-columns"], ["memory", "brain"], ["settings", "settings"]] as const).map(([t, icon]) => (
+            <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}><Icon name={icon} /> {t}</button>
           ))}
         </div>
       </header>
@@ -44,7 +44,7 @@ export function Board({ projectId, bots, onOpen, onChanged, onDeleted }: {
             const col = all.filter((i) => i.state === s).sort((a, b) => b.priority - a.priority || a.id - b.id);
             return (
               <div key={s} className={`column state-${s}`}>
-                <div className="column-head">{s.replace("_", " ")} <span className="muted">{col.length}</span></div>
+                <div className="column-head"><Icon name={STATE_ICON[s]} /> {s.replace("_", " ")} <span className="muted">{col.length}</span></div>
                 {col.map((i) => <IssueCard key={i.id} issue={i} onOpen={() => onOpen(i.id)} onQueue={() => attempt(async () => { await api.issueQueue(i.id); issues.reload(); }, toast.error)} />)}
               </div>
             );
@@ -57,7 +57,7 @@ export function Board({ projectId, bots, onOpen, onChanged, onDeleted }: {
           <ProjectEditor project={p} bots={bots} onSaved={(np) => { project.setData(np); onChanged(); toast.push({ title: "Saved", kind: "info" }); }} />
           <hr />
           <button className="danger" onClick={() => toast.ask(`Delete project ${p.name} and all its issues? (the repository is left untouched)`).then((ok) => ok && attempt(async () => { await api.projectDelete(p.id); onDeleted(); }, toast.error))}>
-            Delete project
+            <Icon name="trash" /> Delete project
           </button>
         </div>
       )}
@@ -82,12 +82,12 @@ function IssueCard({ issue: i, onOpen, onQueue }: { issue: Issue; onOpen: () => 
       <div className="row small muted wrap">
         {i.priority !== 0 && <span className="tag">P{i.priority}</span>}
         {i.labels.map((l) => <span key={l} className="tag">{l}</span>)}
-        {i.deps.length > 0 && <span title="depends on">⛓ {i.deps.map((d) => `#${d}`).join(" ")}</span>}
+        {i.deps.length > 0 && <span title="depends on"><Icon name="link" /> {i.deps.map((d) => `#${d}`).join(" ")}</span>}
         {i.attempts > 0 && <span>try {i.attempts}/{i.max_attempts}</span>}
         {i.cost_usd > 0 && <span>{fmtUsd(i.cost_usd)}</span>}
       </div>
       {i.state === "open" && (
-        <button className="small" onClick={(e) => { e.stopPropagation(); onQueue(); }}>Queue</button>
+        <button className="small" onClick={(e) => { e.stopPropagation(); onQueue(); }}><Icon name="play" /> Queue</button>
       )}
     </div>
   );
@@ -130,14 +130,14 @@ export function IssueEditor({ projectId, issues, issue, onSaved }: { projectId: 
       </label>
       <div className="row end">
         {(!issue || issue.state === "open") && <label className="check"><input type="checkbox" checked={queue} onChange={(e) => setQueue(e.target.checked)} /> queue for workers</label>}
-        <button type="submit">{issue ? "Save" : "Create issue"}</button>
+        <button type="submit"><Icon name={issue ? "disk" : "plus"} /> {issue ? "Save" : "Create issue"}</button>
       </div>
     </form>
   );
 }
 
 function RoadmapImport({ project, onDone }: { project: Project; onDone: () => void }) {
-  const [path, setPath] = useState(`${project.path.replace(/\/$/, "")}/roadmap.md`);
+  const [path, setPath] = useState(`${project.path.replace(/\/$/, "")}/docs/roadmap.md`);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   return (
@@ -155,7 +155,7 @@ function RoadmapImport({ project, onDone }: { project: Project; onDone: () => vo
     >
       <p className="muted">Unchecked <code>- [ ]</code> items become issues (already imported items are skipped).</p>
       <label>Markdown file<input value={path} onChange={(e) => setPath(e.target.value)} /></label>
-      <div className="row end"><button type="submit" disabled={busy}>Import</button></div>
+      <div className="row end"><button type="submit" disabled={busy}><Icon name="file-import" /> Import</button></div>
     </form>
   );
 }
@@ -206,7 +206,7 @@ export function ProjectEditor({ project, bots, onSaved }: { project?: Project; b
         <label className="grow">GitHub repo (owner/name)<input value={f.github_repo ?? ""} onChange={(e) => set({ github_repo: opt(e.target.value) })} /></label>
         <label className="grow">GitHub label to import<input value={f.github_label ?? ""} onChange={(e) => set({ github_label: opt(e.target.value) })} /></label>
       </div>
-      <div className="row end"><button type="submit">{project ? "Save" : "Create project"}</button></div>
+      <div className="row end"><button type="submit"><Icon name={project ? "disk" : "plus"} /> {project ? "Save" : "Create project"}</button></div>
     </form>
   );
 }

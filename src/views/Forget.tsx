@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Bot, type ForgetJob } from "../api";
-import { useToast } from "../components";
+import { Icon, useToast } from "../components";
 import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
 
 const STEPS = ["searching", "ready", "applying", "verifying", "done"];
@@ -48,7 +48,7 @@ export function ForgetView({ bots, initialBotId }: { bots: Bot[]; initialBotId?:
               </select>
             </label>
             <label className="grow">What to forget<input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="e.g. everything about my old address" /></label>
-            <button type="submit" disabled={!target.trim()}>Search</button>
+            <button type="submit" disabled={!target.trim()}><Icon name="search" /> Search</button>
           </div>
         </form>
         {jobs.error && <div className="error">{jobs.error}</div>}
@@ -91,13 +91,13 @@ function JobPanel({ job, onChanged }: { job: ForgetJob; onChanged: () => void })
           <div className="row">
             <b>{preview.data?.length ?? 0} changes proposed</b>
             <div className="spacer" />
-            <button className="ghost" onClick={() => attempt(async () => { await api.forgetDiscard(job.id); onChanged(); }, toast.error)}>Discard plan</button>
+            <button className="ghost" onClick={() => attempt(async () => { await api.forgetDiscard(job.id); onChanged(); }, toast.error)}><Icon name="cross-small" /> Discard plan</button>
             <button
               className="danger"
               disabled={!preview.data?.length}
               onClick={() => toast.ask("Permanently delete/rewrite these items? This cannot be undone.").then((ok) => ok && attempt(async () => { await api.forgetApply(job.id); onChanged(); }, toast.error))}
             >
-              Approve & delete
+              <Icon name="trash" /> Approve & delete
             </button>
           </div>
           {preview.data?.map((p, n) => (
@@ -125,7 +125,7 @@ function JobPanel({ job, onChanged }: { job: ForgetJob; onChanged: () => void })
             <Kpi label="residual hits" v={job.audit.residual_hits} bad={job.audit.residual_hits > 0} />
           </div>
           {job.residuals.length === 0 ? (
-            <p className="ok">Verification found no residual matches.</p>
+            <p className="ok"><Icon name="check-circle" /> Verification found no residual matches.</p>
           ) : (
             <ul>
               {job.residuals.map((r, n) => <li key={n}>{r.kind}{r.id != null && ` #${r.id}`}{r.path && ` ${r.path}`}</li>)}

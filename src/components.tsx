@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, onLoginUi, type BotStatus, type LoginUiEvent, type ModelInfo } from "./api";
+import { api, onLoginUi, type BotStatus, type IssueState, type LoginUiEvent, type ModelInfo } from "./api";
 import { errText, fmtNum, fmtUsd } from "./util";
 
 // ---------- toasts + confirm ----------
@@ -53,7 +53,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               setToasts((ts) => ts.filter((x) => x.id !== t.id));
             }}
           >
-            <b>{t.title}</b>
+            <b><Icon name={t.kind === "error" ? "exclamation" : "bell"} /> {t.title}</b>
             {t.body && <div className="pre">{t.body}</div>}
           </div>
         ))}
@@ -62,12 +62,38 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// ---------- icons (Flaticon UIcons, regular-rounded) ----------
+export function Icon({ name }: { name: string }) {
+  return <i className={`fi fi-rr-${name}`} aria-hidden />;
+}
+
+export const STATE_ICON: Record<IssueState, string> = {
+  open: "dot-circle",
+  queued: "hourglass-start",
+  running: "play-circle",
+  needs_input: "comment-question",
+  review: "eye",
+  done: "check-circle",
+  failed: "cross-circle",
+  cancelled: "ban",
+};
+
+const STATUS_ICON: Partial<Record<BotStatus, string>> = {
+  thinking: "brain",
+  working: "hammer",
+  waiting: "hourglass-end",
+  blocked: "ban",
+  done: "check",
+};
+
 // ---------- avatar ----------
 export function Avatar({ avatar, name, status, size = 32 }: { avatar: string; name: string; status?: BotStatus; size?: number }) {
   const glyph = avatar.trim() || name.trim().slice(0, 1).toUpperCase() || "?";
+  const badge = status && STATUS_ICON[status];
   return (
     <span className={`avatar ${status ?? ""}`} style={{ width: size, height: size, fontSize: size * 0.5 }} title={status}>
       {glyph}
+      {badge && <span className="avatar-status"><Icon name={badge} /></span>}
     </span>
   );
 }
@@ -79,7 +105,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
       <div className={`modal ${wide ? "wide" : ""}`}>
         <div className="modal-head">
           <h3>{title}</h3>
-          <button className="ghost" onClick={onClose}>✕</button>
+          <button className="ghost" onClick={onClose} aria-label="Close" title="Close"><Icon name="cross" /></button>
         </div>
         {children}
       </div>
@@ -115,7 +141,7 @@ export function ModelPicker({ value, onChange, placeholder }: { value: string | 
   return (
     <span className="picker">
       <button className="picker-btn" onClick={() => setOpen(!open)} title="Change model">
-        {value || placeholder || "Select model"} ▾
+        {value || placeholder || "Select model"} <Icon name="angle-small-down" />
       </button>
       {open && (
         <div className="picker-pop" onMouseLeave={() => setOpen(false)}>
@@ -194,7 +220,7 @@ export function LoginDialog() {
         <div>
           <p>Enter this code at <a className="link" onClick={() => api.openLink(ev.url)}>{ev.url}</a>:</p>
           <div className="device-code">{ev.code}</div>
-          <button onClick={() => navigator.clipboard.writeText(ev.code)}>Copy code</button>
+          <button onClick={() => navigator.clipboard.writeText(ev.code)}><Icon name="copy" /> Copy code</button>
         </div>
       )}
       {ev.type === "prompt" && (
@@ -209,7 +235,7 @@ export function LoginDialog() {
           <input autoFocus value={value} onChange={(e) => setValue(e.target.value)} />
           <div className="row end">
             <button type="button" className="ghost" onClick={close}>Cancel</button>
-            <button type="submit">Submit</button>
+            <button type="submit"><Icon name="check" /> Submit</button>
           </div>
         </form>
       )}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Issue } from "../api";
-import { Modal, useToast } from "../components";
+import { Icon, Modal, STATE_ICON, useToast } from "../components";
 import { attempt, fmtMs, fmtTime, fmtUsd, useAsync, useCoreEvent } from "../util";
 import { ThreadLog } from "./BotView";
 import { IssueEditor } from "./Board";
@@ -37,25 +37,25 @@ export function IssueDetail({ issueId, onBack }: { issueId: number; onBack: (pro
   return (
     <div className="issue-view">
       <header className="view-head">
-        <button className="ghost" onClick={() => onBack(i.project_id)}>← Board</button>
+        <button className="ghost" onClick={() => onBack(i.project_id)}><Icon name="arrow-left" /> Board</button>
         <div className="grow">
           <h2>#{i.id} {i.title}</h2>
           <div className="muted small">
-            <span className={`tag state-${i.state}`}>{i.state.replace("_", " ")}</span> try {i.attempts}/{i.max_attempts} · {fmtUsd(i.cost_usd)}
+            <span className={`tag state-${i.state}`}><Icon name={STATE_ICON[i.state]} /> {i.state.replace("_", " ")}</span> try {i.attempts}/{i.max_attempts} · {fmtUsd(i.cost_usd)}
             {i.model && ` · ${i.model}`} · {elapsed != null ? fmtMs(elapsed) : "not started"}
             {i.branch && <> · <code>{i.branch}</code></>}
-            {i.pr_url && <> · <a className="link" onClick={() => api.openLink(i.pr_url!)}>PR</a></>}
+            {i.pr_url && <> · <a className="link" onClick={() => api.openLink(i.pr_url!)}><Icon name="link" /> PR</a></>}
             {i.github_number != null && ` · GitHub #${i.github_number}`}
           </div>
         </div>
-        {i.state === "open" && <button onClick={() => act(() => api.issueQueue(i.id))}>Queue</button>}
-        {i.state === "review" && <button onClick={() => act(() => api.issueApprove(i.id))}>Approve & merge</button>}
-        {(i.state === "failed" || i.state === "cancelled") && <button onClick={() => act(() => api.issueRetry(i.id))}>Retry</button>}
-        {active && <button className="danger" onClick={() => toast.ask("Cancel this issue?").then((ok) => ok && act(() => api.issueCancel(i.id)))}>Cancel</button>}
-        {i.state === "open" && <button className="ghost" onClick={() => setEditing(true)}>Edit</button>}
+        {i.state === "open" && <button onClick={() => act(() => api.issueQueue(i.id))}><Icon name="play" /> Queue</button>}
+        {i.state === "review" && <button onClick={() => act(() => api.issueApprove(i.id))}><Icon name="check-circle" /> Approve & merge</button>}
+        {(i.state === "failed" || i.state === "cancelled") && <button onClick={() => act(() => api.issueRetry(i.id))}><Icon name="refresh" /> Retry</button>}
+        {active && <button className="danger" onClick={() => toast.ask("Cancel this issue?").then((ok) => ok && act(() => api.issueCancel(i.id)))}><Icon name="ban" /> Cancel</button>}
+        {i.state === "open" && <button className="ghost" onClick={() => setEditing(true)}><Icon name="pencil" /> Edit</button>}
         {!active && (
           <button className="ghost danger" onClick={() => toast.ask("Delete this issue?").then((ok) => ok && attempt(async () => { await api.issueDelete(i.id); onBack(i.project_id); }, toast.error))}>
-            Delete
+            <Icon name="trash" /> Delete
           </button>
         )}
       </header>
@@ -71,8 +71,8 @@ export function IssueDetail({ issueId, onBack }: { issueId: number; onBack: (pro
         </div>
       </details>
       <div className="tabs pad-x">
-        {(["log", "diff", "comments"] as Tab[]).map((t) => (
-          <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
+        {([["log", "list"], ["diff", "code-compare"], ["comments", "comments"]] as [Tab, string][]).map(([t, icon]) => (
+          <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}><Icon name={icon} /> {t}</button>
         ))}
         {tab === "log" && threads.data && threads.data.length > 0 && (
           <select value={threadId ?? ""} onChange={(e) => setThreadId(+e.target.value)}>
@@ -105,7 +105,7 @@ function AnswerBox({ issue, onDone }: { issue: Issue; onDone: () => void }) {
     >
       <b>The agent is waiting for your answer.</b> <span className="muted small">(see the latest question in the log or comments)</span>
       <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} autoFocus />
-      <div className="row end"><button type="submit" disabled={!text.trim()}>Answer & resume</button></div>
+      <div className="row end"><button type="submit" disabled={!text.trim()}><Icon name="paper-plane" /> Answer & resume</button></div>
     </form>
   );
 }
@@ -119,7 +119,7 @@ function DiffView({ issue }: { issue: Issue }) {
   const files = diff.data.split("\n").filter((l) => l.startsWith("diff --git")).length;
   return (
     <div className="diff">
-      <div className="muted small pad-x">{files} files changed · <button className="ghost small" onClick={diff.reload}>refresh</button></div>
+      <div className="muted small pad-x">{files} files changed · <button className="ghost small" onClick={diff.reload}><Icon name="refresh" /> refresh</button></div>
       <pre>
         {diff.data.split("\n").map((l, n) => (
           <div key={n} className={l.startsWith("+++") || l.startsWith("---") ? "d-file" : l.startsWith("+") ? "d-add" : l.startsWith("-") ? "d-del" : l.startsWith("@@") ? "d-hunk" : l.startsWith("diff ") ? "d-head" : ""}>
@@ -154,7 +154,7 @@ function Comments({ issueId }: { issueId: number }) {
         }}
       >
         <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a comment…" />
-        <div className="row end"><button type="submit" disabled={!text.trim()}>Comment</button></div>
+        <div className="row end"><button type="submit" disabled={!text.trim()}><Icon name="comment-alt" /> Comment</button></div>
       </form>
     </div>
   );

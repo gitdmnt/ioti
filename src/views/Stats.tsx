@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type Bot, type BreakdownBy, type Project, type RequestRow, type StatsFilter, type Totals } from "../api";
-import { Bars, LineChart, Table, useToast } from "../components";
+import { Bars, Icon, LineChart, Table, useToast } from "../components";
 import { attempt, fmtMs, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync } from "../util";
 
 const RANGES: { label: string; ms: number | null }[] = [
@@ -49,8 +49,8 @@ export function StatsView({ bots, projects }: { bots: Bot[]; projects: Project[]
         <input className="narrow-ish" placeholder="provider" value={f.provider ?? ""} onChange={(e) => set({ provider: e.target.value || null })} />
         <input className="narrow-ish" placeholder="provider/model" value={f.model ?? ""} onChange={(e) => set({ model: e.target.value || null })} />
         <div className="spacer" />
-        <button className="ghost" onClick={() => exportCsv("requests")}>Export requests CSV</button>
-        <button className="ghost" onClick={() => exportCsv("tool_calls")}>Export tool calls CSV</button>
+        <button className="ghost" onClick={() => exportCsv("requests")}><Icon name="download" /> Export requests CSV</button>
+        <button className="ghost" onClick={() => exportCsv("tool_calls")}><Icon name="download" /> Export tool calls CSV</button>
       </header>
       <div className="tabs pad-x">
         {TABS.map((t) => <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>)}
@@ -206,7 +206,7 @@ function Cache({ filter, fkey }: P) {
                 { h: "when", f: (r) => fmtTime(r.ts) },
                 { h: "thread", f: (r) => r.thread_id },
                 { h: "gap", f: (r) => fmtMs(r.gap_ms), num: true },
-                { h: "warm", f: (r) => (r.warm ? "✓" : "✗ cold") },
+                { h: "warm", f: (r) => (r.warm ? <span className="ok"><Icon name="check" /> warm</span> : <span className="error"><Icon name="cross-small" /> cold</span>) },
               ]} />
             </div>
           </div>
@@ -322,7 +322,7 @@ function QuotaBudgets({ projects }: { projects: Project[] }) {
           <h4>Subscription quota</h4>
           <div className="spacer" />
           <button disabled={busy} onClick={() => { setBusy(true); attempt(async () => q.setData(await api.quotaFetch()), toast.error).finally(() => setBusy(false)); }}>
-            {busy ? "Fetching…" : "Refresh now"}
+            <Icon name="refresh" /> {busy ? "Fetching…" : "Refresh now"}
           </button>
         </div>
         <Table rows={q.data ?? []} cols={[
@@ -397,12 +397,12 @@ function Requests({ filter, fkey }: P) {
         { h: "break", f: (r) => r.cache_break ?? "" },
       ]} />
       <div className="row end">
-        <button className="ghost" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>← newer</button>
-        <button className="ghost" disabled={(rows.data?.length ?? 0) < PAGE} onClick={() => setOffset(offset + PAGE)}>older →</button>
+        <button className="ghost" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}><Icon name="arrow-left" /> newer</button>
+        <button className="ghost" disabled={(rows.data?.length ?? 0) < PAGE} onClick={() => setOffset(offset + PAGE)}>older <Icon name="arrow-right" /></button>
       </div>
       {open && (
         <div className="drawer">
-          <div className="row"><h3>Request #{open.id}</h3><div className="spacer" /><button className="ghost" onClick={() => setOpen(null)}>✕</button></div>
+          <div className="row"><h3>Request #{open.id}</h3><div className="spacer" /><button className="ghost" aria-label="Close" title="Close" onClick={() => setOpen(null)}><Icon name="cross" /></button></div>
           <Err e={detail.error} />
           <dl className="kv">
             {Object.entries(open).filter(([k]) => k !== "sections" && k !== "prefix_hashes").map(([k, v]) => (

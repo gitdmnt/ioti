@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { api, type Memory, type MemoryLayer, type Scope } from "../api";
-import { useToast } from "../components";
+import { Icon, useToast } from "../components";
 import { attempt, fmtTime, useAsync } from "../util";
 
-const LAYERS: { id: MemoryLayer; hint: string }[] = [
-  { id: "profile", hint: "Always in the prompt (max 100 items / 4,000 chars)" },
-  { id: "log", hint: "Dated events; the latest relevant 30 are recalled" },
-  { id: "note", hint: "Short-term, expires" },
-  { id: "archive", hint: "Search only (FTS5)" },
+const LAYERS: { id: MemoryLayer; icon: string; hint: string }[] = [
+  { id: "profile", icon: "user", hint: "Always in the prompt (max 100 items / 4,000 chars)" },
+  { id: "log", icon: "time-past", hint: "Dated events; the latest relevant 30 are recalled" },
+  { id: "note", icon: "memo-pad", hint: "Short-term, expires" },
+  { id: "archive", icon: "archive", hint: "Search only (FTS5)" },
 ];
 
 export function MemoryView({ scope }: { scope: Scope }) {
@@ -35,15 +35,15 @@ export function MemoryView({ scope }: { scope: Scope }) {
       <div className="row">
         <div className="tabs">
           {LAYERS.map((l) => (
-            <button key={l.id} title={l.hint} className={layer === l.id ? "active" : ""} onClick={() => { setLayer(l.id); setSearched(null); }}>{l.id}</button>
+            <button key={l.id} title={l.hint} className={layer === l.id ? "active" : ""} onClick={() => { setLayer(l.id); setSearched(null); }}><Icon name={l.icon} /> {l.id}</button>
           ))}
-          <button className={layer === null ? "active" : ""} onClick={() => { setLayer(null); setSearched(null); }}>all</button>
+          <button className={layer === null ? "active" : ""} onClick={() => { setLayer(null); setSearched(null); }}><Icon name="list" /> all</button>
         </div>
         <div className="spacer" />
         <form className="row" onSubmit={(e) => { e.preventDefault(); search(); }}>
           <input placeholder="Full-text search…" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <button type="submit">Search</button>
-          {searched && <button type="button" className="ghost" onClick={() => { setSearched(null); setQuery(""); }}>Clear</button>}
+          <button type="submit"><Icon name="search" /> Search</button>
+          {searched && <button type="button" className="ghost" onClick={() => { setSearched(null); setQuery(""); }}><Icon name="cross-small" /> Clear</button>}
         </form>
       </div>
       <p className="muted small">
@@ -63,14 +63,14 @@ export function MemoryView({ scope }: { scope: Scope }) {
               <textarea rows={3} value={editing.text} onChange={(e) => setEditing({ ...editing, text: e.target.value })} />
               <div className="row end">
                 <button className="ghost" onClick={() => setEditing(null)}>Cancel</button>
-                <button onClick={() => attempt(async () => { await api.memoryUpdate(m.id, editing.text); setEditing(null); refresh(); }, toast.error)}>Save</button>
+                <button onClick={() => attempt(async () => { await api.memoryUpdate(m.id, editing.text); setEditing(null); refresh(); }, toast.error)}><Icon name="disk" /> Save</button>
               </div>
             </div>
           ) : (
             <div className="row">
               <div className="grow pre">{m.text}</div>
-              <button className="ghost" onClick={() => setEditing({ id: m.id, text: m.text })}>Edit</button>
-              <button className="ghost danger" onClick={() => toast.ask("Delete this memory permanently?").then((ok) => ok && attempt(async () => { await api.memoryDelete(m.id); refresh(); }, toast.error))}>Delete</button>
+              <button className="ghost" aria-label="Edit memory" title="Edit memory" onClick={() => setEditing({ id: m.id, text: m.text })}><Icon name="pencil" /></button>
+              <button className="ghost danger" aria-label="Delete memory" title="Delete memory" onClick={() => toast.ask("Delete this memory permanently?").then((ok) => ok && attempt(async () => { await api.memoryDelete(m.id); refresh(); }, toast.error))}><Icon name="trash" /></button>
             </div>
           )}
         </div>
@@ -91,7 +91,7 @@ export function MemoryView({ scope }: { scope: Scope }) {
           {addLayer === "note" && (
             <label className="row">expires in days<input className="narrow" value={draft.expiresDays} onChange={(e) => setDraft({ ...draft, expiresDays: e.target.value })} /></label>
           )}
-          <button type="submit" disabled={!draft.text.trim()}>Add</button>
+          <button type="submit" disabled={!draft.text.trim()}><Icon name="plus" /> Add</button>
         </div>
       </form>
     </div>

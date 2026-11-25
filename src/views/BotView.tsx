@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Bot, type BotInput, type Content, type EventRow, type Message, type Routine, type RoutineInput } from "../api";
-import { Avatar, ModelPicker, useToast } from "../components";
+import { Avatar, Icon, ModelPicker, useToast } from "../components";
 import { attempt, errText, fmtTime, fmtUsd, useAsync, useCoreEvent } from "../util";
 import { MemoryView } from "./Memory";
 
@@ -34,10 +34,10 @@ export function BotView({ botId, onChanged, onDeleted, onForget }: { botId: numb
         <div className="spacer" />
         <ModelPicker value={b.model} onChange={setModel} />
         <div className="tabs">
-          {(["chat", "memory", "routines", "edit"] as Tab[]).map((t) => (
-            <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
+          {([["chat", "comments"], ["memory", "brain"], ["routines", "calendar-clock"], ["edit", "pencil"]] as [Tab, string][]).map(([t, icon]) => (
+            <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}><Icon name={icon} /> {t}</button>
           ))}
-          <button onClick={onForget} title="Forget memories of this bot">forget…</button>
+          <button onClick={onForget} title="Forget memories of this bot"><Icon name="broom" /> forget…</button>
         </div>
       </header>
       {tab === "chat" && <Chat bot={b} />}
@@ -51,7 +51,7 @@ export function BotView({ botId, onChanged, onDeleted, onForget }: { botId: numb
             className="danger"
             onClick={() => toast.ask(`Delete bot ${b.name} and its thread and memories?`).then((ok) => ok && attempt(async () => { await api.botDelete(b.id); onDeleted(); }, toast.error))}
           >
-            Delete bot
+            <Icon name="trash" /> Delete bot
           </button>
         </div>
       )}
@@ -193,8 +193,8 @@ function Chat({ bot }: { bot: Bot }) {
           }}
         />
         <div className="col">
-          <button type="submit" disabled={!input.trim()}>Send</button>
-          {busy && <button type="button" className="danger" onClick={() => api.botCancel(bot.id)}>Stop</button>}
+          <button type="submit" disabled={!input.trim()}><Icon name="paper-plane" /> Send</button>
+          {busy && <button type="button" className="danger" onClick={() => api.botCancel(bot.id)}><Icon name="stop-circle" /> Stop</button>}
         </div>
       </form>
     </div>
@@ -203,7 +203,7 @@ function Chat({ bot }: { bot: Bot }) {
 
 function LivePartView({ p }: { p: LivePart }) {
   if (p.kind === "thinking") return <details className="thinking" open><summary>thinking…</summary><div className="pre">{p.text}</div></details>;
-  if (p.kind === "tool") return <div className="tool-call"><b>🔧 {p.name}</b> <code className="pre">{p.text}</code></div>;
+  if (p.kind === "tool") return <div className="tool-call"><b><Icon name="tools" /> {p.name}</b> <code className="pre">{p.text}</code></div>;
   return <div className="pre">{p.text}</div>;
 }
 
@@ -212,7 +212,7 @@ export function MessageView({ msg }: { msg: Message }) {
     const text = msg.content.map((c) => (c.type === "text" ? c.text : `[${c.type}]`)).join("\n");
     return (
       <details className={`tool-result ${msg.is_error ? "err" : ""}`}>
-        <summary>↳ {msg.tool_name} {msg.is_error ? "failed" : "result"} <span className="muted">({text.length} chars)</span></summary>
+        <summary><Icon name="arrow-turn-down-right" /> {msg.tool_name} {msg.is_error ? "failed" : "result"} <span className="muted">({text.length} chars)</span></summary>
         <div className="pre">{text}</div>
       </details>
     );
@@ -242,7 +242,7 @@ function ContentView({ c }: { c: Content }) {
     case "tool_call":
       return (
         <details className="tool-call">
-          <summary>🔧 {c.name}</summary>
+          <summary><Icon name="tools" /> {c.name}</summary>
           <pre>{JSON.stringify(c.arguments, null, 2)}</pre>
         </details>
       );
@@ -272,7 +272,7 @@ function Routines({ botId }: { botId: number }) {
       <div className="row">
         <h3>Routines</h3>
         <div className="spacer" />
-        <button onClick={() => setEdit({ id: null, input: { bot_id: botId, cron: "0 9 * * *", prompt: "", enabled: true } })}>New routine</button>
+        <button onClick={() => setEdit({ id: null, input: { bot_id: botId, cron: "0 9 * * *", prompt: "", enabled: true } })}><Icon name="plus" /> New routine</button>
       </div>
       {list.error && <div className="error">{list.error}</div>}
       {list.data?.map((r) => (
@@ -281,8 +281,8 @@ function Routines({ botId }: { botId: number }) {
           <code>{r.cron}</code>
           <div className="grow pre">{r.prompt}</div>
           <span className="muted small">last {fmtTime(r.last_run_at)}</span>
-          <button className="ghost" onClick={() => setEdit({ id: r.id, input: { bot_id: r.bot_id, cron: r.cron, prompt: r.prompt, enabled: r.enabled } })}>Edit</button>
-          <button className="ghost danger" onClick={() => attempt(async () => { await api.routineDelete(r.id); list.reload(); }, toast.error)}>Delete</button>
+          <button className="ghost" onClick={() => setEdit({ id: r.id, input: { bot_id: r.bot_id, cron: r.cron, prompt: r.prompt, enabled: r.enabled } })}><Icon name="pencil" /> Edit</button>
+          <button className="ghost danger" onClick={() => attempt(async () => { await api.routineDelete(r.id); list.reload(); }, toast.error)}><Icon name="trash" /> Delete</button>
         </div>
       ))}
       {list.data?.length === 0 && <p className="muted">No routines. Routines send a prompt to this bot on a cron schedule.</p>}
@@ -292,7 +292,7 @@ function Routines({ botId }: { botId: number }) {
           <label>Prompt<textarea rows={4} value={edit.input.prompt} onChange={(e) => setEdit({ ...edit, input: { ...edit.input, prompt: e.target.value } })} /></label>
           <div className="row end">
             <button className="ghost" onClick={() => setEdit(null)}>Cancel</button>
-            <button onClick={save}>Save</button>
+            <button onClick={save}><Icon name="disk" /> Save</button>
           </div>
         </div>
       )}
@@ -340,7 +340,7 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
         </div>
       </div>
       <div className="row end">
-        <button type="submit" disabled={!f.name || !f.model}>{bot ? "Save" : "Create bot"}</button>
+        <button type="submit" disabled={!f.name || !f.model}><Icon name={bot ? "disk" : "plus"} /> {bot ? "Save" : "Create bot"}</button>
       </div>
     </form>
   );

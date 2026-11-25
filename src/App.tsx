@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, onNavigate, onToast, type Bot, type Project } from "./api";
-import { Avatar, LoginDialog, Modal, ToastProvider, useToast } from "./components";
+import { Avatar, Icon, LoginDialog, Modal, ToastProvider, useToast } from "./components";
 import { useAsync, useCoreEvent } from "./util";
 import { BotView, BotEditor } from "./views/BotView";
 import { Board, ProjectEditor } from "./views/Board";
@@ -52,8 +52,8 @@ function Shell() {
       <nav className="sidebar">
         <div className="brand">my-herness</div>
         <div className="section">
-          <span>Bots</span>
-          <button className="ghost small" title="New bot" onClick={() => setNewBot(true)}>＋</button>
+          <span><Icon name="robot" /> Bots</span>
+          <button className="ghost small" aria-label="New bot" title="New bot" onClick={() => setNewBot(true)}><Icon name="plus" /></button>
         </div>
         {bots.data?.map((b) => (
           <div key={b.id} className={`nav-item ${sel({ view: "bot", botId: b.id }) ? "active" : ""}`} onClick={() => setRoute({ view: "bot", botId: b.id })}>
@@ -66,20 +66,20 @@ function Shell() {
         ))}
         {bots.error && <div className="error small">{bots.error}</div>}
         <div className="section">
-          <span>Projects</span>
-          <button className="ghost small" title="New project" onClick={() => setNewProject(true)}>＋</button>
+          <span><Icon name="folder" /> Projects</span>
+          <button className="ghost small" aria-label="New project" title="New project" onClick={() => setNewProject(true)}><Icon name="plus" /></button>
         </div>
         {projects.data?.map((p) => (
           <div key={p.id} className={`nav-item ${route.view === "board" && route.projectId === p.id ? "active" : ""}`} onClick={() => setRoute({ view: "board", projectId: p.id })}>
-            <span className="proj-icon">▦</span>
+            <span className="proj-icon"><Icon name="folder" /></span>
             <div className="nav-text">{p.name}</div>
           </div>
         ))}
         {projects.error && <div className="error small">{projects.error}</div>}
         <div className="spacer" />
-        <div className={`nav-item ${route.view === "forget" ? "active" : ""}`} onClick={() => setRoute({ view: "forget" })}>🧹 Forget</div>
-        <div className={`nav-item ${route.view === "stats" ? "active" : ""}`} onClick={() => setRoute({ view: "stats" })}>📊 Stats</div>
-        <div className={`nav-item ${route.view === "settings" ? "active" : ""}`} onClick={() => setRoute({ view: "settings" })}>⚙︎ Settings</div>
+        <div className={`nav-item ${route.view === "forget" ? "active" : ""}`} onClick={() => setRoute({ view: "forget" })}><Icon name="broom" /> Forget</div>
+        <div className={`nav-item ${route.view === "stats" ? "active" : ""}`} onClick={() => setRoute({ view: "stats" })}><Icon name="chart-histogram" /> Stats</div>
+        <div className={`nav-item ${route.view === "settings" ? "active" : ""}`} onClick={() => setRoute({ view: "settings" })}><Icon name="settings" /> Settings</div>
       </nav>
       <main className="main">
         {route.view === "home" && <Home bots={bots.data ?? []} projects={projects.data ?? []} onNewBot={() => setNewBot(true)} onNewProject={() => setNewProject(true)} />}
@@ -111,8 +111,8 @@ function Home({ bots, projects, onNewBot, onNewProject }: { bots: Bot[]; project
       <h2>my-herness</h2>
       <p className="muted">Persistent bots consume project issues in git worktrees. Pick a bot or project from the sidebar.</p>
       <div className="row">
-        <button onClick={onNewBot}>New bot</button>
-        <button onClick={onNewProject}>New project</button>
+        <button onClick={onNewBot}><Icon name="robot" /> New bot</button>
+        <button onClick={onNewProject}><Icon name="folder" /> New project</button>
       </div>
       <p className="muted">{bots.length} bots · {projects.length} projects</p>
     </div>

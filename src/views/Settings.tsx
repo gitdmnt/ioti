@@ -1,9 +1,16 @@
 import { useEffect, useState } from "react";
 import { api, type Model, type NotificationKind } from "../api";
-import { ModelPicker, Table, useToast } from "../components";
+import { Icon, ModelPicker, Table, useToast } from "../components";
 import { attempt, fmtTime, fmtUsd, useAsync } from "../util";
 
 const TABS = ["providers", "custom models", "notifications", "budgets & workers", "telemetry"] as const;
+const TAB_ICON: Record<(typeof TABS)[number], string> = {
+  providers: "key",
+  "custom models": "cube",
+  notifications: "bell",
+  "budgets & workers": "coins",
+  telemetry: "chart-line-up",
+};
 type Tab = (typeof TABS)[number];
 
 export function SettingsView() {
@@ -12,7 +19,7 @@ export function SettingsView() {
     <div className="settings-view">
       <header className="view-head">
         <h2>Settings</h2>
-        <div className="tabs">{TABS.map((t) => <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>)}</div>
+        <div className="tabs">{TABS.map((t) => <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}><Icon name={TAB_ICON[t]} /> {t}</button>)}</div>
       </header>
       <div className="page">
         {tab === "providers" && <Providers />}
@@ -73,12 +80,12 @@ function Providers() {
             <div key={p.id} className="row provider-row">
               <b className="grow">{p.name}</b>
               {s ? (
-                <span className="ok small">✓ {s.email ?? "logged in"}{s.expires_at && ` · token until ${fmtTime(s.expires_at)}`}</span>
+                <span className="ok small"><Icon name="check" /> {s.email ?? "logged in"}{s.expires_at && ` · token until ${fmtTime(s.expires_at)}`}</span>
               ) : (
                 <span className="muted small">not logged in</span>
               )}
-              <button disabled={busy != null} onClick={() => login(p.id, p.name, p.warning)}>{busy === p.id ? "Waiting for browser…" : s ? "Re-login" : "Login"}</button>
-              {s && <button className="ghost danger" onClick={() => attempt(async () => { await api.authRemove(p.id); status.reload(); }, toast.error)}>Log out</button>}
+              <button disabled={busy != null} onClick={() => login(p.id, p.name, p.warning)}><Icon name="sign-in-alt" /> {busy === p.id ? "Waiting for browser…" : s ? "Re-login" : "Login"}</button>
+              {s && <button className="ghost danger" onClick={() => attempt(async () => { await api.authRemove(p.id); status.reload(); }, toast.error)}><Icon name="sign-out-alt" /> Log out</button>}
             </div>
           );
         })}
@@ -95,7 +102,7 @@ function Providers() {
           <input list="providers" placeholder="provider (e.g. anthropic, openai)" value={keyProvider} onChange={(e) => setKeyProvider(e.target.value)} />
           <datalist id="providers">{providers.data?.map((p) => <option key={p} value={p} />)}</datalist>
           <input className="grow" type="password" placeholder="API key" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" />
-          <button type="submit" disabled={!keyProvider || !key}>Save key</button>
+          <button type="submit" disabled={!keyProvider || !key}><Icon name="key" /> Save key</button>
         </form>
         <p className="muted small">Stored in the app data directory (mode 0600). Environment variables are picked up automatically.</p>
       </div>
@@ -107,7 +114,7 @@ function Providers() {
           { h: "source", f: (r) => (r.source === "env" ? `env ${r.env_var ?? ""}` : r.source) },
           { h: "account", f: (r) => r.email ?? "" },
           { h: "expires", f: (r) => (r.expires_at ? fmtTime(r.expires_at) : "") },
-          { h: "", f: (r) => r.source !== "env" && <button className="ghost danger small" onClick={() => attempt(async () => { await api.authRemove(r.provider); status.reload(); }, toast.error)}>Remove</button> },
+          { h: "", f: (r) => r.source !== "env" && <button className="ghost danger small" aria-label={`Remove ${r.provider} credential`} title="Remove" onClick={() => attempt(async () => { await api.authRemove(r.provider); status.reload(); }, toast.error)}><Icon name="trash" /></button> },
         ]} />
       </div>
     </>
@@ -140,8 +147,8 @@ function CustomModels() {
           { h: "ctx", f: (r) => r.context_window, num: true },
           { h: "", f: (r) => (
             <span className="row">
-              <button className="ghost small" onClick={() => setM(r)}>Edit</button>
-              <button className="ghost danger small" onClick={() => attempt(async () => { await api.customModelRemove(`${r.provider}/${r.id}`); list.reload(); }, toast.error)}>Remove</button>
+              <button className="ghost small" aria-label="Edit model" title="Edit" onClick={() => setM(r)}><Icon name="pencil" /></button>
+              <button className="ghost danger small" aria-label="Remove model" title="Remove" onClick={() => attempt(async () => { await api.customModelRemove(`${r.provider}/${r.id}`); list.reload(); }, toast.error)}><Icon name="trash" /></button>
             </span>
           ) },
         ]} />
@@ -175,8 +182,8 @@ function CustomModels() {
           ))}
         </div>
         <div className="row end">
-          <button type="button" className="ghost" onClick={() => setM(emptyModel())}>Clear</button>
-          <button type="submit">Save model</button>
+          <button type="button" className="ghost" onClick={() => setM(emptyModel())}><Icon name="cross-small" /> Clear</button>
+          <button type="submit"><Icon name="disk" /> Save model</button>
         </div>
       </form>
     </>
@@ -225,17 +232,17 @@ function Notifications() {
         <h4>Discord webhook</h4>
         <div className="row">
           <input className="grow" type="password" placeholder="https://discord.com/api/webhooks/…" value={webhook} onChange={(e) => setWebhook(e.target.value)} autoComplete="off" />
-          <button onClick={() => saveWebhook(webhook.trim())}>Save</button>
-          <button disabled={!webhook || testing != null} onClick={() => test("discord")}>{testing === "discord" ? "Sending…" : "Test send"}</button>
+          <button onClick={() => saveWebhook(webhook.trim())}><Icon name="disk" /> Save</button>
+          <button disabled={!webhook || testing != null} onClick={() => test("discord")}><Icon name="paper-plane" /> {testing === "discord" ? "Sending…" : "Test send"}</button>
         </div>
       </div>
       <div className="card">
         <div className="row">
           <h4>Routing</h4>
           <div className="spacer" />
-          <button disabled={testing != null} onClick={() => test("os")}>Test OS notification</button>
-          <button className="ghost" onClick={() => api.badgeTest(3)}>Test Dock badge (3)</button>
-          <button className="ghost" onClick={() => api.badgeTest(0)}>Clear badge</button>
+          <button disabled={testing != null} onClick={() => test("os")}><Icon name="bell" /> Test OS notification</button>
+          <button className="ghost" onClick={() => api.badgeTest(3)}><Icon name="bell-ring" /> Test Dock badge (3)</button>
+          <button className="ghost" onClick={() => api.badgeTest(0)}><Icon name="cross-small" /> Clear badge</button>
         </div>
         <table>
           <thead><tr><th>event</th><th>OS notification</th><th>Discord</th></tr></thead>
@@ -295,7 +302,7 @@ function BudgetsWorkers() {
             <div key={i} className="row">
               <span>{i + 2}.</span>
               <ModelPicker value={f} onChange={(ref) => saveFallbacks(fallbacks.map((x, j) => (j === i ? ref : x)))} />
-              <button className="ghost danger small" onClick={() => saveFallbacks(fallbacks.filter((_, j) => j !== i))}>Remove</button>
+              <button className="ghost danger small" aria-label="Remove fallback model" title="Remove" onClick={() => saveFallbacks(fallbacks.filter((_, j) => j !== i))}><Icon name="trash" /></button>
             </div>
           ))}
           <ModelPicker value={null} placeholder="Add fallback model" onChange={(ref) => saveFallbacks([...fallbacks, ref])} />
@@ -305,7 +312,7 @@ function BudgetsWorkers() {
         <h4>Forget agent</h4>
         <div className="row">
           <label>Model <ModelPicker value={forgetModel} placeholder="bot's own model" onChange={(ref) => saveForgetModel(ref)} /></label>
-          {forgetModel && <button className="ghost small" onClick={() => saveForgetModel(null)}>reset</button>}
+          {forgetModel && <button className="ghost small" onClick={() => saveForgetModel(null)}><Icon name="undo" /> reset</button>}
         </div>
         <p className="muted small">Required when forgetting across all bots.</p>
       </div>
@@ -330,8 +337,8 @@ function Telemetry() {
       <h4>OpenTelemetry export</h4>
       <div className="row">
         <input className="grow" placeholder="http://localhost:4318" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} autoComplete="off" />
-        <button onClick={() => saveEndpoint(endpoint.trim())}>Save</button>
-        <button disabled={!endpoint || exporting} onClick={exportNow}>{exporting ? "Exporting…" : "Export now"}</button>
+        <button onClick={() => saveEndpoint(endpoint.trim())}><Icon name="disk" /> Save</button>
+        <button disabled={!endpoint || exporting} onClick={exportNow}><Icon name="file-export" /> {exporting ? "Exporting…" : "Export now"}</button>
       </div>
       <p className="muted small">
         OTLP/HTTP JSON (<code>/v1/traces</code>). Each request becomes a span with its tool calls as children; numbers, ids and model/tool names only, never text.
