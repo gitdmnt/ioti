@@ -5,7 +5,7 @@ use std::time::Duration;
 use core_lib::stats::{
     self, BreakdownRow, BudgetStatus, CacheDiagnostics, ContextPoint, Filter, IssueStats,
     LeaderboardRow, MemoryStats, ProviderHealth, QuotaStatus, RequestRow, SeriesPoint, ToolCallRow,
-    ToolStats, Totals,
+    ToolStats, Totals, UsageLimits,
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -73,9 +73,10 @@ pub fn stats_provider_health(
     Ok(stats::provider_health(&state.core, &filter)?)
 }
 
+/// Subscription quota windows plus the latest rate-limit headers per provider/model.
 #[tauri::command]
-pub fn stats_quota(state: State<'_, AppState>) -> Res<Vec<QuotaStatus>> {
-    Ok(stats::quota(&state.core)?)
+pub fn stats_usage_limits(state: State<'_, AppState>) -> Res<UsageLimits> {
+    Ok(stats::usage_limits(&state.core)?)
 }
 
 #[tauri::command]

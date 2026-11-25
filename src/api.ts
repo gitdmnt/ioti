@@ -206,7 +206,7 @@ export const api = {
   statsCache: (filter: StatsFilter) => invoke<CacheDiagnostics>("stats_cache", { filter }),
   statsContext: (threadId: number, filter: StatsFilter) => invoke<ContextPoint[]>("stats_context", { threadId, filter }),
   statsProviderHealth: (filter: StatsFilter) => invoke<ProviderHealth[]>("stats_provider_health", { filter }),
-  statsQuota: () => invoke<QuotaStatus[]>("stats_quota"),
+  statsUsageLimits: () => invoke<UsageLimits>("stats_usage_limits"),
   statsBudgets: () => invoke<BudgetStatus[]>("stats_budgets"),
   statsMemory: (filter: StatsFilter) => invoke<MemoryStats>("stats_memory", { filter }),
   statsRequests: (filter: StatsFilter, limit: number, offset: number) => invoke<RequestRow[]>("stats_requests", { filter, limit, offset }),
@@ -258,6 +258,14 @@ export interface QuotaStatus {
   provider: string; window: string; used_fraction: number; resets_at: number | null; ts: number;
   burn_per_hour: number | null; exhausts_at: number | null; exhausts_before_reset: boolean | null;
 }
+export type RateLimitDimension = "requests" | "tokens" | "input_tokens" | "output_tokens";
+/** `stale`: `reset_at` has passed, so `used_fraction` no longer describes the current window. */
+export interface RateLimitWindow {
+  dimension: RateLimitDimension; limit: number | null; remaining: number | null; used_fraction: number | null;
+  reset_at: number | null; ts: number; stale: boolean;
+}
+export interface RateLimitStatus { provider: string; model: string; windows: RateLimitWindow[] }
+export interface UsageLimits { quota: QuotaStatus[]; rate_limits: RateLimitStatus[] }
 export interface BudgetStatus { scope: "daily" | "monthly" | "project"; project_id: number | null; period_start: number; limit_usd: number; spent_usd: number; exceeded: boolean }
 export interface MemoryStats { ops: { op: string; layer: string | null; n: number }[]; layers: [string, number][]; search_hit_rate: number; forget_runs: number }
 export interface RequestRow {

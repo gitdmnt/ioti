@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Bot, type BotInput, type Content, type EventRow, type Message, type Routine, type RoutineInput } from "../api";
-import { Avatar, Icon, ModelPicker, useToast } from "../components";
+import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useToast } from "../components";
 import { attempt, errText, fmtTime, fmtUsd, useAsync, useCoreEvent } from "../util";
 import { MemoryView } from "./Memory";
 
@@ -27,11 +27,12 @@ export function BotView({ botId, onChanged, onDeleted, onForget }: { botId: numb
     <div className="bot-view">
       <header className="view-head">
         <Avatar avatar={b.avatar} name={b.name} status={b.status} size={36} />
-        <div>
-          <h2>{b.name}</h2>
-          <div className="muted small">{b.title} · {b.status}</div>
+        <div className="head-title">
+          <h2 className="ellipsis" title={b.name}>{b.name}</h2>
+          <div className="muted small ellipsis">{b.title} · {b.status}</div>
         </div>
         <div className="spacer" />
+        <UsageBadge modelRef={b.model} />
         <ModelPicker value={b.model} onChange={setModel} />
         <div className="tabs">
           {([["chat", "comments"], ["memory", "brain"], ["routines", "calendar-clock"], ["edit", "pencil"]] as [Tab, string][]).map(([t, icon]) => (
@@ -305,7 +306,7 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
   const [f, setF] = useState<BotInput>(
     bot
       ? { name: bot.name, title: bot.title, avatar: bot.avatar, role_prompt: bot.role_prompt, model: bot.model, tools: bot.tools }
-      : { name: "", title: "", avatar: "🤖", role_prompt: "", model: "", tools: [] },
+      : { name: "", title: "", avatar: "", role_prompt: "", model: "", tools: [] },
   );
   const tools = useAsync(api.toolNames, []);
   const toast = useToast();
@@ -325,10 +326,10 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
       }}
     >
       <div className="row">
-        <label className="narrow">Avatar<input value={f.avatar} maxLength={4} onChange={(e) => set({ avatar: e.target.value })} /></label>
         <label className="grow">Name<input required value={f.name} onChange={(e) => set({ name: e.target.value })} /></label>
         <label className="grow">Title<input value={f.title} onChange={(e) => set({ title: e.target.value })} /></label>
       </div>
+      <AvatarInput value={f.avatar} name={f.name} onChange={(avatar) => set({ avatar })} />
       <label>Default model <ModelPicker value={f.model || null} onChange={(model) => set({ model })} /></label>
       <label>Role prompt<textarea rows={6} value={f.role_prompt} onChange={(e) => set({ role_prompt: e.target.value })} /></label>
       <div>

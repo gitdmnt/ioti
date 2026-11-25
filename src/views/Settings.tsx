@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import { api, type Model, type NotificationKind } from "../api";
 import { Icon, ModelPicker, Table, useToast } from "../components";
-import { attempt, fmtTime, fmtUsd, useAsync } from "../util";
+import { attempt, fmtTime, fmtUsd, setThemePref, themePref, useAsync, type ThemePref } from "../util";
 
-const TABS = ["providers", "custom models", "notifications", "budgets & workers", "telemetry"] as const;
+const TABS = ["providers", "custom models", "notifications", "budgets & workers", "telemetry", "appearance"] as const;
 const TAB_ICON: Record<(typeof TABS)[number], string> = {
   providers: "key",
   "custom models": "cube",
   notifications: "bell",
   "budgets & workers": "coins",
   telemetry: "chart-line-up",
+  appearance: "palette",
 };
 type Tab = (typeof TABS)[number];
 
@@ -27,6 +28,7 @@ export function SettingsView() {
         {tab === "notifications" && <Notifications />}
         {tab === "budgets & workers" && <BudgetsWorkers />}
         {tab === "telemetry" && <Telemetry />}
+        {tab === "appearance" && <Appearance />}
       </div>
     </div>
   );
@@ -344,6 +346,24 @@ function Telemetry() {
         OTLP/HTTP JSON (<code>/v1/traces</code>). Each request becomes a span with its tool calls as children; numbers, ids and model/tool names only, never text.
         While set, new rows are exported every 30 s; failed batches are retried. Empty disables export.
       </p>
+    </div>
+  );
+}
+
+// ---------- appearance ----------
+function Appearance() {
+  const [theme, setTheme] = useState<ThemePref>(themePref);
+  return (
+    <div className="card form">
+      <h4>Theme</h4>
+      <div className="row">
+        {(["system", "light", "dark"] as const).map((t) => (
+          <label key={t} className="check">
+            <input type="radio" name="theme" checked={theme === t} onChange={() => { setThemePref(t); setTheme(t); }} /> {t}
+          </label>
+        ))}
+      </div>
+      <p className="muted small">"system" follows the macOS appearance setting. Stored on this machine only.</p>
     </div>
   );
 }

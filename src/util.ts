@@ -10,6 +10,43 @@ export const fmtMs = (v: number | null | undefined) =>
   v == null ? "—" : v >= 3_600_000 ? `${(v / 3_600_000).toFixed(1)}h` : v >= 60_000 ? `${(v / 60_000).toFixed(1)}m` : v >= 1000 ? `${(v / 1000).toFixed(1)}s` : `${Math.round(v)}ms`;
 export const fmtTime = (ms: number | null | undefined) => (ms == null ? "—" : new Date(ms).toLocaleString());
 export const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e));
+/** "3h 12m", "4m 05s", "12s"; `ms` ≤ 0 is "now". */
+export const fmtCountdown = (ms: number) => {
+  if (ms <= 0) return "now";
+  const s = Math.round(ms / 1000);
+  const [d, h, m, sec] = [Math.floor(s / 86400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60];
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${String(sec).padStart(2, "0")}s` : `${sec}s`;
+};
+
+// ---------- theme ----------
+export type ThemePref = "system" | "light" | "dark";
+const THEME_KEY = "theme";
+const prefersLight = window.matchMedia("(prefers-color-scheme: light)");
+export const themePref = (): ThemePref => (localStorage.getItem(THEME_KEY) as ThemePref | null) ?? "system";
+/** Resolves the preference to `data-theme` on <html>; App.css keys the palette off it. */
+function applyTheme() {
+  const p = themePref();
+  document.documentElement.dataset.theme = p === "system" ? (prefersLight.matches ? "light" : "dark") : p;
+}
+export function setThemePref(p: ThemePref) {
+  localStorage.setItem(THEME_KEY, p);
+  applyTheme();
+}
+/** Call once before the first render; follows OS changes while the preference is "system". */
+export function initTheme() {
+  applyTheme();
+  prefersLight.addEventListener("change", applyTheme);
+}
+
+/** Current time, re-rendering every `ms` (for countdowns). */
+export function useNow(ms = 1000) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
+}
 
 /** Loads `fetch()` on mount and whenever `deps` change; `reload` re-runs it. */
 export function useAsync<T>(fetch: () => Promise<T>, deps: unknown[]) {

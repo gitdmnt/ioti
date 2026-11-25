@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, type Bot, type BreakdownBy, type Project, type RequestRow, type StatsFilter, type Totals } from "../api";
-import { Bars, Icon, LineChart, Table, useToast } from "../components";
-import { attempt, fmtMs, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync } from "../util";
+import { Bars, Icon, LimitRow, LineChart, QuotaRow, Table, useToast, useUsageLimits } from "../components";
+import { attempt, fmtMs, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useNow } from "../util";
 
 const RANGES: { label: string; ms: number | null }[] = [
   { label: "24h", ms: 86_400_000 },
@@ -10,7 +10,7 @@ const RANGES: { label: string; ms: number | null }[] = [
   { label: "90d", ms: 90 * 86_400_000 },
   { label: "all", ms: null },
 ];
-const TABS = ["overview", "issues", "cache", "context", "tools", "providers", "quota & budgets", "memory", "requests"] as const;
+const TABS = ["overview", "issues", "cache", "context", "tools", "providers", "limits & budgets", "memory", "requests"] as const;
 type Tab = (typeof TABS)[number];
 
 export function StatsView({ bots, projects }: { bots: Bot[]; projects: Project[] }) {
@@ -62,7 +62,7 @@ export function StatsView({ bots, projects }: { bots: Bot[]; projects: Project[]
         {tab === "context" && <Context filter={filter} fkey={key} bots={bots} />}
         {tab === "tools" && <Tools filter={filter} fkey={key} />}
         {tab === "providers" && <Providers filter={filter} fkey={key} />}
-        {tab === "quota & budgets" && <QuotaBudgets projects={projects} />}
+        {tab === "limits & budgets" && <LimitsBudgets projects={projects} />}
         {tab === "memory" && <MemoryStatsView filter={filter} fkey={key} />}
         {tab === "requests" && <Requests filter={filter} fkey={key} />}
       </div>
@@ -309,32 +309,46 @@ function Providers({ filter, fkey }: P) {
   );
 }
 
-function QuotaBudgets({ projects }: { projects: Project[] }) {
-  const q = useAsync(api.statsQuota, []);
+function LimitsBudgets({ projects }: { projects: Project[] }) {
+  const u = useUsageLimits();
   const b = useAsync(api.statsBudgets, []);
+  const now = useNow(1000);
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const quotaProviders = [...new Set(u.data?.quota.map((q) => q.provider))];
   return (
     <>
-      <Err e={q.error ?? b.error} />
+      <Err e={u.error ?? b.error} />
       <div className="card">
         <div className="row">
           <h4>Subscription quota</h4>
           <div className="spacer" />
-          <button disabled={busy} onClick={() => { setBusy(true); attempt(async () => q.setData(await api.quotaFetch()), toast.error).finally(() => setBusy(false)); }}>
+          <button disabled={busy} onClick={() => { setBusy(true); attempt(async () => { await api.quotaFetch(); u.reload(); }, toast.error).finally(() => setBusy(false)); }}>
             <Icon name="refresh" /> {busy ? "Fetching…" : "Refresh now"}
           </button>
         </div>
-        <Table rows={q.data ?? []} cols={[
-          { h: "provider", f: (r) => r.provider },
-          { h: "window", f: (r) => r.window },
-          { h: "used", f: (r) => <span className="meter"><span style={{ width: `${Math.min(100, r.used_fraction * 100)}%` }} /></span> },
-          { h: "%", f: (r) => fmtPct(r.used_fraction), num: true },
-          { h: "resets", f: (r) => fmtTime(r.resets_at) },
-          { h: "burn/h", f: (r) => (r.burn_per_hour == null ? "—" : fmtPct(r.burn_per_hour)), num: true },
-          { h: "exhausts", f: (r) => fmtTime(r.exhausts_at) },
-          { h: "", f: (r) => (r.exhausts_before_reset ? <span className="tag bad">before reset</span> : null) },
-        ]} />
+        {quotaProviders.map((p) => (
+          <div key={p} className="limit-group">
+            <b className="ellipsis" title={p}>{p}</b>
+            {u.data!.quota.filter((q) => q.provider === p).map((q) => <QuotaRow key={q.window} q={q} now={now} />)}
+          </div>
+        ))}
+        {quotaProviders.length === 0 && <div className="muted pad">No subscription quota recorded.</div>}
+      </div>
+      <div className="card">
+        <h4>Rate limits</h4>
+        {u.data?.rate_limits.map((s) => (
+          <div key={`${s.provider}/${s.model}`} className="limit-group">
+            <div className="row">
+              <b className="ellipsis" title={`${s.provider}/${s.model}`}>{s.provider}/{s.model}</b>
+              <span className="spacer" />
+              <span className="muted small">as of {fmtTime(Math.max(...s.windows.map((w) => w.ts)))}</span>
+            </div>
+            {s.windows.map((w) => <LimitRow key={w.dimension} w={w} now={now} />)}
+          </div>
+        ))}
+        {u.data?.rate_limits.length === 0 && <div className="muted pad">No rate-limit headers recorded yet.</div>}
+        <p className="muted small">From the provider's rate-limit headers on the latest response per model. "stale" means the window has reset since.</p>
       </div>
       <div className="card">
         <h4>Budgets</h4>

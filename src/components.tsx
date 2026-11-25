@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, onLoginUi, type BotStatus, type IssueState, type LoginUiEvent, type ModelInfo } from "./api";
-import { errText, fmtNum, fmtUsd } from "./util";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { api, onLoginUi, type BotStatus, type IssueState, type LoginUiEvent, type ModelInfo, type QuotaStatus, type RateLimitWindow, type UsageLimits } from "./api";
+import { errText, fmtCountdown, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useCoreEvent, useNow } from "./util";
 
 // ---------- toasts + confirm ----------
 // window.confirm is not available in the macOS webview, so confirmations are rendered here.
@@ -87,14 +88,147 @@ const STATUS_ICON: Partial<Record<BotStatus, string>> = {
 };
 
 // ---------- avatar ----------
+/** Only data-URI images are avatars; anything else (legacy emoji, "") renders the initials fallback. */
+export const isImageAvatar = (avatar: string) => avatar.startsWith("data:image/");
+
+function initials(name: string) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const first = (w?: string) => (w ? Array.from(w)[0] : "");
+  return (first(words[0]) + (words.length > 1 ? first(words[words.length - 1]) : "")).toUpperCase() || "?";
+}
+
+/** Stable hue per name so a bot keeps its fallback color. */
+function nameHue(name: string) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) % 360;
+  return h;
+}
+
 export function Avatar({ avatar, name, status, size = 32 }: { avatar: string; name: string; status?: BotStatus; size?: number }) {
-  const glyph = avatar.trim() || name.trim().slice(0, 1).toUpperCase() || "?";
   const badge = status && STATUS_ICON[status];
+  const img = isImageAvatar(avatar);
   return (
-    <span className={`avatar ${status ?? ""}`} style={{ width: size, height: size, fontSize: size * 0.5 }} title={status}>
-      {glyph}
+    <span
+      className={`avatar ${status ?? ""}`}
+      style={{ width: size, height: size, fontSize: size * 0.4, background: img ? undefined : `hsl(${nameHue(name)} 45% 42%)` }}
+      title={status ? `${name} · ${status}` : name}
+    >
+      {img ? <img src={avatar} alt="" draggable={false} /> : initials(name)}
       {badge && <span className="avatar-status"><Icon name={badge} /></span>}
     </span>
+  );
+}
+
+const AVATAR_PX = 256;
+const CROP_VIEW_PX = 160;
+
+/** Square crop inside `img`: `zoom` 1 = largest square; `center` in source pixels, clamped to the image. */
+function cropRect(img: HTMLImageElement, zoom: number, center: { x: number; y: number }) {
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const side = Math.min(w, h) / zoom;
+  const clamp = (v: number, max: number) => Math.min(Math.max(v - side / 2, 0), max - side);
+  return { x: clamp(center.x, w), y: clamp(center.y, h), side };
+}
+
+/** Picks an image (file dialog or drop), crops it to a square with zoom/pan, and emits a 256 px data URI. */
+export function AvatarInput({ value, name, onChange }: { value: string; name: string; onChange: (avatar: string) => void }) {
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [center, setCenter] = useState({ x: 0, y: 0 });
+  const [over, setOver] = useState(false);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const toast = useToast();
+
+  useEffect(() => {
+    const ctx = canvas.current?.getContext("2d");
+    if (!img || !ctx) return;
+    const r = cropRect(img, zoom, center);
+    ctx.imageSmoothingQuality = "high";
+    ctx.clearRect(0, 0, AVATAR_PX, AVATAR_PX);
+    ctx.drawImage(img, r.x, r.y, r.side, r.side, 0, 0, AVATAR_PX, AVATAR_PX);
+  }, [img, zoom, center]);
+
+  // Read as a data URI: the CSP allows `data:` images but not `blob:`.
+  const load = (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return toast.error(`${file.name} is not an image`);
+    const reader = new FileReader();
+    reader.onerror = () => toast.error(`Could not read ${file.name}`);
+    reader.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        setImg(im);
+        setZoom(1);
+        setCenter({ x: im.naturalWidth / 2, y: im.naturalHeight / 2 });
+      };
+      im.onerror = () => toast.error(`Could not decode ${file.name}`);
+      im.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const apply = () => {
+    const c = canvas.current;
+    if (!c) return;
+    // WebKit cannot encode WebP and silently returns PNG for it; ask for PNG explicitly then.
+    const webp = c.toDataURL("image/webp", 0.9);
+    onChange(webp.startsWith("data:image/webp") ? webp : c.toDataURL("image/png"));
+    setImg(null);
+  };
+
+  const pan = (e: React.PointerEvent) => {
+    if (!img || !drag.current) return;
+    const r = cropRect(img, zoom, center);
+    const k = r.side / CROP_VIEW_PX;
+    setCenter({ x: r.x + r.side / 2 - (e.clientX - drag.current.x) * k, y: r.y + r.side / 2 - (e.clientY - drag.current.y) * k });
+    drag.current = { x: e.clientX, y: e.clientY };
+  };
+
+  return (
+    <div
+      className={`avatar-input ${over ? "over" : ""}`}
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); load(e.dataTransfer.files[0]); }}
+    >
+      {img ? (
+        <>
+          <canvas
+            ref={canvas}
+            className="avatar-crop"
+            width={AVATAR_PX}
+            height={AVATAR_PX}
+            title="Drag to reposition"
+            onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY }; }}
+            onPointerMove={pan}
+            onPointerUp={() => (drag.current = null)}
+          />
+          <div className="col">
+            <label className="check">Zoom <input type="range" min={1} max={5} step={0.01} value={zoom} onChange={(e) => setZoom(+e.target.value)} /></label>
+            <span className="muted small">Drag the image to reposition.</span>
+            <div className="row">
+              <button type="button" onClick={apply}><Icon name="check" /> Use image</button>
+              <button type="button" className="ghost" onClick={() => setImg(null)}>Cancel</button>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <Avatar avatar={value} name={name || "?"} size={64} />
+          <div className="col">
+            <div className="row">
+              <button type="button" onClick={() => fileInput.current?.click()}><Icon name="picture" /> Choose image…</button>
+              {isImageAvatar(value) && <button type="button" className="ghost danger" onClick={() => onChange("")}><Icon name="trash" /> Remove</button>}
+            </div>
+            <span className="muted small">or drop an image here · cropped to a square, {AVATAR_PX} px</span>
+          </div>
+        </>
+      )}
+      <input ref={fileInput} type="file" accept="image/*" hidden onChange={(e) => { load(e.target.files?.[0]); e.target.value = ""; }} />
+    </div>
   );
 }
 
@@ -114,6 +248,10 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 }
 
 // ---------- model picker ----------
+const modelMeta = (m: ModelInfo) =>
+  `ctx ${fmtNum(m.context_window)} · in ${fmtUsd(m.cost.input)}/M · out ${fmtUsd(m.cost.output)}/M · cache r ${fmtUsd(m.cost.cache_read)}/M`;
+
+/** Searchable model list in a viewport-clamped popover; ↑/↓ move, Enter picks, Esc closes. */
 export function ModelPicker({ value, onChange, placeholder }: { value: string | null; onChange: (ref: string) => void; placeholder?: string }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -122,6 +260,12 @@ export function ModelPicker({ value, onChange, placeholder }: { value: string | 
   const [provider, setProvider] = useState("");
   const [providers, setProviders] = useState<string[]>([]);
   const [results, setResults] = useState<ModelInfo[]>([]);
+  const [active, setActive] = useState(0);
+  const [pos, setPos] = useState<CSSProperties>({});
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const listId = useId();
   const toast = useToast();
 
   useEffect(() => {
@@ -133,57 +277,218 @@ export function ModelPicker({ value, onChange, placeholder }: { value: string | 
     const t = setTimeout(() => {
       api
         .catalogSearch({ text, provider: provider || null, reasoning: reasoning || null, image: image || null, limit: 80 })
-        .then(setResults, (e) => toast.error(errText(e)));
+        .then((r) => {
+          setResults(r);
+          setActive(Math.max(0, r.findIndex((m) => m.ref === value)));
+        }, (e) => toast.error(errText(e)));
     }, 120);
     return () => clearTimeout(t);
   }, [open, text, provider, reasoning, image]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Fixed position under the button (above it when there is more room there), clamped to the viewport.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const r = btn.current!.getBoundingClientRect();
+      const m = 8;
+      const width = Math.min(560, window.innerWidth - 2 * m);
+      const left = Math.min(Math.max(m, r.left), window.innerWidth - width - m);
+      const below = window.innerHeight - r.bottom - m - 4;
+      const above = r.top - m - 4;
+      setPos(
+        below >= 280 || below >= above
+          ? { left, width, top: r.bottom + 4, maxHeight: Math.min(480, below) }
+          : { left, width, bottom: window.innerHeight - r.top + 4, maxHeight: Math.min(480, above) },
+      );
+    };
+    const outside = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!pop.current?.contains(t) && !btn.current?.contains(t)) setOpen(false);
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    document.addEventListener("mousedown", outside);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      document.removeEventListener("mousedown", outside);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    list.current?.children[active]?.scrollIntoView({ block: "nearest" });
+  }, [active, results]);
+
+  const close = () => {
+    setOpen(false);
+    btn.current?.focus();
+  };
+  const pick = (m: ModelInfo | undefined) => {
+    if (!m) return;
+    onChange(m.ref);
+    close();
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
+    if (step) setActive((a) => Math.min(Math.max(a + step, 0), results.length - 1));
+    else if (e.key === "Enter") pick(results[active]);
+    else if (e.key === "Escape") close();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   return (
     <span className="picker">
-      <button className="picker-btn" onClick={() => setOpen(!open)} title="Change model">
-        {value || placeholder || "Select model"} <Icon name="angle-small-down" />
+      <button
+        ref={btn}
+        type="button"
+        className="picker-btn"
+        title={value ?? "Change model"}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => e.key === "ArrowDown" && !open && (e.preventDefault(), setOpen(true))}
+      >
+        <span className="ellipsis">{value || placeholder || "Select model"}</span> <Icon name="angle-small-down" />
       </button>
-      {open && (
-        <div className="picker-pop" onMouseLeave={() => setOpen(false)}>
-          <div className="row">
-            <input autoFocus placeholder="Search models…" value={text} onChange={(e) => setText(e.target.value)} />
-            <select value={provider} onChange={(e) => setProvider(e.target.value)}>
-              <option value="">All providers</option>
-              {providers.map((p) => (
-                <option key={p}>{p}</option>
+      {open &&
+        createPortal(
+          <div ref={pop} className="picker-pop" style={pos} onKeyDown={onKey}>
+            <div className="row">
+              <input
+                autoFocus
+                placeholder="Search models…"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                role="combobox"
+                aria-expanded
+                aria-controls={listId}
+                aria-activedescendant={results[active] ? `${listId}-${active}` : undefined}
+              />
+              <select value={provider} onChange={(e) => setProvider(e.target.value)} title={provider || "All providers"}>
+                <option value="">All providers</option>
+                {providers.map((p) => (
+                  <option key={p}>{p}</option>
+                ))}
+              </select>
+            </div>
+            <div className="row small">
+              <label className="check"><input type="checkbox" checked={reasoning} onChange={(e) => setReasoning(e.target.checked)} /> reasoning</label>
+              <label className="check"><input type="checkbox" checked={image} onChange={(e) => setImage(e.target.checked)} /> image input</label>
+              <span className="spacer" />
+              <span className="muted">{results.length} shown</span>
+            </div>
+            <div ref={list} id={listId} className="picker-list" role="listbox">
+              {results.map((m, i) => (
+                <div
+                  key={m.ref}
+                  id={`${listId}-${i}`}
+                  role="option"
+                  aria-selected={m.ref === value}
+                  className={`picker-item ${i === active ? "active" : ""} ${m.ref === value ? "sel" : ""}`}
+                  title={`${m.name}\n${m.ref}\n${modelMeta(m)}`}
+                  onMouseMove={() => i !== active && setActive(i)}
+                  onClick={() => pick(m)}
+                >
+                  <div className="picker-line">
+                    <b className="ellipsis">{m.name}</b>
+                    {m.custom && <span className="tag">custom</span>}
+                    {m.reasoning && <span className="tag">reasoning</span>}
+                    {m.input.includes("image") && <span className="tag">image</span>}
+                  </div>
+                  <div className="ellipsis muted small">{m.ref}</div>
+                  <div className="ellipsis muted small">{modelMeta(m)}</div>
+                </div>
               ))}
-            </select>
-          </div>
-          <div className="row small">
-            <label><input type="checkbox" checked={reasoning} onChange={(e) => setReasoning(e.target.checked)} /> reasoning</label>
-            <label><input type="checkbox" checked={image} onChange={(e) => setImage(e.target.checked)} /> image input</label>
-          </div>
-          <div className="picker-list">
-            {results.map((m) => (
-              <div
-                key={m.ref}
-                className={`picker-item ${m.ref === value ? "sel" : ""}`}
-                onClick={() => {
-                  onChange(m.ref);
-                  setOpen(false);
-                }}
-              >
-                <div>
-                  <b>{m.name}</b> <span className="muted">{m.ref}</span>
-                  {m.custom && <span className="tag">custom</span>}
-                  {m.reasoning && <span className="tag">reasoning</span>}
-                  {m.input.includes("image") && <span className="tag">image</span>}
-                </div>
-                <div className="muted small">
-                  ctx {fmtNum(m.context_window)} · in {fmtUsd(m.cost.input)}/M · out {fmtUsd(m.cost.output)}/M · cache r{" "}
-                  {fmtUsd(m.cost.cache_read)}/M
-                </div>
-              </div>
-            ))}
-            {results.length === 0 && <div className="muted pad">No models.</div>}
-          </div>
-        </div>
-      )}
+              {results.length === 0 && <div className="muted pad">No models.</div>}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </span>
+  );
+}
+
+// ---------- usage limits ----------
+const DIMENSION_LABEL: Record<RateLimitWindow["dimension"], string> = {
+  requests: "requests",
+  tokens: "tokens",
+  input_tokens: "input tokens",
+  output_tokens: "output tokens",
+};
+
+export function Meter({ fraction, width }: { fraction: number; width?: number }) {
+  const level = fraction >= 0.9 ? "bad" : fraction >= 0.7 ? "warn" : "";
+  return (
+    <span className="meter" style={width ? { width } : undefined}>
+      <span className={level} style={{ width: `${Math.min(100, fraction * 100)}%` }} />
+    </span>
+  );
+}
+
+/** One rate-limit window: % used, remaining/limit, reset countdown; stale = the window already reset. */
+export function LimitRow({ w, now }: { w: RateLimitWindow; now: number }) {
+  const used = w.stale ? null : w.used_fraction;
+  return (
+    <div className={`limit-row ${w.stale ? "stale" : ""}`} title={`as of ${fmtTime(w.ts)}`}>
+      <span className="ellipsis">{DIMENSION_LABEL[w.dimension] ?? w.dimension}</span>
+      <Meter fraction={used ?? 0} />
+      <span className="num">{fmtPct(used)}</span>
+      <span className="ellipsis">{fmtNum(w.remaining)} / {fmtNum(w.limit)} left</span>
+      <span className="ellipsis">
+        {w.stale ? <span className="tag" title={`Window reset at ${fmtTime(w.reset_at)}; no newer response yet`}>stale</span> : w.reset_at != null ? `resets in ${fmtCountdown(w.reset_at - now)}` : "—"}
+      </span>
+    </div>
+  );
+}
+
+/** Subscription quota window in the same row layout as `LimitRow`. */
+export function QuotaRow({ q, now }: { q: QuotaStatus; now: number }) {
+  return (
+    <div className="limit-row" title={`as of ${fmtTime(q.ts)}`}>
+      <span className="ellipsis">{q.window}</span>
+      <Meter fraction={q.used_fraction} />
+      <span className="num">{fmtPct(q.used_fraction)}</span>
+      <span className="ellipsis">{q.exhausts_before_reset ? <span className="tag bad" title={`Exhausts ${fmtTime(q.exhausts_at)}`}>exhausts before reset</span> : q.burn_per_hour != null ? `${fmtPct(q.burn_per_hour)}/h` : ""}</span>
+      <span className="ellipsis">{q.resets_at != null ? `resets in ${fmtCountdown(q.resets_at - now)}` : "—"}</span>
+    </div>
+  );
+}
+
+/** Usage limits, refreshed after every finished model request. */
+export function useUsageLimits() {
+  const u = useAsync<UsageLimits>(api.statsUsageLimits, []);
+  useCoreEvent((e) => {
+    if (e.type === "stream" && (e.event.type === "done" || e.event.type === "error")) u.reload();
+  });
+  return u;
+}
+
+/** Compact "highest % used" chip for one model ref (rate limits plus its provider's subscription quota). */
+export function UsageBadge({ modelRef }: { modelRef: string }) {
+  const u = useUsageLimits();
+  const now = useNow(1000);
+  const provider = modelRef.split("/")[0];
+  const rl = u.data?.rate_limits.find((s) => `${s.provider}/${s.model}` === modelRef || s.model === modelRef);
+  const quota = u.data?.quota.filter((q) => q.provider === provider) ?? [];
+  const lines = [
+    ...(rl?.windows ?? []).map((w) =>
+      `${DIMENSION_LABEL[w.dimension] ?? w.dimension}: ${w.stale ? "stale (window reset)" : `${fmtPct(w.used_fraction)} used, ${fmtNum(w.remaining)}/${fmtNum(w.limit)} left`}${!w.stale && w.reset_at != null ? `, resets in ${fmtCountdown(w.reset_at - now)}` : ""}`,
+    ),
+    ...quota.map((q) => `quota ${q.window}: ${fmtPct(q.used_fraction)} used${q.resets_at != null ? `, resets in ${fmtCountdown(q.resets_at - now)}` : ""}`),
+  ];
+  if (lines.length === 0) return null;
+  const fractions = [
+    ...(rl?.windows ?? []).filter((w) => !w.stale && w.used_fraction != null).map((w) => w.used_fraction!),
+    ...quota.map((q) => q.used_fraction),
+  ];
+  const max = fractions.length ? Math.max(...fractions) : null;
+  return (
+    <span className="usage-badge" title={`Usage limits for ${modelRef}\n${lines.join("\n")}`}>
+      <Icon name="tachometer-fast" />
+      {max == null ? <span className="muted">stale</span> : <><Meter fraction={max} /> {fmtPct(max)}</>}
     </span>
   );
 }
@@ -264,7 +569,7 @@ export function Bars({ data, fmt = fmtNum }: { data: BarDatum[]; fmt?: (v: numbe
 }
 
 export interface Series { name: string; points: { x: number; y: number }[] }
-const COLORS = ["#7aa2f7", "#9ece6a", "#e0af68", "#f7768e", "#bb9af7", "#2ac3de"];
+const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)"];
 export function LineChart({ series, height = 160, fmt = fmtNum }: { series: Series[]; height?: number; fmt?: (v: number) => string }) {
   const all = series.flatMap((s) => s.points);
   if (all.length === 0) return <div className="muted">No data.</div>;
@@ -282,7 +587,7 @@ export function LineChart({ series, height = 160, fmt = fmtNum }: { series: Seri
           <polyline
             key={s.name}
             fill="none"
-            stroke={COLORS[i % COLORS.length]}
+            style={{ stroke: COLORS[i % COLORS.length] }}
             strokeWidth={2}
             vectorEffect="non-scaling-stroke"
             points={s.points.map((p) => `${sx(p.x)},${sy(p.y)}`).join(" ")}

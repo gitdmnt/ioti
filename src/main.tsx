@@ -2,6 +2,11 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "@flaticon/flaticon-uicons/css/regular/rounded.css";
+import { initTheme } from "./util";
+
+initTheme();
+// Native file drop is off (tauri.conf.json) so drop zones get HTML5 events; keep stray drops from navigating the webview.
+for (const type of ["dragover", "drop"]) window.addEventListener(type, (e) => e.preventDefault());
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
