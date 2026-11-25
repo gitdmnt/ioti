@@ -97,22 +97,61 @@ pub fn memory_add(
     Ok(memory::add(&state.core, scope, &m)?)
 }
 
-/// Changes the given fields; omitted ones stay.
+/// Changes the given fields; omitted ones stay. `expires_at` applies only with `set_expiry` (null clears it).
+/// Any edit clears `stale` (an empty patch is "mark reviewed").
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn memory_update(
     state: State<'_, AppState>,
     id: i64,
     text: Option<String>,
     visibility: Option<String>,
     title: Option<String>,
+    invalidate_note: Option<String>,
+    set_expiry: Option<bool>,
+    expires_at: Option<i64>,
 ) -> Res<()> {
     let p = memory::Patch {
         text,
         visibility,
         title,
+        invalidate_note,
+        expires_at: set_expiry.unwrap_or(false).then_some(expires_at),
         ..Default::default()
     };
     Ok(memory::update(&state.core, id, &p)?)
+}
+
+/// Prompt budget use of a scope's memory (the memory view's meter).
+#[tauri::command]
+pub fn memory_usage(state: State<'_, AppState>, scope: Scope) -> Res<memory::Usage> {
+    Ok(memory::usage(&state.core, scope)?)
+}
+
+#[tauri::command]
+pub fn memory_triggers(state: State<'_, AppState>, scope: Scope) -> Res<Vec<memory::Trigger>> {
+    Ok(memory::triggers_in(&state.core, scope)?)
+}
+
+#[tauri::command]
+pub fn memory_trigger_add(
+    state: State<'_, AppState>,
+    memory_id: i64,
+    target: String,
+    event: String,
+    action: String,
+) -> Res<()> {
+    let t = memory::TriggerSpec {
+        target,
+        event,
+        action,
+    };
+    Ok(memory::add_trigger(&state.core, memory_id, &t)?)
+}
+
+#[tauri::command]
+pub fn memory_trigger_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
+    Ok(memory::delete_trigger(&state.core, id)?)
 }
 
 #[tauri::command]
