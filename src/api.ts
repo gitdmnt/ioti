@@ -12,6 +12,8 @@ export interface ModelInfo extends Model { ref: string; custom: boolean }
 export interface ModelQuery {
   text?: string; provider?: string | null; reasoning?: boolean | null; image?: boolean | null;
   min_context?: number | null; max_input_cost?: number | null; limit?: number | null;
+  /** Only models usable with the credentials configured in Settings (custom models always count). */
+  configured?: boolean | null;
 }
 export interface CredentialStatus {
   provider: string; source: "oauth" | "api_key" | "env"; env_var: string | null; email: string | null; expires_at: number | null;
@@ -140,7 +142,7 @@ export interface PreviewItem {
 // ---------- commands ----------
 export const api = {
   catalogSearch: (query: ModelQuery) => invoke<ModelInfo[]>("catalog_search", { query }),
-  catalogProviders: () => invoke<string[]>("catalog_providers"),
+  catalogProviders: (configured = false) => invoke<string[]>("catalog_providers", { configured }),
   customModels: () => invoke<Model[]>("custom_models"),
   customModelSave: (model: Model) => invoke<void>("custom_model_save", { model }),
   customModelRemove: (modelRef: string) => invoke<boolean>("custom_model_remove", { modelRef }),

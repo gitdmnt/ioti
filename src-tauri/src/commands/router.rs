@@ -30,6 +30,8 @@ pub struct ModelQuery {
     /// USD per million input tokens.
     pub max_input_cost: Option<f64>,
     pub limit: Option<usize>,
+    /// Only models usable with the credentials configured in Settings (custom models always count).
+    pub configured: Option<bool>,
 }
 
 fn matches(m: &Model, q: &ModelQuery, terms: &[String]) -> bool {
@@ -55,6 +57,7 @@ pub fn catalog_search(state: State<'_, AppState>, query: ModelQuery) -> Vec<Mode
         .all()
         .into_iter()
         .filter(|m| matches(m, &query, &terms))
+        .filter(|m| query.configured != Some(true) || usable(&state, m))
         .take(query.limit.unwrap_or(usize::MAX))
         .map(|model| {
             let model_ref = model_ref(&model);
@@ -68,12 +71,18 @@ pub fn catalog_search(state: State<'_, AppState>, query: ModelQuery) -> Vec<Mode
         .collect()
 }
 
+fn usable(state: &AppState, m: &Model) -> bool {
+    state.auth.has_credentials(m) || state.catalog.is_custom(&model_ref(m))
+}
+
+/// `configured`: only providers with at least one usable model (see `ModelQuery::configured`).
 #[tauri::command]
-pub fn catalog_providers(state: State<'_, AppState>) -> Vec<String> {
+pub fn catalog_providers(state: State<'_, AppState>, configured: Option<bool>) -> Vec<String> {
     let mut v: Vec<String> = state
         .catalog
         .all()
         .into_iter()
+        .filter(|m| configured != Some(true) || usable(&state, m))
         .map(|m| m.provider)
         .collect();
     v.sort();

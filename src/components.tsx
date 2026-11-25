@@ -257,8 +257,10 @@ export function ModelPicker({ value, onChange, placeholder }: { value: string | 
   const [text, setText] = useState("");
   const [reasoning, setReasoning] = useState(false);
   const [image, setImage] = useState(false);
+  // Default: only providers set up in Settings (OAuth / API key / env / local) plus custom models.
+  const [configured, setConfigured] = useState(true);
   const [provider, setProvider] = useState("");
-  const [providers, setProviders] = useState<string[]>([]);
+  const [providers, setProviders] = useState<string[] | null>(null);
   const [results, setResults] = useState<ModelInfo[]>([]);
   const [active, setActive] = useState(0);
   const [pos, setPos] = useState<CSSProperties>({});
@@ -268,22 +270,27 @@ export function ModelPicker({ value, onChange, placeholder }: { value: string | 
   const listId = useId();
   const toast = useToast();
 
+  // Refetched on each open so credentials added in Settings show up without a reload.
   useEffect(() => {
-    if (open && providers.length === 0) api.catalogProviders().then(setProviders, (e) => toast.error(errText(e)));
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!open) return;
+    api.catalogProviders(configured).then((p) => {
+      setProviders(p);
+      if (provider && !p.includes(provider)) setProvider("");
+    }, (e) => toast.error(errText(e)));
+  }, [open, configured]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open) return;
     const t = setTimeout(() => {
       api
-        .catalogSearch({ text, provider: provider || null, reasoning: reasoning || null, image: image || null, limit: 80 })
+        .catalogSearch({ text, provider: provider || null, reasoning: reasoning || null, image: image || null, configured, limit: 80 })
         .then((r) => {
           setResults(r);
           setActive(Math.max(0, r.findIndex((m) => m.ref === value)));
         }, (e) => toast.error(errText(e)));
     }, 120);
     return () => clearTimeout(t);
-  }, [open, text, provider, reasoning, image]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, text, provider, reasoning, image, configured]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fixed position under the button (above it when there is more room there), clamped to the viewport.
   useLayoutEffect(() => {
@@ -330,6 +337,7 @@ export function ModelPicker({ value, onChange, placeholder }: { value: string | 
     close();
   };
   const onKey = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return; // arrows pick IME candidates; Enter is handled by installImeEnterGuard
     const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
     if (step) setActive((a) => Math.min(Math.max(a + step, 0), results.length - 1));
     else if (e.key === "Enter") pick(results[active]);
@@ -369,12 +377,13 @@ export function ModelPicker({ value, onChange, placeholder }: { value: string | 
               />
               <select value={provider} onChange={(e) => setProvider(e.target.value)} title={provider || "All providers"}>
                 <option value="">All providers</option>
-                {providers.map((p) => (
+                {providers?.map((p) => (
                   <option key={p}>{p}</option>
                 ))}
               </select>
             </div>
             <div className="row small">
+              <label className="check" title="Only providers with credentials in Settings, plus custom models"><input type="checkbox" checked={configured} onChange={(e) => setConfigured(e.target.checked)} /> configured</label>
               <label className="check"><input type="checkbox" checked={reasoning} onChange={(e) => setReasoning(e.target.checked)} /> reasoning</label>
               <label className="check"><input type="checkbox" checked={image} onChange={(e) => setImage(e.target.checked)} /> image input</label>
               <span className="spacer" />
@@ -402,7 +411,7 @@ export function ModelPicker({ value, onChange, placeholder }: { value: string | 
                   <div className="ellipsis muted small">{modelMeta(m)}</div>
                 </div>
               ))}
-              {results.length === 0 && <div className="muted pad">No models.</div>}
+              {results.length === 0 && <div className="muted pad">{configured ? "No models for configured providers. Add credentials in Settings → providers, or untick \"configured\"." : "No models."}</div>}
             </div>
           </div>,
           document.body,
