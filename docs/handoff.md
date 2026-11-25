@@ -19,7 +19,7 @@ macOS 向けの Tauri v2 デスクトップアプリで、LLM の Bot を常駐�
 | 場所 | 中身 |
 |---|---|
 | `crates/router` | カタログ (`catalog.json`、`scripts/dump-catalog.ts` で生成)、認証 (`auth/`、Keychain)、wire 層 (`wire/`)、Gemini CLI 用アダプタ、quota 取得、テスト用の `scripted.rs` |
-| `crates/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`compaction.rs`、`tools/`、`web/` (omp から移植した `web_search` / `web_fetch`。検索チェーンは設定 `web_search_chain`、既定は omp と同じ)、`issues.rs`、`worker.rs`、`scheduler.rs`、`forget.rs`、`stats.rs`、`notify.rs` |
+| `crates/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`reports.rs` (ユーザーへのレポート)、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`compaction.rs`、`tools/`、`web/` (omp から移植した `web_search` / `web_fetch`。検索チェーンは設定 `web_search_chain`、既定は omp と同じ)、`issues.rs`、`worker.rs`、`scheduler.rs`、`forget.rs`、`stats.rs`、`notify.rs` |
 | `crates/core/schema` | 所有者ごとの SQL (`00_core`、`10_bots`、`20_issues`、`30_stats`、`40_forget`)。SQLite、WAL、FTS5、`secure_delete=ON` |
 | `src-tauri` (package `my-harness`) | トレイ、通知、Dock バッジ、ディープリンク (`harness://bot|issue|task/<id>`、`harness://stats`)、`commands/` の Tauri コマンド |
 | `src` | React。`App.tsx` (ルーティングと右側のタスク一覧)、`api.ts` (型とコマンド)、`components.tsx`、`views/` |
@@ -57,7 +57,7 @@ bun run build
 ```
 
 CI (`.github/workflows/ci.yml`) も同じ内容を実行する。
-直近の結果は、core 129 件 (1 件 ignore)、router 76 件、src-tauri 2 件がすべて通っている。
+直近の結果は、core 140 件 (1 件 ignore)、router 76 件、src-tauri 2 件がすべて通っている。
 
 ### 秘密情報の保存先
 
@@ -102,6 +102,7 @@ M10 (記憶 v2) は P1 (可視性、トリガー、予算)、P2 (統合、`conso
 M11 (モデルのロール、`roles.rs`) は実装済みで、タスクは `role` でモデルと reasoning effort を選ぶ。
 ロールは Bot ごとに持ち (`bots.model_roles`、Bot の編集画面で設定する)、`default` ロールのモデルは Bot のモデルそのものである。Bot 自身のターンは `default`、裏で走る記憶の呼び出しは `smol` のモデルと effort を使う。
 統計の calendar タブ (`calendar.rs`) は、tasks、requests、issue_transitions から稼働区間をその場で組み立てる。メインスレッドは、間隔が 5 分未満のリクエストを一つのセッションにまとめる。
+M12 (ユーザーへのレポート、`reports.rs`) は実装済みである。Bot とタスクは `report_to_user` で話題ごとのレポートを作るか追記し、ユーザーは Bot の reports タブで判断項目に答える。回答は尋ねたスレッドへ返り、終わったタスクは再開する。
 M8 (画像生成) は、カタログの画像モデル、router の `generate_image`、Bot のツール `image_generate` を実装した。アバター生成の UI と参照画像 (編集) はまだない。
 
 ### 実環境で確認していないこと
