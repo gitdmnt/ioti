@@ -29,7 +29,7 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["harness", "herness"]
+        "schemes": ["harness"]
       }
     }
   },

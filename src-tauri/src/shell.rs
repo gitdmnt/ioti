@@ -62,12 +62,8 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
 }
 
 /// `harness://issue/<id>`, `harness://bot/<id>`, `harness://task/<id>`, `harness://stats`.
-/// The misspelled `herness://` of earlier releases is still accepted (old notifications).
 pub fn parse_link(url: &str) -> Option<Navigate> {
-    let rest = url
-        .strip_prefix("harness://")
-        .or_else(|| url.strip_prefix("herness://"))?
-        .trim_end_matches('/');
+    let rest = url.strip_prefix("harness://")?.trim_end_matches('/');
     if rest == "stats" {
         return Some(Navigate {
             kind: rest.to_string(),
@@ -225,6 +221,5 @@ mod tests {
         assert!(parse_link("harness://foo/1").is_none());
         assert!(parse_link("https://issue/1").is_none());
         assert!(parse_link("harness://issue/x").is_none());
-        assert_eq!(parse_link("herness://issue/5").unwrap().id, Some(5));
     }
 }

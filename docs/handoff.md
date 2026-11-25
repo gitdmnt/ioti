@@ -65,19 +65,6 @@ release ビルドでは Keychain の項目を一つ (service `com.naot.myharness
 debug ビルドでは Keychain の許可ダイアログを避けるため、0600 の JSON ファイルに保存する。
 環境変数 `HARNESS_KEYCHAIN=1` または `0` で切り替えられる。
 
-### 旧名 herness からの移行
-
-以前の名前 herness は harness の誤字で、改名の際に永続する状態を移す処理を入れた。
-いずれも一つ後のリリースで消してよい (`ponytail:` を付けてある)。
-
-- データディレクトリ：起動時に `com.naot.myherness` を `com.naot.myharness` へ rename し、旧パスに新パスへの symlink を残す (`crates/core/src/migrate.rs`、呼び出しは `src-tauri/src/lib.rs` の `open_state`)。両方に中身があれば新しい方を使い、警告を出す。
-- DB：`herness.db` (と -wal、-shm) を `harness.db` へ rename する (`Core::open`)。
-- DB 内の絶対パス：`issues.worktree` と `projects.path` のうち旧ディレクトリ配下のものを書き換え、`git worktree repair` を実行する。会話や記憶、プロンプトのスナップショットの本文は書き換えず、symlink で解決させる。
-- Keychain：新しい service に項目がなければ旧 service から読み、新しい方へ書けた後で旧項目を消す (`secrets.rs` の `Renamed`)。
-- 環境変数：`HARNESS_*` がなければ `HERNESS_*` を読む (`router::env_var`、`vite.config.ts`)。
-- ブランチ：新しい試行は `harness/issue-<n>` を作る。再開は `issues.branch` に記録された名前 (旧 `herness/` を含む) をそのまま使う。
-- ディープリンク：`herness://` も登録したまま受け付ける。
-
 ### UI の確認
 
 実際の Tauri を動かせないときは、`invoke` とイベントをモックしたブラウザでスクリーンショットを撮って確認してきた。
