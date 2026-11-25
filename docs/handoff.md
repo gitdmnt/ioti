@@ -30,7 +30,7 @@ macOS 向けの Tauri v2 デスクトップアプリで、LLM の Bot を常駐�
 | 場所 | 中身 |
 |---|---|
 | `crates/router` | カタログ (`catalog.json`、`scripts/dump-catalog.ts` で生成)、認証 (`auth/`、Keychain)、wire 層 (`wire/`)、cloudcode-pa 用アダプタ (`gemini_cli.rs`、Antigravity)、quota 取得、テスト用の `scripted.rs` |
-| `crates/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`reports.rs` (報告のキュー)、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`compaction.rs`、`tools/`、`web/` (omp から移植した `web_search` / `web_fetch`。検索チェーンは設定 `web_search_chain`、既定は omp と同じ)、`projects.rs`、`worktree.rs`、`forget.rs`、`stats.rs`、`notify.rs` |
+| `crates/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`reports.rs` (報告のキュー)、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`compaction.rs`、`tools/`、`web/` (omp から移植した `web_search` / `web_fetch`。検索チェーンは設定 `web_search_chain`、既定は omp と同じ)、`projects.rs`、`worktree.rs`、`forget.rs`、`stats.rs`、`notify.rs`、`discord/` (ボットごとの Discord ボットとの双方向のやり取り、`docs/discord.md`) |
 | `crates/core/schema` | 所有者ごとの SQL (`00_core`、`10_bots`、`20_projects`、`30_stats`、`40_forget`)。SQLite、WAL、FTS5、`secure_delete=ON` |
 | `src-tauri` (package `my-harness`) | トレイ、通知、Dock バッジ、ディープリンク (`harness://bot|task/<id>`、`harness://stats`)、`commands/` の Tauri コマンド |
 | `src` | React。`App.tsx` (ルーティングと右側のタスク一覧)、`api.ts` (型とコマンド)、`components.tsx`、`views/`、`i18n/` (UI の文言、日本語と英語) |
@@ -138,6 +138,7 @@ M8 (画像生成) は、カタログの画像モデル、router の `generate_im
 - hashline の `edit`。モデルがパッチ言語を正しく書けるか、拒否の文面から自力で回復できるかは、実際のモデルで見ていない。
 - サブエージェントのタスクの一連の流れ (作成、実行、メインエージェントへの報告、人間からの直接指示)。
 - `gh` を使う PR、push、マージ、同期と、Discord への配信。
+- Discord の双方向のやり取り (`docs/discord.md`)。偽のトークンで Gateway が 4004 を返し、致命的な切断として扱うことまでは確かめた。本物のトークンでの DM、画像、名前とアイコンの同期、スリープ明けの読み込みは未確認。
 - 制限に達したときの実際の応答。Claude の 429 のヘッダーと Codex の 429 の本文は、公開されている情報と codex-rs のソースに合わせただけで、実物を受けていない。正常時のヘッダーは 2026-11-25 に両方で確かめた。
 - `harness://` のディープリンク (パッケージしたビルドでしか動かない)。
 - Keychain が拒否されたときの警告表示、実際の WebKit でのアバターのドラッグ&ドロップ、IME の変換確定の Enter を無視する処理 (`src/util.ts` の `installImeEnterGuard`)。

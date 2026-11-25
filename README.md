@@ -32,6 +32,8 @@ tested on macOS only.
   Statistics store numbers and IDs only, never message text.
 - **Notifications and routines**: OS notifications, the Dock badge and a
   Discord webhook; cron routines that send a prompt to a bot.
+- **Discord chat**: give a bot its own Discord bot token and talk to it in a
+  Discord DM, in the same conversation as in the app (`docs/discord.md`).
 - **UI** in English and Japanese, with light and dark themes.
 
 Credentials are stored in the macOS Keychain in release builds.
