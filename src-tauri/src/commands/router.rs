@@ -115,3 +115,4 @@ pub async fn auth_login(app: AppHandle, state: State<'_, AppState>, provider: St
 #[tauri::command]
 pub fn login_prompt_reply(state: State<'_, AppState>, id: u64, value: Option<String>) -> bool {
     state.prompts.reply(id, value)
+}
