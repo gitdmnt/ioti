@@ -329,21 +329,80 @@ function GeneratedImage({ path }: { path: string }) {
   return src ? <img className="gen-img" src={src} alt={t.transcript.generatedImage} title={path} /> : <div className="gen-img gen-loading" />;
 }
 
-/** Message box: plain Enter is a newline, Ctrl/Cmd+Enter sends. Grows with its text up to 40vh. `onStop` shows a Stop button. */
-export function Composer({ placeholder, onSend, onStop, onFocus, onType }: { placeholder: string; onSend: (text: string) => void; onStop?: () => void; onFocus?: () => void; onType?: () => void }) {
-  const [input, setInput] = useState("");
+const DRAFT_PREFIX = "draft:";
+interface Draft { text: string; pos: number }
+function loadDraft(key?: string): Draft {
+  if (!key) return { text: "", pos: 0 };
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_PREFIX + key) ?? "null");
+    if (d && typeof d.text === "string") return { text: d.text, pos: Number(d.pos) || d.text.length };
+  } catch { /* corrupt entry: start empty */ }
+  return { text: "", pos: 0 };
+}
+function storeDraft(key: string, text: string, pos: number) {
+  try {
+    if (text) localStorage.setItem(DRAFT_PREFIX + key, JSON.stringify({ text, pos }));
+    else localStorage.removeItem(DRAFT_PREFIX + key);
+  } catch { /* storage full or unavailable: drafts are best effort */ }
+}
+/** Drop a saved draft, e.g. when its bot is deleted. Keys: `bot:<id>`, `task:<id>`. */
+export function clearDraft(key: string) {
+  try { localStorage.removeItem(DRAFT_PREFIX + key); } catch { /* ignore */ }
+}
+
+/**
+ * Message box: plain Enter is a newline, Ctrl/Cmd+Enter sends. Grows with its text up to 40vh. `onStop` shows a Stop button.
+ * With `draftKey` the text and caret persist in localStorage (saved ~300ms after typing, flushed on unmount), so it survives
+ * navigation and restarts. Callers must remount (React `key`) when draftKey changes. `onSend` may resolve to false on
+ * failure: the draft is then put back (unless the user already typed something new).
+ */
+export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onType }: { placeholder: string; draftKey?: string; onSend: (text: string) => void | boolean | Promise<unknown>; onStop?: () => void; onFocus?: () => void; onType?: () => void }) {
+  const initial = useRef<Draft>(null as unknown as Draft);
+  if (initial.current === null) initial.current = loadDraft(draftKey);
+  const [input, setInput] = useState(initial.current.text);
   const ta = useRef<HTMLTextAreaElement>(null);
+  const latest = useRef({ text: initial.current.text, pos: initial.current.pos });
+  const timer = useRef<number | undefined>(undefined);
+  const flush = () => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    if (draftKey) storeDraft(draftKey, latest.current.text, latest.current.pos);
+  };
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  const change = (text: string, pos: number) => {
+    latest.current = { text, pos };
+    if (!draftKey) return;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => flushRef.current(), 300);
+  };
+  useEffect(() => () => flushRef.current(), []);
   useLayoutEffect(() => {
     const el = ta.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`; // borderless, so scrollHeight is the full height; CSS max-height caps it
   }, [input]);
+  // Restore the caret once (no focus steal); the height effect above already sized the restored text.
+  useLayoutEffect(() => {
+    const el = ta.current;
+    if (el && initial.current.text) el.setSelectionRange(initial.current.pos, initial.current.pos);
+  }, []);
   const send = () => {
     const text = input.trim();
     if (!text) return;
     setInput("");
-    onSend(text);
+    change("", 0);
+    flush();
+    Promise.resolve(onSend(text)).then(
+      (ok) => ok === false && restore(text),
+      () => restore(text),
+    );
+  };
+  const restore = (text: string) => {
+    if (latest.current.text) return; // the user has started something new
+    setInput(text);
+    change(text, text.length);
   };
   return (
     <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
@@ -354,9 +413,11 @@ export function Composer({ placeholder, onSend, onStop, onFocus, onType }: { pla
         value={input}
         placeholder={placeholder}
         onFocus={onFocus}
+        onSelect={(e) => { latest.current.pos = e.currentTarget.selectionStart; }}
         onChange={(e) => {
           onType?.();
           setInput(e.target.value);
+          change(e.target.value, e.target.selectionStart);
         }}
         onKeyDown={(e) => {
           // installImeEnterGuard drops IME commit Enters before they reach here.

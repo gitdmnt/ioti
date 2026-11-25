@@ -179,6 +179,8 @@ export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number
       <div className="chat">
         <ThreadLog threadId={tk.thread_id} />
         <Composer
+          key={tk.id}
+          draftKey={`task:${tk.id}`}
           placeholder={active ? t.task.instructActive : t.task.instructDone}
           onSend={(text) => attempt(() => api.taskSend(tk.id, text), toast.error)}
         />

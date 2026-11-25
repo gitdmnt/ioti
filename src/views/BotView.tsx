@@ -7,7 +7,7 @@ import { MemoryView } from "./Memory";
 import { SoulEditor } from "./Persona";
 import { useQueued } from "./Queue";
 import { BotTasks } from "./TaskView";
-import { Composer, ThreadLog } from "./Transcript";
+import { Composer, ThreadLog, clearDraft } from "./Transcript";
 
 type Tab = "chat" | "tasks" | "memory" | "routines" | "edit";
 
@@ -62,7 +62,7 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
           <hr />
           <button
             className="danger"
-            onClick={() => toast.ask(t.bot.confirmDelete(b.name)).then((ok) => ok && attempt(async () => { await api.botDelete(b.id); onDeleted(); }, toast.error))}
+            onClick={() => toast.ask(t.bot.confirmDelete(b.name)).then((ok) => ok && attempt(async () => { await api.botDelete(b.id); clearDraft(`bot:${b.id}`); onDeleted(); }, toast.error))}
           >
             <Icon name="trash" /> {t.bot.deleteBot}
           </button>
@@ -103,6 +103,8 @@ function Chat({ bot }: { bot: Bot }) {
     <div className="chat">
       <ThreadLog threadId={bot.thread_id} />
       <Composer
+        key={bot.id}
+        draftKey={`bot:${bot.id}`}
         placeholder={t.bot.message(bot.name)}
         onSend={(text) => attempt(() => api.botSend(bot.id, text), toast.error)}
         onStop={busy ? () => api.botCancel(bot.id) : undefined}
