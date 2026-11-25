@@ -24,17 +24,18 @@ export function useOpenForms(bots: Bot[], onNew: () => void) {
   });
 }
 
-export function FormCards({ rows, onOpenTask }: { rows: ReturnType<typeof useOpenForms>; onOpenTask: (taskId: number) => void }) {
+/** `onClosed(formId)` fires after the user submitted or closed a form here. */
+export function FormCards({ rows, onOpenTask, onClosed }: { rows: ReturnType<typeof useOpenForms>; onOpenTask: (taskId: number) => void; onClosed: (formId: number) => void }) {
   const now = useNow(30_000);
   return (
     <>
-      {rows.map(({ form, bot }) => <FormCard key={form.id} form={form} bot={bot} now={now} onOpenTask={onOpenTask} />)}
+      {rows.map(({ form, bot }) => <FormCard key={form.id} form={form} bot={bot} now={now} onOpenTask={onOpenTask} onClosed={() => onClosed(form.id)} />)}
       {rows.length === 0 && <div className="muted small pad">{t.forms.none}</div>}
     </>
   );
 }
 
-function FormCard({ form, bot, now, onOpenTask }: { form: UserForm; bot: Bot; now: number; onOpenTask: (taskId: number) => void }) {
+function FormCard({ form, bot, now, onOpenTask, onClosed }: { form: UserForm; bot: Bot; now: number; onOpenTask: (taskId: number) => void; onClosed: () => void }) {
   const toast = useToast();
   const [draft, setDraftState] = useState<Draft>(() => drafts.get(form.id) ?? {});
   const [busy, setBusy] = useState(false);
@@ -51,8 +52,9 @@ function FormCard({ form, bot, now, onOpenTask }: { form: UserForm; bot: Bot; no
   const send = async (d: Draft) => {
     const answers: FormAnswer[] = form.questions.map((q) => ({ id: q.id, selected: d[q.id]?.selected ?? [], other: d[q.id]?.other ?? "" }));
     setBusy(true);
-    await attempt(() => api.formAnswer(form.id, answers).then(() => drafts.delete(form.id)), toast.error);
+    const ok = await attempt(() => api.formAnswer(form.id, answers).then(() => drafts.delete(form.id)), toast.error);
     setBusy(false);
+    if (ok) onClosed();
   };
   const submit = (ev: FormEvent) => {
     ev.preventDefault();
@@ -62,7 +64,9 @@ function FormCard({ form, bot, now, onOpenTask }: { form: UserForm; bot: Bot; no
   const sendRecommended = () =>
     send(Object.fromEntries(form.questions.map((q) => [q.id, { selected: [q.recommended!], other: of(q.id).other }])));
   const dismiss = () =>
-    toast.ask(form.entry_id != null ? t.forms.confirmDismissEntry : t.forms.confirmDismiss).then((ok) => ok && attempt(() => api.formDismiss(form.id).then(() => drafts.delete(form.id)), toast.error));
+    toast.ask(form.entry_id != null ? t.forms.confirmDismissEntry : t.forms.confirmDismiss).then(async (ok) => {
+      if (ok && await attempt(() => api.formDismiss(form.id).then(() => drafts.delete(form.id)), toast.error)) onClosed();
+    });
   const answered = form.questions.some((q) => of(q.id).selected.length > 0 || of(q.id).other.trim() !== "");
   const allRecommended = form.questions.every((q) => q.recommended);
 
