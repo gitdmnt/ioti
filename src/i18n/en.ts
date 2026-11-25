@@ -358,6 +358,9 @@ export const en = {
   },
   queue: {
     title: "Report queue",
+    waiting: "Awaiting you",
+    inProgress: "in progress",
+    openBot: (bot: string) => `Open ${bot}`,
     handNext: (bot: string) => `Hand the next to ${bot}`,
     hand: (bot: string) => `Hand this to ${bot}`,
     handShort: "Hand over",

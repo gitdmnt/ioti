@@ -356,6 +356,9 @@ export const ja: Messages = {
   },
   queue: {
     title: "報告のキュー",
+    waiting: "判断待ち",
+    inProgress: "対応中",
+    openBot: (bot) => `${bot} を開く`,
     handNext: (bot) => `次を ${bot} に渡す`,
     hand: (bot) => `これを ${bot} に渡す`,
     handShort: "渡す",

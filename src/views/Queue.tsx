@@ -1,9 +1,9 @@
 // The report queue (`reports.rs`): reports of a bot's tasks that carry decisions. It sits in the bot's Tasks tab.
 // Entries are written for the bot, so they are shown raw; the user only hands them over (answers happen in chat).
 import { api, type Bot, type QueueEntry } from "../api";
-import { Icon, useToast } from "../components";
+import { Avatar, Icon, useToast } from "../components";
 import { t } from "../i18n";
-import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
+import { attempt, fmtCountdown, fmtTime, useAsync, useCoreEvent, useNow } from "../util";
 
 const HISTORY = 20;
 
@@ -14,6 +14,46 @@ export function useQueued(botId: number) {
     if (e.type === "report_changed" && e.bot_id === botId) counts.reload();
   });
   return counts.data?.[botId] ?? 0;
+}
+
+/** Sidebar stack: every bot's unresolved entries, kept in view until resolved (the reminder).
+ * A queued row hands the entry to its bot and opens the bot; a taken row just opens the bot. */
+export function QueueStack({ bots, onOpenBot }: { bots: Bot[]; onOpenBot: (botId: number) => void }) {
+  const toast = useToast();
+  const list = useAsync(() => api.reportsList(null, 0), []);
+  const now = useNow(30_000);
+  useCoreEvent((e) => {
+    if (e.type === "report_changed") list.reload();
+  });
+  const rows = (list.data ?? []).flatMap((e) => {
+    const bot = bots.find((b) => b.id === e.bot_id);
+    return bot ? [{ e, bot }] : [];
+  });
+  if (rows.length === 0) return null;
+  const open = (e: QueueEntry) => {
+    if (e.status === "queued") attempt(() => api.reportHandOver(e.bot_id, e.id), toast.error);
+    onOpenBot(e.bot_id);
+  };
+  return (
+    <div className="queue-stack">
+      <div className="section"><span><Icon name="interrogation" /> {t.queue.waiting}</span><span className="tab-badge">{rows.length}</span></div>
+      {rows.map(({ e, bot }) => (
+        <div key={e.id} className={`task-row ${e.status}`} role="button" tabIndex={0} title={e.status === "queued" ? t.queue.hand(bot.name) : t.queue.openBot(bot.name)}
+          onClick={() => open(e)} onKeyDown={(ev) => ev.key === "Enter" && open(e)}>
+          <Avatar avatar={bot.avatar} name={bot.name} size={22} />
+          <div className="task-body">
+            <div className="row task-line">
+              <span className="ellipsis grow">{e.task_title ?? e.body.outcome}</span>
+              <span className="muted small nowrap">{fmtCountdown(now - e.created_at, true)}</span>
+            </div>
+            <div className="muted small ellipsis">
+              {e.task_id != null && <>#{e.task_id}{t.common.sep}</>}{t.queue.decisions(e.body.decisions.length)}{e.status === "taken" && <>{t.common.sep}{t.queue.inProgress}</>}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function ReportQueue({ bot, onOpenTask }: { bot: Bot; onOpenTask: (taskId: number) => void }) {

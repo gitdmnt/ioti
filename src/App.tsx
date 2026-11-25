@@ -8,6 +8,7 @@ import { IssueDetail } from "./views/IssueDetail";
 import { ForgetView } from "./views/Forget";
 import { StatsView, type StatsTab } from "./views/Stats";
 import { SettingsView } from "./views/Settings";
+import { QueueStack } from "./views/Queue";
 import { TaskTray, TaskView } from "./views/TaskView";
 import { LANG_KEY, langPref, setLangPref, t, useLang, type LangPref } from "./i18n";
 import "./App.css";
@@ -81,6 +82,7 @@ function Shell() {
         ))}
         {projects.error && <div className="error small">{projects.error}</div>}
         <div className="spacer" />
+        <QueueStack bots={bots.data ?? []} onOpenBot={(botId) => setRoute({ view: "bot", botId })} />
         <QuotaMeters onOpen={() => setRoute({ view: "stats", tab: "limits & budgets" })} />
         <div className={`nav-item ${route.view === "forget" ? "active" : ""}`} onClick={() => setRoute({ view: "forget" })}><Icon name="broom" /> {t.app.forget}</div>
         <div className={`nav-item ${route.view === "stats" ? "active" : ""}`} onClick={() => setRoute({ view: "stats" })}><Icon name="chart-histogram" /> {t.app.stats}</div>

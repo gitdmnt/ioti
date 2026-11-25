@@ -228,6 +228,10 @@ select[multiple] { min-height: 90px; }
 .queue-entry.queued { border-color: var(--accent); }
 .queue-entry.resolved, .queue-entry.dismissed { opacity: 0.7; }
 .queue-entry > pre { margin: 0; padding: 8px; border-top: 1px solid var(--border); max-height: 50vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+/* sidebar stack: unresolved entries stay until resolved; it scrolls on its own so the sidebar foot stays put */
+.queue-stack { display: flex; flex-direction: column; gap: 2px; max-height: 40vh; overflow-y: auto; flex-shrink: 0; }
+.queue-stack .task-row.queued { border-color: var(--accent); }
+.queue-stack .task-row.taken { opacity: 0.7; }
 .queue-history > summary { cursor: pointer; padding: 2px 0; }
 .queue-history[open] { display: flex; flex-direction: column; gap: 4px; }
 .tab-badge { display: inline-block; min-width: 16px; padding: 0 5px; margin-left: 4px; border-radius: 8px; background: var(--accent); color: var(--panel); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
