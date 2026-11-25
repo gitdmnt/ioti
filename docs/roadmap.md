@@ -1,4 +1,4 @@
-# my-harness ロードマップ
+# IOTI ロードマップ
 
 Tauri v2 + React で作るデスクトップ LLM ハーネス。
 Grok Bot 型の永続 Bot が、プロジェクトに発行された issue を自動で消化する。

@@ -156,7 +156,7 @@ CREATE TABLE projects (
 ```
 
 消す列は `test_cmd`、`lint_cmd`、`worker_model`、`budget_usd`、`concurrency`、`github_label`、`budget_hold` である。`github_repo` は残すが、手で入れる欄ではなく、リモートの URL から検出した値になる。
-テストと lint のコマンドは、ハーネスに走らせたければ `pre_merge` のフックに置く (5.4)。走らせないなら、リポジトリの文書 (my-harness なら `docs/handoff.md`) か project の記憶に書いておき、サブエージェントが読んで実行する。
+テストと lint のコマンドは、ハーネスに走らせたければ `pre_merge` のフックに置く (5.4)。走らせないなら、リポジトリの文書 (IOTI なら `docs/handoff.md`) か project の記憶に書いておき、サブエージェントが読んで実行する。
 モデルはロール (M11) で選ぶので `worker_model` も要らない。
 
 #### tasks (列を足す)
@@ -319,7 +319,7 @@ init の手順は次のとおりにする。
 
 1. `git init -b main`。既定ブランチは `main` に固定する。
 2. `.gitignore` がなければ作る。中身は、`.DS_Store`、`.env`、`.env.*`、それに下の一覧のうちその場所に実際にあるものだけにする。`.gitignore` が既にあれば触らない。
-3. `git add -A` して `git commit -m "Initial commit"` する。ユーザーの git の名前とメールが未設定なら、この commit だけ `my-harness <harness@localhost>` で行う。ファイルが一つもなければ `--allow-empty` で空の commit を作る (worktree を作るには commit が一つ要る)。
+3. `git add -A` して `git commit -m "Initial commit"` する。ユーザーの git の名前とメールが未設定なら、この commit だけ `IOTI <harness@localhost>` で行う。ファイルが一つもなければ `--allow-empty` で空の commit を作る (worktree を作るには commit が一つ要る)。
 4. 途中で失敗したら、作った `.git` と、自分が作った `.gitignore` を消して元に戻す。
 
 既定の無視の名前は、`node_modules`、`target`、`dist`、`build`、`.venv`、`venv`、`__pycache__`、`.next`、`.DS_Store` とする。
@@ -430,7 +430,7 @@ rebase すると commit のハッシュが変わるので、報告の `commits` 
 - `worktree: false` のタスクと、取り込むものがないターンでは走らせない。
 - `pre_merge` は、取り込む commit があるターンの終わりに毎回走る。重い検査を置くと、その分だけ引き渡しが遅れる。何を置くかは project の持ち主が決める。「既定ブランチが動いていたときだけ走らせる」という条件は、必要になったら足す。
 
-使い方の例を挙げる。`post_create` に `bun install --frozen-lockfile`、`pre_merge` に `cargo clippy --workspace -- -D warnings` と `cargo test --workspace`、`post_merge` に `bun run reload`、である。my-harness に何を置くかは、段階 4 の実環境の確認で決める。
+使い方の例を挙げる。`post_create` に `bun install --frozen-lockfile`、`pre_merge` に `cargo clippy --workspace -- -D warnings` と `cargo test --workspace`、`post_merge` に `bun run reload`、である。IOTI に何を置くかは、段階 4 の実環境の確認で決める。
 
 フックの作成と編集は、Bot のツール (4 章の `project_hook_*`) と、設定の project の節 (6.2) の両方からできる。
 別エージェントによるレビュー (worker の review) は消す。要るときは、メインエージェントが `slow` ロールのタスクを `worktree: false` で作って、ブランチの差分を読ませる。
@@ -468,7 +468,7 @@ worktree の数にも空き容量にも上限は設けない (D11 の回答)。�
 - Bot には、`project_list` の行に worktree の数を出す。
 
 容量は `du` で測ると、クローンで共有している分も数えてしまい、実際に増えた量より大きく出る。APFS はファイルごとの「ほかと共有していない分」を返せるので (`getattrlist` の `ATTR_CMNEXT_PRIVATESIZE`)、それを足し合わせた値を主に出す。15 万ファイルを数えるので、節を開いたときに裏で測り、結果を使い回す。この値が現実的な時間で取れるかは、段階 3 の最初に確かめる。取れなければ、持ち込んだディレクトリを除いた `du` の値で代える。
-my-harness では、worktree 1 個あたりの追加の使用量は、ライブラリのビルドだけで 0.7 GB、テストと Tauri のビルドまで行うと 2 から 4 GB と見込む。
+IOTI では、worktree 1 個あたりの追加の使用量は、ライブラリのビルドだけで 0.7 GB、テストと Tauri のビルドまで行うと 2 から 4 GB と見込む。
 
 ### 5.7 target の扱い: 四つの案
 
@@ -540,14 +540,14 @@ APFS でないボリュームでは `cp -c` が失敗するので、そのとき
 
 結論: W1 は案 A のクローンを使ってよい。条件は 1 と 2 (チェックアウトの前に `cp -cRp` でクローンする) で、依存の作り直しは起きない。
 
-### 5.8 my-harness 自身を編集するタスク
+### 5.8 IOTI 自身を編集するタスク
 
 動いているアプリは、本体のチェックアウト (`/Users/naot/programs/my-harness`) から `bun run dev:manual` で起動した dev ビルドである。ファイルの監視はしていないので、本体のファイルが取り込みで変わっても、`reload` を呼ぶまでアプリは変わらない。
 
 - サブエージェントは worktree で検査 (`cargo fmt`、`clippy`、`test`、`bun run build`) を通す。UI の見た目は、今までどおりモックのブラウザのスクリーンショットで確かめる。
 - サブエージェントは `bun run reload` を呼ばない。`reload` が読むのは本体のソースで、自分の worktree の変更は映らない。`reload rust` はアプリごと再起動して、ほかのタスクのターンを中断する。
 - 取り込みのあとの `reload` (web) と `reload rust` は、メインエージェントが行う (D17 の回答)。web はいつでもよい。rust は、実行中のタスクがないときか、ユーザーに頼まれたときに 1 回だけ行う。web の `reload` は `post_merge` のフックに置くこともできるが、置くかどうかは段階 4 で決める。
-- この運用は my-harness に固有なので、コードには書かず、project の記憶 (pinned) に書く。`docs/handoff.md` の「起動と反映」も合わせて直す。
+- この運用は IOTI に固有なので、コードには書かず、project の記憶 (pinned) に書く。`docs/handoff.md` の「起動と反映」も合わせて直す。
 - `target` の古い成果物 (2.4) は二つに分けて扱う (D18 の回答)。ハッシュが増え続ける原因の調査は、メインエージェントが別のタスクとして起こす。削除は、動いているタスクがなくなったときに、最後の `reload rust` を行うタスクが `cargo clean` をしてから再起動する。worktree がクローンを持っている間はその分の領域が戻らないので、残っている worktree が少ないときに行うのがよい。`cargo clean` の直後に作る worktree は小さい `target` をクローンするので、最初のビルドは依存から作り直しになる。この決まりも project の記憶に書く。
 
 worktree の変更を、取り込む前に実際のアプリで見たい場合がある。そのためには、別のポートと別のデータディレクトリで二つ目の dev を起こす必要がある (同じ DB を二つのアプリが開くのは危ない)。データディレクトリを環境変数で差し替える仕組みが今はないので、これは後の課題にする。
@@ -780,7 +780,7 @@ UI とコアを別のタスクで並行に作れるように、Tauri のコマ�
 ## 10. 実装の分割
 
 今は worktree がないので、同じファイルを触る作業は並べられない。段階 1 と 2 では、ファイルが重ならない組だけを並行にする (今の進め方、つまり同じ作業ツリーで自分のファイルだけを commit する)。
-段階 2 が入って my-harness を project として登録したあとは、ハーネス自身の作業が worktree で動く。段階 3 は、同じファイルを触るタスクも並べられる (重なりは rebase で解かれる。これがそのまま実地の試験になる)。
+段階 2 が入って IOTI を project として登録したあとは、ハーネス自身の作業が worktree で動く。段階 3 は、同じファイルを触るタスクも並べられる (重なりは rebase で解かれる。これがそのまま実地の試験になる)。
 
 role は Bot のロール表の名前である。`slow` は強くて深いモデル、`default` は Bot のモデル、`smol` は安くて速いモデルを指す。
 
@@ -792,16 +792,16 @@ role は Bot のロール表の名前である。`slow` は強くて深いモデ
 | 2 | W1 | `worktree.rs` とタスクへの組み込み (作成、持ち込み、cwd、rebase、`local` の取り込み、衝突での再ターン、片付け、起動時の掃除、二つのロック)。`task_report` の `hold_merge`。`bash` の本体パスの拒否。サブのプレフィックス。フックと PR を差し込む場所は、関数の呼び出し口だけ空で用意する | `worktree.rs`、`tasks.rs`、`tools/reports.rs`、`tools/shell.rs`、`prefix.rs` | R1、V0 | slow |
 | 2 | P1 | 登録の検証 (4.1) と `git init` (4.3)、`project_list`、`project_create`、`project_update` のツール、登録の通知 | `projects.rs` (検証)、`tools/projects.rs`、`tools/mod.rs`、`notify.rs`、`i18n.rs` | R1。W1 と並行できる | default |
 | 2 | T1 | `task_create` の `project` と `worktree`、`task_move`、`task_merge`、`task_get` の拡張、メインのプロンプト (project の一覧は入れず、`project_list` で調べるように書く) | `tools/tasks.rs`、`prefix.rs`、`tasks.rs` (小さく) | W1、P1 | default |
-| 2 | G1 | 関門: `reload rust` で反映し、my-harness を project として登録する。二つのタスクを同時に動かして、取り込み、衝突、`blocked`、片付けを確かめる | なし | T1 | メインエージェント |
+| 2 | G1 | 関門: `reload rust` で反映し、IOTI を project として登録する。二つのタスクを同時に動かして、取り込み、衝突、`blocked`、片付けを確かめる | なし | T1 | メインエージェント |
 | 3 | A1 | `waiting`、`start: false`、`after`、`task_start`、依存の判定と知らせ、最初の入力への依存先の 1 行。判定は「依存先ごとの状態から、始めるか、どの基点で始めるかを返す」一つの関数にまとめ、GH2 が `pr_open` の枝を足せるようにする | `tasks.rs`、`tools/tasks.rs`、`commands/tasks.rs` | G1 | slow |
 | 3 | A2 | UI: トレイの待ちのタスクの並び、タスクの画面の「開始」。タスクの行とヘッダーのメタ情報、差分のタブ、`task_diff` | `views/TaskView.tsx`、`api.ts`、`i18n/*`、`commands/tasks.rs` | G1 (A1 とは 9.1 が契約) | default |
 | 3 | H1 | フック: `hooks.rs` (CRUD と実行)、取り込みと worktree の作成への差し込み、`project_hook_*` のツール、コマンド、サブのプロンプトへの一覧、設定の project の節のフックの欄 | `hooks.rs`、`worktree.rs`、`tasks.rs`、`tools/projects.rs`、`prefix.rs`、`commands/projects.rs`、`views/Settings.tsx` | G1 | slow |
 | 3 | S1 | worktree の数と容量の表示、個別の削除、残りブランチの削除 (コアと UI)。最初に `ATTR_CMNEXT_PRIVATESIZE` で容量が取れるかを確かめる | `worktree.rs` (一覧と容量)、`commands/projects.rs`、`views/Settings.tsx` | G1 | default |
 | 3 | M1 | 記憶: サブのプレフィックスに project の記憶、メインのプレフィックスから led project の記憶を外す (7 章)、トリガーの `merged` | `memory.rs`、`prefix.rs` | G1 | default |
-| 3 | D1 | 文書: roadmap の M16、handoff の更新。my-harness の project の記憶 (検査、reload、`cargo clean` の決まり) を書く | `docs/` | G1 | smol |
+| 3 | D1 | 文書: roadmap の M16、handoff の更新。IOTI の project の記憶 (検査、reload、`cargo clean` の決まり) を書く | `docs/` | G1 | smol |
 | 3 | GH1 | GitHub: 新しい `github.rs` (push、PR の作成と更新、自動マージの依頼と方式の選択と直接マージへの切り替え、状態の読み取り、ポーリング、マージの検出と本体の fast-forward、ブランチの削除)、`integrate` と `github_issue`、`task_merge` の PR の枝、`pr` の基点、PR と issue のリンクの表示 | `github.rs`、`worktree.rs`、`tasks.rs`、`tools/tasks.rs`、`tools/projects.rs`、`lib.rs` (ポーリングの起動)、`views/TaskView.tsx` | H1 (フックの差し込みと同じ場所を触る) | slow |
 | 3 | GH2 | 積み上げ (8.3): `pr_open` の依存先での開始と `base_ref`、積んだ PR (`--base`、自動マージなし)、`local` の `stacked`、依存先が直されたときの積み直し、マージされたときの基点の付け替えと `gh pr edit --base`、連鎖、`pr_closed` の知らせ、サブのプロンプトの 1 行 | `worktree.rs`、`github.rs`、`tasks.rs`、`prefix.rs` | GH1、A1 | slow |
-| 4 | G2 | 実環境の確認: フックを my-harness に置いて試す。捨ててよい GitHub のリポジトリで PR の一巡を試す (作成、更新、必須の条件がないときのその場のマージ、branch protection があるときの自動マージ、自動マージを許していないリポジトリ、閉じられたとき)。積み上げを試す (2 段の連鎖、依存先の修正での積み直し、squash でのマージのあとの付け替え)。`after` の連鎖を試す | なし | 段階 3 の全部 | メインエージェントと default |
+| 4 | G2 | 実環境の確認: フックを IOTI に置いて試す。捨ててよい GitHub のリポジトリで PR の一巡を試す (作成、更新、必須の条件がないときのその場のマージ、branch protection があるときの自動マージ、自動マージを許していないリポジトリ、閉じられたとき)。積み上げを試す (2 段の連鎖、依存先の修正での積み直し、squash でのマージのあとの付け替え)。`after` の連鎖を試す | なし | 段階 3 の全部 | メインエージェントと default |
 | 5 | C1 | `target` のハッシュが増え続ける原因の調査 (メインエージェントが起こす)。動いているタスクがなくなったときの、最後の `reload rust` のタスクでの `cargo clean` | なし | いつでも | default |
 | 後 | | フックの「既定ブランチが動いたときだけ」の条件、二つ目の dev (データディレクトリの差し替え)、PR のレビューコメントをタスクへ自動で戻すこと | | | |
 
@@ -844,7 +844,7 @@ role は Bot のロール表の名前である。`slow` は強くて深いモデ
 | D14 | project の一覧の置き場 | 設定の中の節 | 6.2 |
 | D15 | GitHub 連携と PR | 今回作る。取り込み方の一つとして PR を選べる。既定は rebase と fast-forward。Issues は番号のひも付け | 8 章 |
 | D16 | project の予算と同時実行数 | 両方消す | 3.2 |
-| D17 | my-harness の `reload` | タスクは呼ばない。取り込みのあとにメインエージェントが行う | 5.8 |
+| D17 | IOTI の `reload` | タスクは呼ばない。取り込みのあとにメインエージェントが行う | 5.8 |
 | D18 | `target` の古い成果物 | 原因の調査は別タスク。削除は、動いているタスクがなくなったときの最後の `reload rust` のタスクで `cargo clean` | 5.8、10 章の C1 |
 
 ### 11.2 決まったこと (キュー #29 の回答)
