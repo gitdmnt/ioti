@@ -22,6 +22,7 @@ const KEYS: &[&str] = &[
     "quota_low_threshold",
     "budget_daily_usd",
     "budget_monthly_usd",
+    "otlp_endpoint",
 ];
 
 fn check(key: &str) -> anyhow::Result<()> {

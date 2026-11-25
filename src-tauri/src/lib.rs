@@ -11,6 +11,8 @@ use tauri::{Manager, RunEvent};
 pub struct AppState {
     pub core: Arc<Core>,
     pub auth: Arc<AuthStore>,
+    /// Why the persistent credential store could not be opened; `auth` is in-memory when set.
+    pub auth_error: Option<String>,
     pub catalog: Arc<Catalog>,
     pub prompts: login::Prompts,
 }
@@ -18,19 +20,34 @@ pub struct AppState {
 fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
     let dir = app.path().app_data_dir()?;
     std::fs::create_dir_all(&dir)?;
-    let auth = Arc::new(AuthStore::open(&dir.join("auth.json"))?);
+    // A denied Keychain must not stop the app: run with an in-memory store and tell the user.
+    let (auth, auth_error) = match AuthStore::open(&dir.join("auth.json")) {
+        Ok(store) => (store, None),
+        Err(e) => {
+            tracing::error!("credential store unavailable, using in-memory store: {e:#}");
+            (AuthStore::in_memory(), Some(format!("{e:#}")))
+        }
+    };
+    let auth = Arc::new(auth);
     let catalog = Arc::new(Catalog::load(&dir.join("custom-models.json"))?);
     let llm = Arc::new(Router::new(catalog.clone(), auth.clone())?);
     let core = Core::open(dir, llm, catalog.clone())?;
-    Ok(AppState { core, auth, catalog, prompts: Default::default() })
+    Ok(AppState {
+        core,
+        auth,
+        auth_error,
+        catalog,
+        prompts: Default::default(),
+    })
 }
 
-/// Spawns every core background task (bots runtime, routines, scheduler, notify escalation + badge).
+/// Spawns every core background task (bots runtime, routines, scheduler, notify escalation + badge, OTLP export).
 fn start_core(core: Arc<Core>) {
     tauri::async_runtime::spawn(async move {
         core_lib::bots::start(core.clone());
         core_lib::routines::start(core.clone());
         core_lib::scheduler::start(core.clone());
+        core_lib::stats::start_otlp(core.clone());
         core_lib::notify::start(core);
     });
 }

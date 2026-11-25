@@ -63,11 +63,20 @@ pub fn thread_events(
     before_id: Option<i64>,
     limit: Option<usize>,
 ) -> Res<Vec<EventRow>> {
-    Ok(thread::events(&state.core, thread_id, before_id, limit.unwrap_or(200))?)
+    Ok(thread::events(
+        &state.core,
+        thread_id,
+        before_id,
+        limit.unwrap_or(200),
+    )?)
 }
 
 #[tauri::command]
-pub fn memory_list(state: State<'_, AppState>, scope: Scope, layer: Option<String>) -> Res<Vec<Memory>> {
+pub fn memory_list(
+    state: State<'_, AppState>,
+    scope: Scope,
+    layer: Option<String>,
+) -> Res<Vec<Memory>> {
     Ok(memory::list(&state.core, scope, layer.as_deref())?)
 }
 
@@ -100,7 +109,13 @@ pub fn memory_search(
     layer: Option<String>,
     limit: Option<usize>,
 ) -> Res<Vec<Memory>> {
-    Ok(memory::search(&state.core, scope, &query, layer.as_deref(), limit.unwrap_or(50))?)
+    Ok(memory::search(
+        &state.core,
+        scope,
+        &query,
+        layer.as_deref(),
+        limit.unwrap_or(50),
+    )?)
 }
 
 #[tauri::command]

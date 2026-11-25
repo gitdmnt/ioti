@@ -17,14 +17,30 @@ use crate::shell::MAIN;
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LoginUiEvent {
-    OpenUrl { provider: String, url: String },
-    DeviceCode { provider: String, code: String, url: String },
+    OpenUrl {
+        provider: String,
+        url: String,
+    },
+    DeviceCode {
+        provider: String,
+        code: String,
+        url: String,
+    },
     /// Answer with `login_prompt_reply(id, value)`; `value: null` cancels.
-    Prompt { provider: String, id: u64, message: String },
+    Prompt {
+        provider: String,
+        id: u64,
+        message: String,
+    },
     /// The prompt is no longer needed (e.g. the browser callback arrived first).
-    PromptClosed { provider: String, id: u64 },
+    PromptClosed {
+        provider: String,
+        id: u64,
+    },
     /// The login flow ended (success or failure); the UI closes its dialog.
-    Done { provider: String },
+    Done {
+        provider: String,
+    },
 }
 
 /// Pending paste-code prompts, keyed by prompt id.
@@ -63,8 +79,19 @@ struct PromptGuard<'a, 'b> {
 
 impl Drop for PromptGuard<'_, '_> {
     fn drop(&mut self) {
-        if self.ui.prompts.pending.lock().unwrap().remove(&self.id).is_some() {
-            self.ui.emit(LoginUiEvent::PromptClosed { provider: self.ui.provider.clone(), id: self.id });
+        if self
+            .ui
+            .prompts
+            .pending
+            .lock()
+            .unwrap()
+            .remove(&self.id)
+            .is_some()
+        {
+            self.ui.emit(LoginUiEvent::PromptClosed {
+                provider: self.ui.provider.clone(),
+                id: self.id,
+            });
         }
     }
 }
@@ -74,14 +101,21 @@ impl LoginUi for WebviewLoginUi<'_> {
         if let Err(e) = self.app.opener().open_url(url, None::<&str>) {
             tracing::warn!("open login url: {e}");
         }
-        self.emit(LoginUiEvent::OpenUrl { provider: self.provider.clone(), url: url.to_string() });
+        self.emit(LoginUiEvent::OpenUrl {
+            provider: self.provider.clone(),
+            url: url.to_string(),
+        });
     }
 
     fn show_device_code(&self, code: &str, url: &str) {
         if let Err(e) = self.app.opener().open_url(url, None::<&str>) {
             tracing::warn!("open device url: {e}");
         }
-        self.emit(LoginUiEvent::DeviceCode { provider: self.provider.clone(), code: code.to_string(), url: url.to_string() });
+        self.emit(LoginUiEvent::DeviceCode {
+            provider: self.provider.clone(),
+            code: code.to_string(),
+            url: url.to_string(),
+        });
     }
 
     fn prompt<'a>(&'a self, message: &'a str) -> BoxFuture<'a, anyhow::Result<String>> {
@@ -90,7 +124,11 @@ impl LoginUi for WebviewLoginUi<'_> {
             let (tx, rx) = oneshot::channel();
             self.prompts.pending.lock().unwrap().insert(id, tx);
             let _guard = PromptGuard { ui: self, id };
-            self.emit(LoginUiEvent::Prompt { provider: self.provider.clone(), id, message: message.to_string() });
+            self.emit(LoginUiEvent::Prompt {
+                provider: self.provider.clone(),
+                id,
+                message: message.to_string(),
+            });
             match rx.await {
                 Ok(Some(v)) => Ok(v),
                 _ => anyhow::bail!("login cancelled"),

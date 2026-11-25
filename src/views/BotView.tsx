@@ -138,22 +138,31 @@ export function ThreadLog({ threadId }: { threadId: number }) {
   );
 }
 
+// Last prewarm time per bot id; module-level so remounting the chat keeps the throttle.
+const lastWarm = new Map<number, number>();
+
 function Chat({ bot }: { bot: Bot }) {
   const [input, setInput] = useState("");
   const toast = useToast();
-  const lastWarm = useRef(0);
+  const busy = ["thinking", "working"].includes(bot.status);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
 
-  // Anthropic prompt-cache warmup when the chat gets attention; at most once a minute.
-  const prewarm = () => {
-    if (Date.now() - lastWarm.current < 60_000) return;
-    lastWarm.current = Date.now();
+  // Anthropic prompt-cache warmup (TTL 5 min). Skipped while a turn runs: the turn itself warms the cache.
+  const prewarm = (minGapMs: number) => {
+    if (busyRef.current) return;
+    const now = Date.now();
+    if (now - (lastWarm.get(bot.id) ?? 0) < minGapMs) return;
+    lastWarm.set(bot.id, now);
     api.botPrewarm(bot.id).catch(() => {});
   };
+  // Open/focus: at most once a minute.
+  const prewarmOnAttention = () => prewarm(60_000);
 
   useEffect(() => {
-    prewarm();
-    window.addEventListener("focus", prewarm);
-    return () => window.removeEventListener("focus", prewarm);
+    prewarmOnAttention();
+    window.addEventListener("focus", prewarmOnAttention);
+    return () => window.removeEventListener("focus", prewarmOnAttention);
   }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = () => {
@@ -163,8 +172,6 @@ function Chat({ bot }: { bot: Bot }) {
     attempt(() => api.botSend(bot.id, text), toast.error);
   };
 
-  const busy = ["thinking", "working"].includes(bot.status);
-
   return (
     <div className="chat">
       <ThreadLog threadId={bot.thread_id} />
@@ -172,8 +179,12 @@ function Chat({ bot }: { bot: Bot }) {
         <textarea
           value={input}
           placeholder={`Message ${bot.name}… (Enter to send, Shift+Enter newline)`}
-          onFocus={prewarm}
-          onChange={(e) => setInput(e.target.value)}
+          onFocus={prewarmOnAttention}
+          onChange={(e) => {
+            // Typing: at most once per 4 min per bot, so the cache stays warm within its 5 min TTL.
+            prewarm(240_000);
+            setInput(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();

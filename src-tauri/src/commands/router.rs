@@ -37,14 +37,19 @@ fn matches(m: &Model, q: &ModelQuery, terms: &[String]) -> bool {
     terms.iter().all(|t| hay.contains(t))
         && q.provider.as_ref().is_none_or(|p| &m.provider == p)
         && q.reasoning.is_none_or(|r| m.reasoning == r)
-        && q.image.is_none_or(|i| m.input.iter().any(|x| x == "image") == i)
+        && q.image
+            .is_none_or(|i| m.input.iter().any(|x| x == "image") == i)
         && q.min_context.is_none_or(|c| m.context_window >= c)
         && q.max_input_cost.is_none_or(|c| m.cost.input <= c)
 }
 
 #[tauri::command]
 pub fn catalog_search(state: State<'_, AppState>, query: ModelQuery) -> Vec<ModelInfo> {
-    let terms: Vec<String> = query.text.split_whitespace().map(str::to_lowercase).collect();
+    let terms: Vec<String> = query
+        .text
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .collect();
     state
         .catalog
         .all()
@@ -54,14 +59,23 @@ pub fn catalog_search(state: State<'_, AppState>, query: ModelQuery) -> Vec<Mode
         .map(|model| {
             let model_ref = model_ref(&model);
             let custom = state.catalog.is_custom(&model_ref);
-            ModelInfo { model, model_ref, custom }
+            ModelInfo {
+                model,
+                model_ref,
+                custom,
+            }
         })
         .collect()
 }
 
 #[tauri::command]
 pub fn catalog_providers(state: State<'_, AppState>) -> Vec<String> {
-    let mut v: Vec<String> = state.catalog.all().into_iter().map(|m| m.provider).collect();
+    let mut v: Vec<String> = state
+        .catalog
+        .all()
+        .into_iter()
+        .map(|m| m.provider)
+        .collect();
     v.sort();
     v.dedup();
     v
@@ -87,6 +101,12 @@ pub fn auth_status(state: State<'_, AppState>) -> Vec<CredentialStatus> {
     state.auth.status()
 }
 
+/// Set when the persistent credential store (Keychain) could not be opened; credentials are then in-memory only.
+#[tauri::command]
+pub fn auth_store_error(state: State<'_, AppState>) -> Option<String> {
+    state.auth_error.clone()
+}
+
 #[tauri::command]
 pub fn auth_oauth_providers() -> &'static [OAuthProviderInfo] {
     OAUTH_PROVIDERS
@@ -105,7 +125,11 @@ pub fn auth_remove(state: State<'_, AppState>, provider: String) -> Res<()> {
 /// Runs the provider's OAuth flow; progress reaches the webview as `login-ui` events, ending with `done`.
 #[tauri::command]
 pub async fn auth_login(app: AppHandle, state: State<'_, AppState>, provider: String) -> Res<()> {
-    let ui = WebviewLoginUi { app, provider: provider.clone(), prompts: &state.prompts };
+    let ui = WebviewLoginUi {
+        app,
+        provider: provider.clone(),
+        prompts: &state.prompts,
+    };
     let res = state.auth.login(&provider, &ui).await;
     ui.emit(LoginUiEvent::Done { provider });
     Ok(res?)

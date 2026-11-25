@@ -3,8 +3,9 @@
 use std::time::Duration;
 
 use core_lib::stats::{
-    self, BreakdownRow, BudgetStatus, CacheDiagnostics, ContextPoint, Filter, IssueStats, LeaderboardRow, MemoryStats,
-    ProviderHealth, QuotaStatus, RequestRow, SeriesPoint, ToolCallRow, ToolStats, Totals,
+    self, BreakdownRow, BudgetStatus, CacheDiagnostics, ContextPoint, Filter, IssueStats,
+    LeaderboardRow, MemoryStats, ProviderHealth, QuotaStatus, RequestRow, SeriesPoint, ToolCallRow,
+    ToolStats, Totals,
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -17,13 +18,21 @@ pub fn stats_overview(state: State<'_, AppState>, filter: Filter) -> Res<Totals>
 }
 
 #[tauri::command]
-pub fn stats_time_series(state: State<'_, AppState>, filter: Filter, bucket_ms: i64) -> Res<Vec<SeriesPoint>> {
+pub fn stats_time_series(
+    state: State<'_, AppState>,
+    filter: Filter,
+    bucket_ms: i64,
+) -> Res<Vec<SeriesPoint>> {
     Ok(stats::time_series(&state.core, &filter, bucket_ms)?)
 }
 
 /// `by`: model | provider | project | bot | thread_kind
 #[tauri::command]
-pub fn stats_breakdown(state: State<'_, AppState>, filter: Filter, by: String) -> Res<Vec<BreakdownRow>> {
+pub fn stats_breakdown(
+    state: State<'_, AppState>,
+    filter: Filter,
+    by: String,
+) -> Res<Vec<BreakdownRow>> {
     Ok(stats::breakdown(&state.core, &filter, &by)?)
 }
 
@@ -48,12 +57,19 @@ pub fn stats_cache(state: State<'_, AppState>, filter: Filter) -> Res<CacheDiagn
 }
 
 #[tauri::command]
-pub fn stats_context(state: State<'_, AppState>, thread_id: i64, filter: Filter) -> Res<Vec<ContextPoint>> {
+pub fn stats_context(
+    state: State<'_, AppState>,
+    thread_id: i64,
+    filter: Filter,
+) -> Res<Vec<ContextPoint>> {
     Ok(stats::context_composition(&state.core, thread_id, &filter)?)
 }
 
 #[tauri::command]
-pub fn stats_provider_health(state: State<'_, AppState>, filter: Filter) -> Res<Vec<ProviderHealth>> {
+pub fn stats_provider_health(
+    state: State<'_, AppState>,
+    filter: Filter,
+) -> Res<Vec<ProviderHealth>> {
     Ok(stats::provider_health(&state.core, &filter)?)
 }
 
@@ -73,23 +89,45 @@ pub fn stats_memory(state: State<'_, AppState>, filter: Filter) -> Res<MemorySta
 }
 
 #[tauri::command]
-pub fn stats_requests(state: State<'_, AppState>, filter: Filter, limit: i64, offset: i64) -> Res<Vec<RequestRow>> {
+pub fn stats_requests(
+    state: State<'_, AppState>,
+    filter: Filter,
+    limit: i64,
+    offset: i64,
+) -> Res<Vec<RequestRow>> {
     Ok(stats::requests(&state.core, &filter, limit, offset)?)
 }
 
 #[tauri::command]
-pub fn stats_request_detail(state: State<'_, AppState>, id: i64) -> Res<Option<(RequestRow, Vec<ToolCallRow>)>> {
+pub fn stats_request_detail(
+    state: State<'_, AppState>,
+    id: i64,
+) -> Res<Option<(RequestRow, Vec<ToolCallRow>)>> {
     Ok(stats::request_detail(&state.core, id)?)
 }
 
 /// Writes `requests` or `tool_calls` as CSV into the Downloads folder; returns the file path.
 #[tauri::command]
-pub fn stats_export_csv(app: AppHandle, state: State<'_, AppState>, table: String, filter: Filter) -> Res<String> {
+pub fn stats_export_csv(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    table: String,
+    filter: Filter,
+) -> Res<String> {
     let csv = stats::export_csv(&state.core, &table, &filter)?;
-    let dir = app.path().download_dir().or_else(|_| app.path().app_data_dir())?;
+    let dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().app_data_dir())?;
     let path = dir.join(format!("herness-{table}-{}.csv", core_lib::now_ms()));
     std::fs::write(&path, csv)?;
     Ok(path.display().to_string())
+}
+
+/// Sends every not-yet-exported request/tool call to `otlp_endpoint` now; returns the span count.
+#[tauri::command]
+pub async fn export_otlp_now(state: State<'_, AppState>) -> Res<usize> {
+    Ok(stats::export_otlp(&state.core).await?)
 }
 
 /// Fetches live quota windows and records a snapshot for the burn-rate forecast.

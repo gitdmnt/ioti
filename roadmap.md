@@ -102,77 +102,78 @@ core は Tauri から切り離せる構成にしておき、常駐デーモン�
 
 ### M0 基盤
 
-- [ ] `create-tauri-app` (react-ts、bun) で雛形を作り、Cargo workspace (`crates/router`、`src-tauri`) にする
-- [ ] SQLite のスキーマとマイグレーション (FTS5、WAL、`secure_delete=ON`)
-- [ ] データディレクトリの構成、`tracing` によるログ
-- [ ] トレイ常駐 (ウィンドウを閉じても終了しない)
-- [ ] CI：`cargo fmt`、`cargo clippy`、`cargo test`、`tsc`
+- [x] `create-tauri-app` (react-ts、bun) で雛形を作り、Cargo workspace (`crates/router`、`src-tauri`) にする
+- [x] SQLite のスキーマとマイグレーション (FTS5、WAL、`secure_delete=ON`)
+- [x] データディレクトリの構成、`tracing` によるログ
+- [x] トレイ常駐 (ウィンドウを閉じても終了しない)
+- [x] CI：`cargo fmt`、`cargo clippy`、`cargo test`、`tsc` (`.github/workflows/ci.yml`)
 
 ### M1 model router
 
-- [ ] `scripts/dump-catalog.ts`：`getBundledProviders` と `getBundledModels` の結果を JSON に出力し、`crates/router` に同梱する
-- [ ] モデルのメタデータ型 (context window、max tokens、価格、reasoning、入力モダリティ、base_url、header)
-- [ ] omp の wire API から genai の `AdapterKind` への対応表 (上の表)
-- [ ] API キー：環境変数 (`env-api-key.ts` の移植) と macOS Keychain への保存
-- [ ] OAuth：Claude Pro/Max (PKCE)
-- [ ] OAuth：ChatGPT Codex (PKCE、localhost callback) と Codex endpoint への送信
-- [ ] OAuth：GitHub Copilot (device flow、Copilot token への交換、`api.githubcopilot.com`。genai の `github_copilot` は PAT で使う GitHub Models 向けなので別物)
-- [ ] OAuth：Gemini CLI / Antigravity (Google OAuth) と cloudcode-pa 用の自前アダプタ
-- [ ] OAuth：xAI
-- [ ] トークンの自動更新と、失効時の再ログイン導線
-- [ ] 自前メッセージ型と genai `ChatRequest` の相互変換、プロバイダ間の履歴変換
-- [ ] カスタムモデル (OpenAI 互換 endpoint。llama.cpp、LM Studio、vLLM)
-- [ ] リトライと 429 のバックオフ、rate limit header の取得
-- [ ] サブスク quota の取得 (Claude、Codex、Copilot、Gemini、xAI)
-- [ ] リクエストごとの統計記録 (M5 のスキーマで記録だけ先に始める)
-- [ ] UI：provider の資格情報管理、モデルピッカー (provider、価格、context、能力で絞り込み)
-- [ ] 受け入れ条件：対応する wire API ごとに、tool call を含む1往復を録画済みの応答で再生するテストと、キーがある provider での実呼び出し
+- [x] `scripts/dump-catalog.ts`：`getBundledProviders` と `getBundledModels` の結果を JSON に出力し、`crates/router` に同梱する
+- [x] モデルのメタデータ型 (context window、max tokens、価格、reasoning、入力モダリティ、base_url、header)
+- [x] omp の wire API から genai の `AdapterKind` への対応表 (上の表)
+- [x] API キー：環境変数 (`env-api-key.ts` の移植) と macOS Keychain への保存
+- [x] OAuth：Claude Pro/Max (PKCE)
+- [x] OAuth：ChatGPT Codex (PKCE、localhost callback) と Codex endpoint への送信
+- [x] OAuth：GitHub Copilot (device flow、`api.githubcopilot.com`。現行 omp に合わせ Copilot token への交換はせず GitHub token を直接送る)
+- [x] OAuth：Gemini CLI / Antigravity (Google OAuth) と cloudcode-pa 用の自前アダプタ
+- [x] OAuth：xAI
+- [x] トークンの自動更新と、失効時の再ログイン導線
+- [x] 自前メッセージ型と genai `ChatRequest` の相互変換、プロバイダ間の履歴変換
+- [x] カスタムモデル (OpenAI 互換 endpoint。llama.cpp、LM Studio、vLLM)
+- [ ] リトライと 429 のバックオフ、rate limit header の取得 (リトライは済み。genai が成功時のレスポンスヘッダを公開しないため、rate limit header はエラー応答からしか取れない)
+- [x] サブスク quota の取得 (Claude、Codex、Copilot、Gemini、xAI)
+- [x] リクエストごとの統計記録 (M5 のスキーマで記録だけ先に始める)
+- [x] UI：provider の資格情報管理、モデルピッカー (provider、価格、context、能力で絞り込み)
+- [ ] 受け入れ条件：対応する wire API ごとに、tool call を含む1往復を録画済みの応答で再生するテスト (済み) と、キーがある provider での実呼び出し (未実施)
 
 ### M2 永続 Bot (Grok Bot 型)
 
-- [ ] Bot：名前、アバター、肩書き、役割プロンプト、既定モデル、使えるツール
-- [ ] Bot ごとの永続スレッド (追記のみのイベントログ)
-- [ ] 固定プレフィックス：ツール定義、システムプロンプト、profile 記憶を圧縮エポックごとにレンダリングして凍結し、エポック内ではバイト単位で同一に保つ
-- [ ] プレフィックスのセクションごとのハッシュをリクエストごとに記録する (キャッシュミスの原因特定に使う)
-- [ ] 階層記憶：profile (常にプロンプトに入れる。上限 100 件、4,000 文字)、log (日付付きの出来事。関連する直近 30 件)、notes (短期。減衰する)、archive (FTS5 で検索ツールから引く)
-- [ ] ターン後の記憶更新パス (提示された事実しか削除できない)
-- [ ] 圧縮：閾値を超えたら provider のキャッシュが温かいうちに同じプレフィックスで要約し、直近のやりとりは原文のまま残してエポックを進める
-- [ ] Bot ごとのメッセージキュー：ユーザーの発言は実行中のターンに割り込み、それ以外はまとめて1ターンにする
-- [ ] ターンの journal：アプリが落ちても途中のステップから再開する
-- [ ] Anthropic のキャッシュの事前ウォームアップ (チャットを開いたときと入力中)
-- [ ] Routine：cron 形式の定期実行
-- [ ] UI：Bot ロスター (アバターで状態を表示する。待機、作業中、入力待ち、ブロック、完了)、チャット、記憶ビューア
+- [x] Bot：名前、アバター、肩書き、役割プロンプト、既定モデル、使えるツール
+- [x] Bot ごとの永続スレッド (追記のみのイベントログ)
+- [x] 固定プレフィックス：ツール定義、システムプロンプト、profile 記憶を圧縮エポックごとにレンダリングして凍結し、エポック内ではバイト単位で同一に保つ
+- [x] プレフィックスのセクションごとのハッシュをリクエストごとに記録する (キャッシュミスの原因特定に使う)
+- [x] 階層記憶：profile (常にプロンプトに入れる。上限 100 件、4,000 文字)、log (日付付きの出来事。関連する直近 30 件)、notes (短期。減衰する)、archive (FTS5 で検索ツールから引く)
+- [x] ターン後の記憶更新パス (提示された事実しか削除できない)
+- [x] 圧縮：閾値を超えたら provider のキャッシュが温かいうちに同じプレフィックスで要約し、直近のやりとりは原文のまま残してエポックを進める
+- [x] Bot ごとのメッセージキュー：ユーザーの発言は実行中のターンに割り込み、それ以外はまとめて1ターンにする
+- [x] ターンの journal：アプリが落ちても途中のステップから再開する
+- [x] Anthropic のキャッシュの事前ウォームアップ (チャットを開いたときと入力中)
+- [x] Routine：cron 形式の定期実行
+- [x] UI：Bot ロスター (アバターで状態を表示する。待機、作業中、入力待ち、ブロック、完了)、チャット、記憶ビューア
 
 ### M3 プロジェクトと issue の自動消化
 
-- [ ] Project：ローカルの git リポジトリ、既定ブランチ、テストと lint のコマンド、担当 Bot、予算、同時実行数
-- [ ] Issue：タイトル、本文、受け入れ条件、優先度、ラベル、依存 issue
-- [ ] Issue の状態遷移：`open` → `queued` → `running` → `needs_input` / `review` → `done` / `failed` / `cancelled`
-- [ ] Scheduler：優先度、依存関係の DAG、プロジェクト単位と全体の同時実行上限、予算の上限
-- [ ] Worker：issue ごとに git worktree とブランチ (`herness/issue-<n>`) を作り、計画、実装、検証 (プロジェクトのテストコマンド)、別エージェントによるレビュー、commit の順に進める
-- [ ] 担当 Bot は worker から短い報告だけを受け取り、学んだことをプロジェクトの記憶に書き込む
-- [ ] `needs_input`：エージェントが質問したら通知し、UI での回答を受けて再開する
-- [ ] 失敗時の方針：別モデルでの再試行、最大試行回数、人へのエスカレーション
-- [ ] 成果物：diff ビュー、`gh` による PR 作成、マージ操作
-- [ ] GitHub Issues との同期 (指定ラベルの issue を取り込み、コメントを双方向に反映する)
-- [ ] `roadmap.md` のチェックボックスを issue として取り込む (このロードマップ自体を消化させる)
-- [ ] UI：プロジェクト一覧、issue ボード (状態別)、issue 詳細 (実行ログ、diff、コスト)
+- [x] Project：ローカルの git リポジトリ、既定ブランチ、テストと lint のコマンド、担当 Bot、予算、同時実行数
+- [x] Issue：タイトル、本文、受け入れ条件、優先度、ラベル、依存 issue
+- [x] Issue の状態遷移：`open` → `queued` → `running` → `needs_input` / `review` → `done` / `failed` / `cancelled`
+- [x] Scheduler：優先度、依存関係の DAG、プロジェクト単位と全体の同時実行上限、予算の上限
+- [x] Worker：issue ごとに git worktree とブランチ (`herness/issue-<n>`) を作り、計画、実装、検証 (プロジェクトのテストコマンド)、別エージェントによるレビュー、commit の順に進める
+- [x] 担当 Bot は worker から短い報告だけを受け取り、学んだことをプロジェクトの記憶に書き込む
+- [x] `needs_input`：エージェントが質問したら通知し、UI での回答を受けて再開する
+- [x] 失敗時の方針：別モデルでの再試行、最大試行回数、人へのエスカレーション
+- [x] 成果物：diff ビュー、`gh` による PR 作成、マージ操作 (実際の GitHub に対しては未実施)
+- [x] GitHub Issues との同期 (指定ラベルの issue を取り込み、コメントを双方向に反映する。実際の GitHub に対しては未実施)
+- [x] `roadmap.md` のチェックボックスを issue として取り込む (このロードマップ自体を消化させる)
+- [x] UI：プロジェクト一覧、issue ボード (状態別)、issue 詳細 (実行ログ、diff、コスト)
 
 ### M4 忘却エージェント
 
-- [ ] UI：消したい対象を自然言語で指定する (例：「X に関する記憶をすべて」)
-- [ ] 忘却エージェント：Bot とは別のコンテキストで動き、読み取り専用の検索ツールで記憶の全階層、永続スレッド、圧縮要約、issue の実行ログを調べ、削除計画を作る
-- [ ] 削除計画の中身：記憶の行の削除、イベントの削除または書き換え、要約の書き換え
-- [ ] プレビュー：削除と書き換えを diff で表示し、承認を受けてから実行する
-- [ ] 適用は1トランザクションで行い、次の不変条件を守る
-  - [ ] tool call と tool result の対応を壊さない (片方を消したらもう片方も消す)
-  - [ ] 書き換えた assistant メッセージの署名付き thinking ブロックは削除する (署名が内容と一致しなくなるため)
-  - [ ] FTS5 のインデックスを更新する
-  - [ ] エポックを進め、凍結プレフィックスを再生成する
-  - [ ] WAL を checkpoint し、`VACUUM` で空きページを詰める
-- [ ] 検証パス：別のエージェントが同じ対象を再検索し、残存がゼロであることを報告する
-- [ ] 監査ログには件数と日時だけを残し、消した内容は残さない
-- [ ] 範囲外と明記するもの：git の履歴と作業ツリーのファイル (記憶ではなく成果物として扱う)、provider 側に残るデータ (Anthropic のプロンプトキャッシュは最長 1h で失効する。OpenAI Responses は常に `store: false` で送る)
+- [x] UI：消したい対象を自然言語で指定する (例：「X に関する記憶をすべて」)
+- [x] 忘却エージェント：Bot とは別のコンテキストで動き、読み取り専用の検索ツールで記憶の全階層、永続スレッド、圧縮要約、issue の実行ログを調べ、削除計画を作る
+- [x] 削除計画の中身：記憶の行の削除、イベントの削除または書き換え、要約の書き換え
+- [x] プレビュー：削除と書き換えを diff で表示し、承認を受けてから実行する
+- [x] 適用は1トランザクションで行い、次の不変条件を守る
+  - [x] tool call と tool result の対応を壊さない (片方を消したらもう片方も消す)
+  - [x] 書き換えた assistant メッセージの thinking ブロックは削除する (署名が内容と一致しなくなり、署名なしでも元の内容が残るため)
+  - [x] FTS5 のインデックスを更新する
+  - [x] エポックを進め、凍結プレフィックスを再生成する
+  - [x] WAL を checkpoint し、`VACUUM` で空きページを詰める
+- [x] 検証パス：別のエージェントが同じ対象を再検索し、残存がゼロであることを報告する
+- [x] 監査ログには件数と日時だけを残し、消した内容は残さない
+- [x] 範囲外と明記するもの：git の履歴と作業ツリーのファイル (記憶ではなく成果物として扱う)、provider 側に残るデータ (Anthropic のプロンプトキャッシュは最長 1h で失効する。OpenAI Responses は常に `store: false` で送る)
+- [x] アプリが途中で落ちた忘却ジョブの起動時の回復
 
 ### M5 統計 (omp-stats を超える)
 
@@ -180,28 +181,28 @@ omp-stats が持つもの (基準線)：リクエストごとの token (input、
 
 追加するもの：
 
-- [ ] Issue の成果：成功率、完了までの時間、issue あたりのコスト、試行回数、人の介入回数 (`needs_input`)、レビュー差し戻し、マージされた issue あたりのコスト
-- [ ] 自分のタスクでのモデル比較：同じ種類の issue における成功率、コスト、所要時間のリーダーボード
-- [ ] キャッシュ診断：プレフィックスのセクションハッシュから、どのセクションの変化がキャッシュを壊したかを特定する。ミスで失った金額、Bot とエポックごとのヒット率、圧縮がキャッシュの温かいうちに走ったか
-- [ ] コンテキスト構成：リクエストごとの token をセクション別 (システム、ツール定義、記憶、履歴、tool result) に分解し、context window の使用率を時系列で表示する。圧縮前後の token
-- [ ] ツール：レイテンシ (p50、p95)、エラーの分類、出力サイズと切り詰めの発生
-- [ ] Provider の健全性：429 と 5xx の率、リトライ回数、provider ごとのレイテンシ
-- [ ] サブスク quota：残量、リセットまでの時間、消費ペースからの枯渇予測
-- [ ] 予算：プロジェクト、日、月ごとの上限と、超過時の通知
-- [ ] 記憶：階層ごとの件数、検索のヒット、忘却の実行回数
-- [ ] エクスポート：CSV、OpenTelemetry
-- [ ] 保存形式：リクエスト単位の行と時間バケットの集計表 (omp-stats と同じ構成)。本文は保存しない
-- [ ] UI：ダッシュボード、期間とフィルタの切り替え、リクエスト詳細のドロワー
+- [x] Issue の成果：成功率、完了までの時間、issue あたりのコスト、試行回数、人の介入回数 (`needs_input`)、レビュー差し戻し、マージされた issue あたりのコスト
+- [x] 自分のタスクでのモデル比較：同じ種類の issue における成功率、コスト、所要時間のリーダーボード
+- [x] キャッシュ診断：プレフィックスのセクションハッシュから、どのセクションの変化がキャッシュを壊したかを特定する。ミスで失った金額、Bot とエポックごとのヒット率、圧縮がキャッシュの温かいうちに走ったか
+- [x] コンテキスト構成：リクエストごとの token をセクション別 (システム、ツール定義、記憶、履歴、tool result) に分解し、context window の使用率を時系列で表示する。圧縮前後の token
+- [x] ツール：レイテンシ (p50、p95)、エラーの分類、出力サイズと切り詰めの発生
+- [x] Provider の健全性：429 と 5xx の率、リトライ回数、provider ごとのレイテンシ
+- [x] サブスク quota：残量、リセットまでの時間、消費ペースからの枯渇予測
+- [x] 予算：プロジェクト、日、月ごとの上限と、超過時の通知
+- [x] 記憶：階層ごとの件数、検索のヒット、忘却の実行回数
+- [x] エクスポート：CSV、OpenTelemetry (OTLP/HTTP JSON)
+- [x] 保存形式：リクエスト単位の行。100 万行で全期間の集計が約 0.2 秒 (キャッシュ診断のみ約 1.3 秒) のため、時間バケットの集計表は作っていない。本文は保存しない
+- [x] UI：ダッシュボード、期間とフィルタの切り替え、リクエスト詳細のドロワー
 
 ### M6 通知
 
-- [ ] 通知するイベント：issue の完了、失敗、`needs_input`、レビュー待ち、予算超過、quota の残量低下、Routine の結果、指定時間を超えた長時間タスクの終了
-- [ ] 通知の中身：タイトル、結果の要約 (1〜3行)、コスト、所要時間、変更ファイル数、アプリ内の該当画面へのディープリンク (`herness://issue/<n>`)
-- [ ] チャネル：OS の通知 (`tauri-plugin-notification`、音付き)、Dock バッジ (対応待ちの件数)、Discord webhook (Mac から離れているときにスマートフォンで受け取るため)
-- [ ] 配信ポリシー：イベントごとのチャネル振り分け、重複の抑制
-- [ ] エスカレーション：`needs_input` に一定時間応答がなければ Discord にも送る
-- [ ] アプリを操作中は OS 通知を抑え、アプリ内表示に切り替える
-- [ ] 配信ログ、Discord 送信失敗時の再送、テスト送信
+- [x] 通知するイベント：issue の完了、失敗、`needs_input`、レビュー待ち、予算超過、quota の残量低下、Routine の結果、指定時間を超えた長時間タスクの終了
+- [x] 通知の中身：タイトル、結果の要約 (1〜3行)、コスト、所要時間、変更ファイル数、アプリ内の該当画面へのディープリンク (`herness://issue/<n>`)
+- [x] チャネル：OS の通知 (`tauri-plugin-notification`、音付き)、Dock バッジ (対応待ちの件数)、Discord webhook (Mac から離れているときにスマートフォンで受け取るため)
+- [x] 配信ポリシー：イベントごとのチャネル振り分け、重複の抑制
+- [x] エスカレーション：`needs_input` に一定時間応答がなければ Discord にも送る
+- [x] アプリを操作中は OS 通知を抑え、アプリ内表示に切り替える
+- [x] 配信ログ、Discord 送信失敗時の再送、テスト送信
 
 ## 別途検討する設計
 

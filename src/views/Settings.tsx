@@ -3,7 +3,7 @@ import { api, type Model, type NotificationKind } from "../api";
 import { ModelPicker, Table, useToast } from "../components";
 import { attempt, fmtTime, fmtUsd, useAsync } from "../util";
 
-const TABS = ["providers", "custom models", "notifications", "budgets & workers"] as const;
+const TABS = ["providers", "custom models", "notifications", "budgets & workers", "telemetry"] as const;
 type Tab = (typeof TABS)[number];
 
 export function SettingsView() {
@@ -19,6 +19,7 @@ export function SettingsView() {
         {tab === "custom models" && <CustomModels />}
         {tab === "notifications" && <Notifications />}
         {tab === "budgets & workers" && <BudgetsWorkers />}
+        {tab === "telemetry" && <Telemetry />}
       </div>
     </div>
   );
@@ -38,6 +39,7 @@ function useSetting<T>(key: string, fallback: T) {
 // ---------- providers ----------
 function Providers() {
   const status = useAsync(api.authStatus, []);
+  const storeError = useAsync(api.authStoreError, []);
   const oauth = useAsync(api.authOauthProviders, []);
   const providers = useAsync(api.catalogProviders, []);
   const [busy, setBusy] = useState<string | null>(null);
@@ -57,6 +59,11 @@ function Providers() {
 
   return (
     <>
+      {storeError.data && (
+        <div className="card banner-error">
+          Keychain access failed: {storeError.data}. Saved credentials are unavailable; allow access and restart.
+        </div>
+      )}
       <div className="card">
         <h4>Subscriptions (OAuth)</h4>
         {oauth.error && <div className="error">{oauth.error}</div>}
@@ -303,5 +310,33 @@ function BudgetsWorkers() {
         <p className="muted small">Required when forgetting across all bots.</p>
       </div>
     </>
+  );
+}
+
+// ---------- telemetry ----------
+function Telemetry() {
+  const [endpoint, setEndpoint, saveEndpoint] = useSetting<string>("otlp_endpoint", "");
+  const [exporting, setExporting] = useState(false);
+  const toast = useToast();
+  const exportNow = () => {
+    setExporting(true);
+    attempt(async () => {
+      const n = await api.exportOtlpNow();
+      toast.push({ title: `Exported ${n} spans`, kind: "info" });
+    }, toast.error).finally(() => setExporting(false));
+  };
+  return (
+    <div className="card form">
+      <h4>OpenTelemetry export</h4>
+      <div className="row">
+        <input className="grow" placeholder="http://localhost:4318" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} autoComplete="off" />
+        <button onClick={() => saveEndpoint(endpoint.trim())}>Save</button>
+        <button disabled={!endpoint || exporting} onClick={exportNow}>{exporting ? "Exporting…" : "Export now"}</button>
+      </div>
+      <p className="muted small">
+        OTLP/HTTP JSON (<code>/v1/traces</code>). Each request becomes a span with its tool calls as children; numbers, ids and model/tool names only, never text.
+        While set, new rows are exported every 30 s; failed batches are retried. Empty disables export.
+      </p>
+    </div>
   );
 }

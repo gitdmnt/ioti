@@ -106,7 +106,11 @@ pub fn issue_threads(state: State<'_, AppState>, id: i64) -> Res<Vec<IssueThread
 
 /// Imports unchecked `- [ ]` items of a markdown file (default: `<project>/roadmap.md`) as issues.
 #[tauri::command]
-pub fn import_roadmap(state: State<'_, AppState>, project_id: i64, path: Option<String>) -> Res<Vec<i64>> {
+pub fn import_roadmap(
+    state: State<'_, AppState>,
+    project_id: i64,
+    path: Option<String>,
+) -> Res<Vec<i64>> {
     let path = match path.filter(|p| !p.trim().is_empty()) {
         Some(p) => PathBuf::from(p),
         None => PathBuf::from(projects::get(&state.core, project_id)?.path).join("roadmap.md"),
