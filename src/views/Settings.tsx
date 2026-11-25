@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { api, type Model, type NotificationKind } from "../api";
+import { api, BUILTIN_ROLES, type Effort, type Model, type ModelRoles, type NotificationKind } from "../api";
 import { Icon, ModelPicker, Table, useToast } from "../components";
 import { attempt, fmtTime, fmtUsd, setThemePref, themePref, useAsync, type ThemePref } from "../util";
 
-const TABS = ["providers", "custom models", "notifications", "budgets & workers", "telemetry", "appearance"] as const;
+const TABS = ["providers", "custom models", "model roles", "notifications", "budgets & workers", "telemetry", "appearance"] as const;
 const TAB_ICON: Record<(typeof TABS)[number], string> = {
   providers: "key",
   "custom models": "cube",
+  "model roles": "users-gear",
   notifications: "bell",
   "budgets & workers": "coins",
   telemetry: "chart-line-up",
@@ -25,6 +26,7 @@ export function SettingsView() {
       <div className="page">
         {tab === "providers" && <Providers />}
         {tab === "custom models" && <CustomModels />}
+        {tab === "model roles" && <Roles />}
         {tab === "notifications" && <Notifications />}
         {tab === "budgets & workers" && <BudgetsWorkers />}
         {tab === "telemetry" && <Telemetry />}
@@ -321,6 +323,71 @@ function BudgetsWorkers() {
         <p className="muted small">Required when forgetting across all bots.</p>
       </div>
     </>
+  );
+}
+
+// ---------- model roles ----------
+const ROLE_HINT: Record<string, string> = {
+  default: "tasks without a role; unset fields of other roles",
+  slow: "strong and deep: hard reasoning, design",
+  smol: "cheap and fast: simple or mechanical work, background memory passes",
+  image: "image generation (M8, not used yet)",
+};
+
+function Roles() {
+  const [roles, , saveRoles] = useSetting<ModelRoles>("model_roles", {});
+  const [name, setName] = useState("");
+  const names = [...BUILTIN_ROLES, ...Object.keys(roles).filter((n) => !(BUILTIN_ROLES as readonly string[]).includes(n))];
+  const update = (n: string, patch: { model?: string | null; effort?: Effort | null }) => {
+    const spec = { ...roles[n], ...patch };
+    const clean = Object.fromEntries(Object.entries(spec).filter(([, v]) => v != null));
+    saveRoles({ ...roles, [n]: clean });
+  };
+  const remove = (n: string) => saveRoles(Object.fromEntries(Object.entries(roles).filter(([k]) => k !== n)));
+  const add = () => {
+    const n = name.trim();
+    if (!n || names.includes(n)) return;
+    saveRoles({ ...roles, [n]: {} });
+    setName("");
+  };
+  return (
+    <div className="card form">
+      <h4>Model roles</h4>
+      <p className="muted small">
+        Bots pick a role when they create a sub-agent task; the role sets its model and reasoning effort. Unset fields fall back to
+        <code> default</code>, and an unset default model to the bot's own model. Effort maps to Anthropic thinking, OpenAI/Codex reasoning effort
+        and Gemini thinking; models without reasoning ignore it.
+      </p>
+      {names.map((n) => {
+        const spec = roles[n] ?? {};
+        const builtin = (BUILTIN_ROLES as readonly string[]).includes(n);
+        const inherit = n === "default" ? "bot's own model" : "default role's model";
+        return (
+          <div key={n} className="row role-row">
+            <div className="role-name">
+              <b>{n}</b>
+              {ROLE_HINT[n] && <div className="muted small">{ROLE_HINT[n]}</div>}
+            </div>
+            <ModelPicker value={spec.model ?? null} placeholder={inherit} onChange={(ref) => update(n, { model: ref })} />
+            {spec.model && <button className="ghost small" title="Use the fallback model" onClick={() => update(n, { model: null })}><Icon name="undo" /> reset</button>}
+            <label className="row">
+              <Icon name="brain" />
+              <select value={spec.effort ?? ""} aria-label={`${n} reasoning effort`} onChange={(e) => update(n, { effort: (e.target.value || null) as Effort | null })}>
+                <option value="">{n === "default" ? "unset (no reasoning request)" : "same as default"}</option>
+                <option value="low">low</option>
+                <option value="medium">medium</option>
+                <option value="high">high</option>
+              </select>
+            </label>
+            {!builtin && <button className="ghost danger small" aria-label={`Remove role ${n}`} title="Remove" onClick={() => remove(n)}><Icon name="trash" /></button>}
+          </div>
+        );
+      })}
+      <div className="row">
+        <input placeholder="custom role name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} autoComplete="off" />
+        <button disabled={!name.trim() || names.includes(name.trim())} onClick={add}><Icon name="plus" /> Add role</button>
+      </div>
+    </div>
   );
 }
 

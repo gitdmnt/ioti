@@ -65,6 +65,9 @@ function TaskRow({ task, bot, now, selected, onOpen }: { task: Task; bot?: Bot; 
             {task.status === "working" && task.activity && <Icon name="tools" />} {detail}
           </div>
         )}
+        <div className="muted small ellipsis" title={`role ${task.role ?? "-"} · ${task.model} · effort ${task.effort ?? "default"}`}>
+          {task.role && <>{task.role} · </>}{task.model.split("/").pop()}{task.effort && <> · {task.effort}</>}
+        </div>
         {task.percent != null && <Progress percent={task.percent} />}
       </div>
     </div>
@@ -154,7 +157,9 @@ export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number
             <Avatar avatar={bot.avatar} name={bot.name} status={bot.status} size={22} /> {bot.name}
           </button>
         )}
+        {t.role && <span className="tag" title="model role"><Icon name="user-gear" /> {t.role}</span>}
         <span className="tag" title="model">{t.model}</span>
+        <span className="tag" title="reasoning effort"><Icon name="brain" /> {t.effort ?? "default"}</span>
         <span className="tag" title="working directory"><Icon name="folder" /> {project ? project.name : "bot workspace"}</span>
         <span className="muted small" title="elapsed"><Icon name="clock" /> {elapsed(t, now)}</span>
         {t.percent != null && <Progress percent={t.percent} />}

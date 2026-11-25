@@ -104,9 +104,17 @@ export type TaskStatus = "queued" | "thinking" | "working" | "done" | "failed" |
 export const isTaskActive = (s: TaskStatus) => s === "queued" || s === "thinking" || s === "working";
 export interface Task {
   id: number; bot_id: number; thread_id: number; project_id: number | null; title: string; model: string; status: TaskStatus;
+  /** Model role named at creation (null before roles); effort null = no reasoning request. */
+  role: string | null; effort: Effort | null;
   note: string; percent: number | null; instruction: string; result: string | null; activity: string | null;
   created_at: number; updated_at: number; finished_at: number | null;
 }
+
+/** Setting `model_roles`: role name → model and reasoning effort (unset fields fall back to `default`, then the bot's model). */
+export type Effort = "low" | "medium" | "high";
+export interface RoleSpec { model?: string; effort?: Effort }
+export type ModelRoles = Record<string, RoleSpec>;
+export const BUILTIN_ROLES = ["default", "slow", "smol", "image"] as const;
 
 // ---------- projects / issues ----------
 export interface Project {

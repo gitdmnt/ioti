@@ -323,6 +323,8 @@ tr.clickable:hover { background: var(--panel2); }
 .kv > div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--border); padding: 2px 0; }
 .kv dt { color: var(--muted); } .kv dd { margin: 0; text-align: right; word-break: break-all; }
 .provider-row { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.role-row { padding: 6px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.role-name { width: 220px; min-width: 0; }
 
 /* modal + toasts */
 .modal-bg { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: center; justify-content: center; z-index: 40; }
