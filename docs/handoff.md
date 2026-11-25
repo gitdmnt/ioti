@@ -94,7 +94,8 @@ UI は日本語と英語に対応している。仕組みは `src/i18n/` にあ�
 - メタデータの行の区切りは `t.common.sep` を使う (英語は ` · `、日本語は全角の空白)。
 - 日付と数値は `src/util.ts` の `fmtTime`、`fmtDate`、`fmtNum`、`fmtUsd`、`fmtPct`、`fmtMs`、`fmtCountdown` を使う。中で `Intl` と `locale` を使うので言語に追従する。`toLocaleString()` を引数なしで呼ばない。
 - 言語の設定は `ui_language` (`ja`、`en`、`system`) で、未設定なら OS の言語に従う。localStorage にも写しを置き、最初の描画から正しい言語で出す。
-- 翻訳しないもの: ツールの名前 (`bash`、`read` など)、effort の段階の名前、ロールの名前、モデルと provider の ID、Rust から届くエラーと通知の本文、モデルに渡すプロンプトとツールの説明。
+- 翻訳しないもの: ツールの名前 (`bash`、`read` など)、effort の段階の名前、ロールの名前、モデルと provider の ID、Rust から届くエラーの本文、モデルに渡すプロンプトとツールの説明。
+- Rust から出る文言 (OS の通知、アプリ内のトースト、Discord の通知、トレイのメニュー) は `crates/core/src/i18n.rs` の辞書にある。`Msg` に variant を足し、`Msg::text` に日本語と英語の腕を書く。言語ごとの `match` にワイルドカードを書かないので、片方が欠けるとコンパイルが通らない。呼び出し側は `i18n::lang(core)` で言語を得て `Msg::Foo { .. }.text(lang)` で文字列にする。言語は通知を作るたびに `ui_language` から読むので、設定の変更は再起動なしで効く (`system` のときは macOS の `AppleLanguages` の先頭に従う)。トレイのメニューは `ui_language` の保存時とウィンドウのフォーカス時に作り直す (`shell::refresh_tray`)。テストの `all()` に新しい variant を足すと、日本語に中黒とダッシュがないかを確かめる。エラー、OAuth の案内、system-input の文面は英語のままにする。
 - 日本語の訳では中黒とダッシュを使わない。短く自然な UI の日本語にし、訳語は既存の `ja.ts` に合わせる (ボット、タスク、レポート、記憶、ロール、推論の強さ、issue など)。
 
 ## 現状
