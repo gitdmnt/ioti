@@ -112,8 +112,9 @@ button.small { padding: 2px 6px; }
 .view-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--panel); position: sticky; top: 0; z-index: 5; }
 .head-title { min-width: 0; max-width: 260px; }
 .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tabs { display: flex; gap: 2px; align-items: center; }
-.tabs [role="tab"] { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 6px 10px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
+/* nowrap: Japanese labels would otherwise break between any two characters in a narrow header */
+.tabs [role="tab"] { white-space: nowrap; background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 6px 10px; }
 .tabs [role="tab"]:hover:not(:disabled) { color: var(--fg); background: var(--panel2); border-bottom-color: var(--border); }
 .tabs [role="tab"][aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 .tabs [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
