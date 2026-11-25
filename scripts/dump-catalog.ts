@@ -76,6 +76,11 @@ for (const provider of getBundledProviders()) {
 		const api = image && m.provider === "openai" && m.api === "openai-responses" ? "openai-images" : m.api;
 		const compat: Record<string, unknown> = {};
 		if (m.requestModelId && m.requestModelId !== m.id) compat.request_model_id = m.requestModelId;
+		// How omp rewrites the id on the wire (pi-catalog `compat.wireModelIdMode`): ClinePass adds
+		// `cline-pass/`, Fireworks and Fire Pass take the `accounts/fireworks/...` path. OpenRouter's mode only
+		// appends a routing variant the router does not send.
+		const idMode = m.compat?.wireModelIdMode;
+		if (idMode && idMode !== "raw" && idMode !== "openrouter") compat.wire_model_id_mode = idMode;
 		if (m.omitMaxOutputTokens) compat.omit_max_tokens = true;
 		// omp drops sampling parameters for such rows on every wire (pi-ai `withSupportedSamplingParams`):
 		// Opus 4.7+, Fable/Mythos 5, GPT-5 class.
