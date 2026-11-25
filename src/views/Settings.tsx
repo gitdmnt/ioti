@@ -274,11 +274,25 @@ function Notifications() {
 }
 
 // ---------- budgets & workers ----------
+/** A whole number of 1 or more with no upper bound. The field may be empty or odd while typing; leaving it
+ * saves the number, or puts the saved one back when the text is not a whole number of 1 or more. */
+function CountInput({ value, save }: { value: number; save: (v: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const commit = () => {
+    const n = Number(text.trim());
+    if (Number.isInteger(n) && n >= 1) {
+      if (n !== value) save(n);
+    } else setText(String(value));
+  };
+  return <input type="number" min={1} step={1} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} />;
+}
+
 function BudgetsWorkers() {
   const [daily, setDaily, saveDaily] = useSetting<number | null>("budget_daily_usd", null);
   const [monthly, setMonthly, saveMonthly] = useSetting<number | null>("budget_monthly_usd", null);
-  const [maxIssues, setMaxIssues, saveMaxIssues] = useSetting<number>("max_concurrent_issues", 2);
-  const [maxTasks, setMaxTasks, saveMaxTasks] = useSetting<number>("max_concurrent_tasks", 4);
+  const [maxIssues, , saveMaxIssues] = useSetting<number>("max_concurrent_issues", 2);
+  const [maxTasks, , saveMaxTasks] = useSetting<number>("max_concurrent_tasks", 4);
   const [sync, setSync, saveSync] = useSetting<number>("github_sync_interval_secs", 300);
   const [fallbacks, , saveFallbacks] = useSetting<string[]>("fallback_models", []);
   const [forgetModel, , saveForgetModel] = useSetting<string | null>("forget_model", null);
@@ -296,8 +310,8 @@ function BudgetsWorkers() {
       <div className="card form">
         <h4>{t.settings.workers}</h4>
         <div className="row">
-          <label>{t.settings.maxIssues}<input type="number" min={1} value={maxIssues} onChange={(e) => setMaxIssues(+e.target.value)} onBlur={() => saveMaxIssues()} /></label>
-          <label>{t.settings.maxTasks}<input type="number" min={1} value={maxTasks} onChange={(e) => setMaxTasks(+e.target.value)} onBlur={() => saveMaxTasks()} /></label>
+          <label>{t.settings.maxIssues}<CountInput value={maxIssues} save={saveMaxIssues} /></label>
+          <label>{t.settings.maxTasks}<CountInput value={maxTasks} save={saveMaxTasks} /></label>
           <label>{t.settings.syncInterval}<input type="number" min={30} value={sync} onChange={(e) => setSync(+e.target.value)} onBlur={() => saveSync()} /></label>
         </div>
         <div>

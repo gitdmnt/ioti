@@ -242,7 +242,7 @@ export const en = {
     daily: (usd: string) => `Daily: ${usd}.`,
     workers: "Workers",
     maxIssues: "Max concurrent issues (all projects)",
-    maxTasks: "Max concurrent sub-agent tasks (all bots; applies after restart)",
+    maxTasks: "Max concurrent sub-agent tasks (all bots)",
     syncInterval: "GitHub sync interval (s)",
     fallbackHint: "Fallback models: attempt N≥2 uses entry N−2, then the primary model.",
     removeFallback: "Remove fallback model",

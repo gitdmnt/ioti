@@ -240,7 +240,7 @@ export const ja: Messages = {
     daily: (usd) => `1日の上限: ${usd}。`,
     workers: "ワーカー",
     maxIssues: "issue の同時実行数 (全プロジェクト)",
-    maxTasks: "サブエージェントのタスクの同時実行数 (全ボット、再起動後に反映)",
+    maxTasks: "サブエージェントのタスクの同時実行数 (全ボット)",
     syncInterval: "GitHub と同期する間隔 (秒)",
     fallbackHint: "予備のモデル: N 回目 (N≥2) の試行は N−2 番目を使い、尽きたら元のモデルに戻ります。",
     removeFallback: "予備のモデルを外す",
