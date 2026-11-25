@@ -385,6 +385,7 @@ export const ja: Messages = {
     answerRecommended: "すべておすすめで回答",
     dismiss: "回答せずに閉じる",
     confirmDismiss: "このフォームを回答せずに閉じますか？ボットには知らせません。",
+    confirmDismissEntry: "このフォームを回答せずに閉じますか？件は判断待ちに戻ります。ボットには知らせません。",
   },
   memory: {
     visibility: { pinned: "全文", indexed: "タイトルのみ", search: "検索用" },

@@ -387,6 +387,7 @@ export const en = {
     answerRecommended: "Answer all as recommended",
     dismiss: "Close without answering",
     confirmDismiss: "Close this form without answering? The bot is not told.",
+    confirmDismissEntry: "Close this form without answering? Its entry goes back to awaiting; the bot is not told.",
   },
   memory: {
     visibility: { pinned: "pinned", indexed: "indexed", search: "search" } as Record<string, string>,

@@ -62,41 +62,46 @@ function FormCard({ form, bot, now, onOpenTask }: { form: UserForm; bot: Bot; no
   const sendRecommended = () =>
     send(Object.fromEntries(form.questions.map((q) => [q.id, { selected: [q.recommended!], other: of(q.id).other }])));
   const dismiss = () =>
-    toast.ask(t.forms.confirmDismiss).then((ok) => ok && attempt(() => api.formDismiss(form.id).then(() => drafts.delete(form.id)), toast.error));
+    toast.ask(form.entry_id != null ? t.forms.confirmDismissEntry : t.forms.confirmDismiss).then((ok) => ok && attempt(() => api.formDismiss(form.id).then(() => drafts.delete(form.id)), toast.error));
   const answered = form.questions.some((q) => of(q.id).selected.length > 0 || of(q.id).other.trim() !== "");
   const allRecommended = form.questions.every((q) => q.recommended);
 
   return (
     <form className="form-card" onSubmit={submit}>
-      <div className="row task-line">
+      <header className="row task-line">
         <Avatar avatar={bot.avatar} name={bot.name} size={18} />
         <b className="ellipsis grow" title={form.title}>{form.title || form.task_title || bot.name}</b>
         <span className="muted small nowrap">{fmtCountdown(now - form.created_at, true)}</span>
         <button type="button" className="ghost small" title={t.forms.dismiss} aria-label={t.forms.dismiss} onClick={dismiss}><Icon name="cross-small" /></button>
-      </div>
+      </header>
       {form.task_id != null && (
         <a className="link muted small ellipsis" onClick={() => onOpenTask(form.task_id!)}>#{form.task_id} {form.task_title}</a>
       )}
       {form.questions.map((q) => (
         <fieldset key={q.id}>
           <legend>{q.question}</legend>
-          {q.reason && <p className="muted small">{q.reason}</p>}
-          {q.options.map((o) => (
-            <label key={o} className="check">
-              {/* A radio that can be cleared again: onClick toggles, onChange only satisfies React. */}
-              <input type={q.multi ? "checkbox" : "radio"} checked={of(q.id).selected.includes(o)} onClick={() => choose(q.id, o, q.multi)} onChange={() => {}} />
-              <span>{o}{o === q.recommended && <span className="tag">{t.forms.recommended}</span>}</span>
-            </label>
-          ))}
+          {/* The reason belongs to the recommendation; without one it sits under the question. */}
+          {q.reason && !q.recommended && <small className="muted" title={q.reason}>{q.reason}</small>}
+          {q.options.map((o) => {
+            const rec = o === q.recommended;
+            return (
+              <label key={o} className={rec ? "option recommended" : "option"} title={rec ? t.forms.recommended : undefined}>
+                {/* A radio that can be cleared again: onClick toggles, onChange only satisfies React. */}
+                <input type={q.multi ? "checkbox" : "radio"} checked={of(q.id).selected.includes(o)} onClick={() => choose(q.id, o, q.multi)} onChange={() => {}} />
+                {o}
+                {rec && q.reason && <small className="muted" title={q.reason}>{q.reason}</small>}
+              </label>
+            );
+          })}
           <input type="text" placeholder={t.forms.other} aria-label={t.forms.other} value={of(q.id).other}
             onChange={(ev) => setDraft({ ...draft, [q.id]: { ...of(q.id), other: ev.target.value } })} />
         </fieldset>
       ))}
-      <div className="row">
+      <footer className="row">
         {allRecommended && <button type="button" className="small" disabled={busy} onClick={sendRecommended}>{t.forms.answerRecommended}</button>}
         <span className="spacer" />
         <button type="submit" className="primary small" disabled={busy || !answered}><Icon name="paper-plane" /> {t.forms.submit}</button>
-      </div>
+      </footer>
     </form>
   );
 }
