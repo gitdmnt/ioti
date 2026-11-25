@@ -103,7 +103,7 @@ M8 (画像生成) は、カタログの画像モデル、router の `generate_im
 
 - 実際のプロバイダへの呼び出しと各 OAuth ログイン。特に Codex の Responses、Claude のサブスク認証、Anthropic の adaptive thinking (`anthropic-beta` ヘッダが要るかもしれない) が怪しい。
 - `off` の送り方は omp の本文と照合しただけで、実際のプロバイダに送っていない。特に Anthropic の adaptive しかないモデル (`output_config.effort: low` だけを送る)、Sonnet 5.5 の `between_tools`、Gemini の `thinkingBudget: 0`、Antigravity の `off` の ID と `MINIMAL`、各ホストの `reasoning_disable_mode` が未確認である。Bedrock の Haiku 5.5 は `genai` の制約で切る指示を送れていない。
-- effort の新しい送り方。Anthropic の `xhigh` と `max`、`thinking.display`、予算の thinking に付ける `display`、Antigravity の段階ごとのモデル ID、kimi 方言の `thinking.effort` は、omp の本文と照合しただけで、実際のプロバイダに送っていない。
+- effort の新しい送り方。Anthropic の `xhigh` と `max`、`thinking.display`、予算の thinking に付ける `display`、Antigravity の段階ごとのモデル ID、kimi 方言の `thinking.effort` は、omp の本文と照合しただけで、実際のプロバイダに送っていない。task #43 の分 (Kimi Code を Anthropic 互換の窓口へ Bearer で送ること、Vertex の Claude で effort を付けないこと、GPT 5.6 Pro の `reasoning.mode: pro`、Qwen 3.8 の `reasoning_effort` と Alibaba、DeepSeek、Modular の追加の欄、各 wire で temperature を落とすこと) も同じく未確認である。
 - Bedrock の経路 (テストがない)。
 - hashline の `edit`。モデルがパッチ言語を正しく書けるか、拒否の文面から自力で回復できるかは、実際のモデルで見ていない。
 - サブエージェントのタスクの一連の流れ (作成、実行、メインエージェントへの報告、人間からの直接指示)。

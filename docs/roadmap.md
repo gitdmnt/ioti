@@ -418,10 +418,10 @@ LLM を使わずに機械が判定する無効化の条件である。
 
 | wire | effort の送り方 |
 |---|---|
-| Anthropic (`anthropic-adaptive`) | `thinking: {type: adaptive}` と `output_config.effort` (`effort_map` で読み替え、`minimal` は `low`、`adaptive` に読み替えるモデルは effort を付けない)。`supports_display` のモデル (Opus 4.7 以降) は `display: summarized` を付ける。max_tokens には下の予算を上乗せする |
+| Anthropic (`anthropic-adaptive`) | `thinking: {type: adaptive}` と `output_config.effort` (`effort_map` で読み替え、`minimal` は `low`、`adaptive` に読み替えるモデルは effort を付けない)。`supports_display` のモデル (Opus 4.7 以降) は `display: summarized` を付ける。max_tokens には下の予算を上乗せする。Vertex の Claude は rawPredict が effort の beta を本文でしか受け取れないので、どの段階でも `output_config.effort` を付けない (omp #5614)。Kimi Code の K3 もこの形で送る (下の注) |
 | Anthropic (`budget`、`anthropic-budget-effort`) | `thinking: {type: enabled, budget_tokens, display: summarized}`。予算は minimal から max の順に 1,024、4,096、8,192、16,384、32,768、32,768 で、max_tokens に上乗せする。max_tokens はモデルの上限まで上げて、予算の後に 4,000 トークン残す。残らなければ予算を削り、1,024 を下回れば thinking を切る (下の `off` と同じ本文)。`anthropic-budget-effort` (Opus 4.5) は `output_config.effort` も付ける |
-| OpenAI Responses、Azure、Codex | `reasoning.effort` (ホストの読み替え、次にモデルの `effort_map`、なければ段階の名前) |
-| Chat Completions | 同じ値を `reasoning_effort` で送る。OpenRouter と `openrouter` 方言は `reasoning.effort`、zai 方言は `thinking: {type: enabled}` と `reasoning_effort`、kimi 方言は `thinking: {type: enabled, effort}`、qwen 方言は `enable_thinking`、qwen-chat-template 方言は `chat_template_kwargs.enable_thinking` |
+| OpenAI Responses、Azure、Codex | `reasoning.effort` (ホストの読み替え、次にモデルの `effort_map`、なければ段階の名前)。GPT 5.6 Pro (`compat.reasoning_mode`) は元のモデルの ID に `reasoning.mode: pro` を付けて送る。`mode` は effort が未設定のときと `off` のときも付ける |
+| Chat Completions | 同じ値を `reasoning_effort` で送る。OpenRouter と `openrouter` 方言は `reasoning.effort`、zai 方言は `thinking: {type: enabled}` と `reasoning_effort`、kimi 方言は `thinking: {type: enabled, effort}`、qwen 方言は `enable_thinking`、qwen-chat-template 方言は `chat_template_kwargs.enable_thinking`。Qwen 3.8 のテンプレート (`compat.qwen_template_effort`) は段階も `reasoning_effort` で送る (qwen 方言は最上位と `chat_template_kwargs` の両方、qwen-chat-template 方言は `chat_template_kwargs` だけ)。thinking を入れるときに方言や本文が変わるホスト (`compat.when_thinking`。Alibaba の Qwen 3.8、DeepSeek、Modular) は、その方言で送り、追加の欄を最後に本文へ足す |
 | Gemini、Vertex | `thinkingLevel` のモデルは `MINIMAL`、`LOW`、`MEDIUM`、`HIGH`、`xhigh` (`max` は `HIGH`)。予算のモデルはカタログの `effort_budgets`、なければ -1 (動的)。maxOutputTokens に thinking の分を上乗せする |
 | Gemini CLI、Antigravity | Gemini と同じ。予算のモデルはカタログの予算、なければ 1,024、4,096、8,192、16,384、24,575、32,768 |
 | Bedrock | `genai` の `ReasoningEffort`。予算のモデルは `Budget` (1,024、2,048、8,192、16,384、16,384、32,768)、adaptive と effort のモデルは段階の名前 |
@@ -439,7 +439,10 @@ LLM を使わずに機械が判定する無効化の条件である。
 | Bedrock | 何も送らない (omp と同じ)。Haiku 5.5 だけは omp が `additionalModelRequestFields` で `thinking: {type: disabled}` と `output_config.effort: low` を送るが、`genai` がその欄を書けないので送れない (`ponytail:`) |
 | Ollama | `think: false` |
 
-- `off` で omp と本文が違う行：Vertex の Claude と GitLab Duo (omp は専用の経路を持つ)、Bedrock の Haiku 5.5 (上の表)。ほかに、`off` に限らず段階を送るときにも残っている違いとして、Kimi Code の K3 (omp は Anthropic 風の `thinking: {type: adaptive}` と `output_config.effort` を送る)、Qwen テンプレートの `reasoning_effort` (`qwenTemplateReasoningEffort`)、GPT 5.6 Pro の `reasoning.mode: pro` がある。
+- `off` で omp と本文が違う行：GitLab Duo (omp は専用の経路を持つ)、Bedrock の Haiku 5.5 (上の表)。
+- temperature：pi-catalog がサンプリングの指定を受け付けないとするモデル (`supportsSamplingParams: false`。Opus 4.7 以降、Fable と Mythos 5、GPT-5 系など) には、どの wire でも送らない (`compat.no_sampling`)。omp の `withSupportedSamplingParams` と同じである。Anthropic では、これに加えて `thinking` がないか `disabled` のときだけ送る。
+- Kimi Code：omp は Kimi Code のモデルを Anthropic 互換の窓口 (`https://api.kimi.com/coding/v1/messages`) へ送る (`kimiApiFormat` が `anthropic`)。`scripts/dump-catalog.ts` は omp の変換と同じく、これらの行を `anthropic-messages` の行として書き出す。kimi 方言の K3 は `anthropic-adaptive` になる。鍵は omp と同じく `Authorization: Bearer` で送る。
+- 段階を送るときの照合 (task #43)：カタログの全行について、effort なし、`off`、対応する各段階で、omp 18.22 の本文と router の本文を比べた (temperature 0.5 を指定。OpenRouter、Gemini CLI、omp が本文を作れない行は除く。Bedrock は temperature だけ)。effort を指定した 17,258 件のうち、違いは 1,704 件から 403 件に減った。残りは今回の対象外で、Fable 5.1 と 5.2、Opus 5.5 の `thinking.block_binding`、cline-pass と Fireworks の送るモデル ID、GitHub Copilot の Gemini と Grok (omp は `reasoning_effort` を送らない)、Moonshot の `thinking.keep`、xAI の `reasoning.summary`、一部ホストの `include` である。
 
 - UI：Bot の編集画面のロールの表で、effort の選択肢をそのロールのモデルが対応する段階だけにする (`catalog_get` が返す `efforts`)。`off` は推論を切れるモデルでだけ先頭に出す。保存済みの値がモデルの対応しない段階なら、その値も「丸めて送る」と添えて残す (`off` なら「いちばん低い段階で送る」と添える)。
 - 裏で走る LLM 呼び出しのうち、更新パス、`invalidate_note` の判定、統合は、その Bot の `smol` のモデルと effort を使う。どれも独自のプロンプトで、Bot のキャッシュを共有しないためである。統合では `memory_model` を設定するとモデルだけを上書きする。effort を付けるときは、答えの上限に Anthropic の予算 (上の表) を足した max_tokens にする (`roles::background_opts`)。Anthropic と Gemini は router も予算を上乗せするので二重になるが、上限が大きくなるだけで害はない。OpenAI 系は reasoning のトークンが上限に含まれるので、ここで足す分が要る。圧縮は温まったプレフィックスのキャッシュを再利用するので、ターンのモデルのままにした。
