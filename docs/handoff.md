@@ -57,7 +57,7 @@ bun run build
 ```
 
 CI (`.github/workflows/ci.yml`) も同じ内容を実行する。
-直近の結果は、core 126 件 (1 件 ignore)、router 71 件、src-tauri 2 件がすべて通っている。
+直近の結果は、core 129 件 (1 件 ignore)、router 76 件、src-tauri 2 件がすべて通っている。
 
 ### 秘密情報の保存先
 
@@ -101,7 +101,7 @@ M0 から M7 と M9 は実装済みである。
 M10 (記憶 v2) は P1 (可視性、トリガー、予算)、P2 (統合、`consolidate.rs`)、P3 (`invalidate_note` の判定、`invalidate.rs`、記憶ビューの拡充) を実装した。
 M11 (モデルのロール、`roles.rs`) は実装済みで、タスクは `role` でモデルと reasoning effort を選ぶ。
 ロールは Bot ごとに持ち (`bots.model_roles`、Bot の編集画面で設定する)、`default` ロールのモデルは Bot のモデルそのものである。Bot 自身のターンは `default`、裏で走る記憶の呼び出しは `smol` のモデルと effort を使う。
-M8 (画像生成) は未着手で、ユーザーから依頼があったときに始める。
+M8 (画像生成) は、カタログの画像モデル、router の `generate_image`、Bot のツール `image_generate` を実装した。アバター生成の UI と参照画像 (編集) はまだない。
 
 ### 実環境で確認していないこと
 

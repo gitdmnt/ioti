@@ -220,14 +220,37 @@ omp-stats が持つもの (基準線)：リクエストごとの token (input、
 Bot のアバターを画像生成モデルで作れるようにする。
 生成した画像を他の用途 (Bot のツール、issue の成果物) にも使えるよう、router に画像生成の口を一つ作る。
 
-- [ ] カタログ：画像生成モデル (omp の `openai-images`、`openrouter-images`、xAI、Gemini の画像出力など) を `scripts/dump-catalog.ts` の出力に含め、チャット用モデルと区別できる種別を持たせる
-- [ ] router：`generate_image(model, prompt, options)` を追加し、サイズ、枚数、参照画像 (編集) を受け取って画像のバイト列と usage を返す。chat と同じく `wire/` に provider ごとに手書きする
-- [ ] 認証：既存の `AuthStore` (API キーと OAuth) で画像生成モデルにも認証できるようにする
-- [ ] 統計：画像生成のリクエストを記録し、画像あたりのコストを集計する (本文やプロンプトは保存しない方針を維持する)
-- [ ] 設定：アバター生成に使う既定の画像モデル
+- カタログの画像モデルは `kind: "image"` を持つ。チャット用のピッカーには出さず、Bot の `image` ロールのピッカーには画像モデルだけを出す (`catalog_search` と `catalog_providers` の `kind`)。タスクに画像モデルを渡すとエラーにする。
+- 画像モデルは Bot の `image` ロールで選ぶ。他のロールと違い、未設定のときに `default` や Bot のモデルへは落とさず、ツールは「ロールを設定してほしい」というエラーを返す。
+- 対応する経路は次のとおり (`wire/images.rs`)。
+
+| api | provider の例 | 送り方 |
+|---|---|---|
+| `openai-images` | `openai` (API キー)、xAI、DeepInfra | Images API `/images/generations`。gpt-image は `response_format` を送らない |
+| `openrouter-images` | `openrouter` | `/images` (Images API と同じ形、サイズは `aspect_ratio`) |
+| `google-generative-ai` | `google` | `generateContent` に `responseModalities: [IMAGE]`、サイズは最も近い `aspectRatio` |
+| `openai-codex-responses` | `openai-codex` (ChatGPT のサブスク) | Responses の `image_generation` ツールを、同じ provider の最も安いチャットモデル (`compat.hosted_image`) に運ばせる。画像モデルとサイズはバックエンドが決めるので、形をプロンプトに書き足す |
+
+- omp のカタログは OpenAI の gpt-image を Responses のツールとして持つが、API キーでは Images API を直接呼ぶため `openai-images` に書き換えて出力する。omp にない `gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`、`gpt-image-2.6-flare`、`gpt-image-2.6-sunburst` は `dump-catalog.ts` で足し、提供が終わった `gpt-image-1` は外した。
+- ツール `image_generate` (prompt、size、quality、n、dir) は、画像をスレッドの `tool-outputs/<thread_id>/` に保存して絶対パスを返す。`dir` を渡すと作業ディレクトリにも写す。画像本体は会話に入れない (毎ターンのプレフィックスが膨らむため)。トランスクリプトは結果のパスから画像を読み (`tool_output_image`、`tool-outputs` の下だけ)、ツールのブロックの下に表示する。
+- 統計：1回の呼び出しを `requests` に `thread_kind = image` の1行として記録する (provider、model、token、コスト、エラー)。プロンプトは保存しない。
+- 忘却：プロンプトはツール呼び出しの引数として会話に残るので、既存の忘却の検索対象に入る。画像はパスを含むメッセージを忘却すると `tool-outputs` のファイルとして一緒に消える。新しい本文の列はない。
+
+#### タスク
+
+- [x] カタログ：画像生成モデルを `scripts/dump-catalog.ts` の出力に含め、`kind` でチャット用モデルと区別する
+- [x] router：`Llm::generate_image(model, ImageRequest)` (プロンプト、サイズ、品質、枚数) が画像のバイト列、usage、実際に動いたモデルを返す
+- [x] 認証：既存の `AuthStore` (API キーと OAuth) をそのまま使う。Codex のサブスクで1枚生成できることを確かめた
+- [x] 統計：画像生成のリクエストを記録する
+- [ ] 統計：画像あたりのコスト。画像数をまだ記録していない
+- [x] 設定：画像モデルは Bot の `image` ロールで選ぶ (新しい設定キーはない)
+- [x] Bot のツール：`image_generate` を Bot の選べるツールに加えた (何も選ばない「すべて」にも入る)。issue worker にはまだ渡していない
+- [x] 忘却：上のとおり、既存の仕組みで扱える
+- [ ] 参照画像 (編集) を受け取る。Images API の `/images/edits`、Gemini の `inlineData`、Responses の `input_image`
 - [ ] UI：Bot の名前、肩書き、役割プロンプトからアバター用のプロンプトを組み立てて候補を複数生成し、選んで切り抜いて保存する。プロンプトは手で編集できる
-- [ ] Bot のツール：Bot や issue worker が画像を生成し、ファイルとして保存できるツール (使う場面が決まってから)
-- [ ] 忘却：生成した画像とそのプロンプトを忘却の検索対象に含めるかを決める
+- [ ] Gemini CLI (Antigravity) の画像モデル。Cloud Code Assist のアダプタが要るので外した
+- [ ] 429 や 5xx の再試行 (いまは一度失敗したらそのままエラーを返す)
+- [ ] 実際の OpenAI API キー、Gemini、OpenRouter での確認 (テストはモックの HTTP サーバーだけ)
 
 ### M9 サブエージェントのタスク
 
@@ -376,7 +399,7 @@ LLM を使わずに機械が判定する無効化の条件である。
 ロールがモデルと reasoning effort を決める。
 実装は `roles.rs` にある。
 
-- ロールは Bot ごとに持つ。`bots.model_roles` 列に、ロール名から `{model, effort}` への JSON の表を入れる (既存 DB は `ADDED_COLUMNS` で追加する)。表は小さく、編集画面で丸ごと保存し、Bot を消せば一緒に消えるので、別テーブルにせず列にした。組み込みのロールは `default`、`slow` (強く深く考える)、`smol` (安く速い)、`image` (M8 用で、まだ使っていない) で、ユーザーが任意のロールを足せる。
+- ロールは Bot ごとに持つ。`bots.model_roles` 列に、ロール名から `{model, effort}` への JSON の表を入れる (既存 DB は `ADDED_COLUMNS` で追加する)。表は小さく、編集画面で丸ごと保存し、Bot を消せば一緒に消えるので、別テーブルにせず列にした。組み込みのロールは `default`、`slow` (強く深く考える)、`smol` (安く速い)、`image` (M8 の `image_generate` が使い、ほかのロールと違って未設定でも他のモデルに落とさない) で、ユーザーが任意のロールを足せる。
 - `default` ロールのモデルは Bot のモデル (`bots.model`) そのものである。表の `default` にはモデルを保存せず (保存時に `bots.model` へ移す)、effort だけを持つ。二か所に同じ値を設定させないためと、既存の列やトレイのモデル表示をそのまま使えるためである。
 - フィールドごとに解決する。ロールのフィールドが未設定なら `default` の値を使うので、モデルは最後に Bot のモデルになる。effort は最後まで未設定なら reasoning を要求しない。表にない独自のロール名はエラーにし、使えるロールの一覧を返す。
 - Bot 自身のターンは `default` ロールで動く。モデルは Bot のモデル、effort は `default` の effort である。キャッシュを温める1トークンの呼び出しだけは reasoning を付けない (Anthropic の thinking の予算は max_tokens より小さくないといけないため。`ponytail:` を付けた)。
@@ -409,7 +432,7 @@ LLM を使わずに機械が判定する無効化の条件である。
 - [x] ロールを Bot ごとにする (`bots.model_roles`、起動時にグローバルの設定から移行)。UI は Bot の編集画面のロールの表 (既存のモデルピッカーと effort の選択、独自ロールの追加と削除。`default` の行のモデルが Bot のモデル)
 - [x] Bot 自身のターンと、リードの Bot がいるプロジェクトの worker に `default` の effort を付ける
 - [x] 裏で走る呼び出し (更新パス、`invalidate_note` の判定、統合) に `smol` の effort を渡す
-- [ ] M8 で `image` ロールをアバター生成の既定モデルに使う
+- [x] M8 で `image` ロールを画像生成 (`image_generate`) のモデルに使う。アバター生成の UI はまだない
 - [ ] 実際のプロバイダでの確認 (特に Anthropic の adaptive thinking と Codex の reasoning effort)
 
 ## 別途検討する設計
