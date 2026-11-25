@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use core_lib::stats::{
     self, BreakdownPoint, BreakdownRow, BudgetStatus, CacheDiagnostics, ContextPoint, Filter,
-    LeaderboardRow, MemoryStats, ProjectRow, ProviderHealth, QuotaStatus, RequestRow, SeriesPoint,
-    ToolCallRow, ToolStats, Totals, UsageLimits,
+    LeaderboardRow, MemoryStats, ProjectCompareRow, ProviderHealth, QuotaStatus, RequestRow,
+    SeriesPoint, ToolCallRow, ToolStats, Totals, UsageLimits,
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -75,7 +75,7 @@ pub fn stats_leaderboard(state: State<'_, AppState>, filter: Filter) -> Res<Vec<
 
 /// Projects side by side, then task threads without a project, then the bots' own work.
 #[tauri::command]
-pub fn stats_projects(state: State<'_, AppState>, filter: Filter) -> Res<Vec<ProjectRow>> {
+pub fn stats_projects(state: State<'_, AppState>, filter: Filter) -> Res<Vec<ProjectCompareRow>> {
     Ok(stats::project_compare(&state.core, &filter)?)
 }
 

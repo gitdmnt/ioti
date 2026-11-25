@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { api, type Bot, type BreakdownBy, type BreakdownRow, type Project, type RequestRow, type SeriesPoint, type StatsFilter, type Totals } from "../api";
+import { api, type Bot, type BreakdownBy, type BreakdownRow, type Project, type ProjectCompareRow, type RequestRow, type SeriesPoint, type StatsFilter, type Totals } from "../api";
 import {
   Bars, Chart, Icon, LimitRow, Meter, OTHER_SHADE, PALETTE, QuotaRow, SHADES, ShareBar, Sparkline, Table, TimeChart,
   bucketAxis, densify, providerLabel, useUi, useUsageLimits, type ChartSeries,
@@ -18,11 +18,12 @@ const RANGES: { label: string; ms: number | null; bucket: number }[] = [
   { label: "90d", ms: 90 * DAY, bucket: DAY },
   { label: "all", ms: null, bucket: DAY },
 ];
-const TABS = ["overview", "models", "providers", "cache", "tools", "memory", "requests", "calendar"] as const;
+const TABS = ["overview", "projects", "models", "providers", "cache", "tools", "memory", "requests", "calendar"] as const;
 type Tab = (typeof TABS)[number];
 export type StatsTab = Tab;
 const TAB_ICON: Record<Tab, string> = {
   overview: "dashboard",
+  projects: "folder",
   models: "microchip",
   providers: "plug",
   cache: "layers",
@@ -87,6 +88,7 @@ export function StatsView({ bots, projects, onOpen, initialTab }: { bots: Bot[];
       </div>
       <div className="page">
         {tab === "overview" && <Overview {...p} />}
+        {tab === "projects" && <Projects {...p} />}
         {tab === "models" && <Models {...p} />}
         {tab === "providers" && <Providers {...p} />}
         {tab === "cache" && <CacheContext {...p} />}
@@ -321,6 +323,45 @@ function Breakdown({ filter, fkey, from, bucket }: P) {
         { h: t.stats.colTokS, f: (r) => (r.output_tokens_per_s > 0 ? fmtNum(Math.round(r.output_tokens_per_s)) : <NA />), num: true },
       ]} />
     </div>
+  );
+}
+
+// ---------- projects ----------
+const GROUP_ICON: Record<ProjectCompareRow["group"], string> = { project: "folder", unassigned: "interrogation", bot: "robot" };
+const promptTokens = (r: Totals) => r.input_tokens + r.cache_read_tokens + r.cache_write_tokens;
+
+/** One row per project, then tasks without a project, then the bots' own work; bars are shares of the column. */
+function Projects({ filter, fkey }: P) {
+  const d = useAsync(() => api.statsProjects(filter), [fkey]);
+  const s = t.stats.projects;
+  const rows = d.data ?? [];
+  const sum = (f: (r: ProjectCompareRow) => number) => rows.reduce((a, r) => a + f(r), 0);
+  const total = { input: sum(promptTokens), cost: sum((r) => r.cost), work: sum((r) => r.work_ms) };
+  const bar = (v: number, of: number, text: string) => <CellBar fraction={of > 0 ? v / of : 0}>{text}</CellBar>;
+  /** Task columns do not apply to the bots' own work: the cell stays empty. */
+  const task = (f: (r: ProjectCompareRow) => ReactNode) => (r: ProjectCompareRow) => (r.group === "bot" ? null : f(r));
+  return (
+    <>
+      <Err e={d.error} />
+      <div className="card">
+        <Head title={s.title} />
+        <Table<ProjectCompareRow> rows={rows} empty={t.stats.notReported} rowClass={(r) => (r.group === "project" ? "" : "aside")} cols={[
+          { h: s.project, f: (r) => <span className="row-label"><Icon name={GROUP_ICON[r.group]} />{r.group === "project" ? r.label ?? t.stats.projectN(String(r.project_id)) : s[r.group]}</span> },
+          { h: s.tasks, f: task((r) => fmtInt(r.tasks)), num: true },
+          { h: s.merged, f: task((r) => fmtInt(r.merged_tasks)), num: true },
+          { h: s.requests, f: (r) => fmtInt(r.requests), num: true },
+          { h: s.input, f: (r) => bar(promptTokens(r), total.input, fmtNum(promptTokens(r))), num: true },
+          { h: s.cacheRead, f: (r) => fmtNum(r.cache_read_tokens), num: true },
+          { h: s.cacheWrite, f: (r) => fmtNum(r.cache_write_tokens), num: true },
+          { h: s.output, f: (r) => fmtNum(r.output_tokens), num: true },
+          { h: s.cacheRate, f: (r) => (promptTokens(r) > 0 ? fmtPct(r.cache_read_rate) : <NA />), num: true },
+          { h: s.cost, f: (r) => bar(r.cost, total.cost, fmtUsd(r.cost)), num: true },
+          { h: s.costPerTask, f: task((r) => (r.tasks > 0 ? fmtUsd(r.cost / r.tasks) : <NA />)), num: true },
+          { h: s.modelTime, f: (r) => fmtMs(r.model_ms), num: true },
+          { h: s.workTime, hint: s.workHint, f: task((r) => (r.work_ms > 0 ? bar(r.work_ms, total.work, fmtMs(r.work_ms)) : <NA />)), num: true },
+        ]} />
+      </div>
+    </>
   );
 }
 

@@ -361,6 +361,8 @@ select[multiple] { min-height: 90px; }
 .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
 .swatch-label { display: inline-flex; align-items: center; gap: 6px; }
+.row-label { display: inline-flex; align-items: center; gap: 6px; }
+tr.aside td { color: var(--muted); }
 .swatch-label i { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
 .cell-bar { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .cell-bar-track { width: 60px; height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; }

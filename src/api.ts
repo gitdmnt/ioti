@@ -356,7 +356,7 @@ export const api = {
     invoke<BreakdownPoint[]>("stats_breakdown_series", { filter, by, bucketMs }),
   statsTools: (filter: StatsFilter) => invoke<ToolStats[]>("stats_tools", { filter }),
   statsLeaderboard: (filter: StatsFilter) => invoke<LeaderboardRow[]>("stats_leaderboard", { filter }),
-  statsProjects: (filter: StatsFilter) => invoke<ProjectRow[]>("stats_projects", { filter }),
+  statsProjects: (filter: StatsFilter) => invoke<ProjectCompareRow[]>("stats_projects", { filter }),
   statsCache: (filter: StatsFilter) => invoke<CacheDiagnostics>("stats_cache", { filter }),
   statsContext: (threadId: number, filter: StatsFilter) => invoke<ContextPoint[]>("stats_context", { threadId, filter }),
   statsProviderHealth: (filter: StatsFilter) => invoke<ProviderHealth[]>("stats_provider_health", { filter }),
@@ -403,7 +403,7 @@ export interface ToolStats {
 }
 /** Finished tasks of one model and effort. `null` = nothing reported (never 0). The usage averages are over `measured` tasks. */
 /** `project`: recorded with a project; `unassigned`: task threads without one; `bot`: the bots' own work. */
-export interface ProjectRow extends Totals {
+export interface ProjectCompareRow extends Totals {
   group: "project" | "unassigned" | "bot"; project_id: number | null; label: string | null;
   tasks: number; merged_tasks: number; model_ms: number; work_ms: number;
 }

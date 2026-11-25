@@ -919,26 +919,29 @@ export function TimeChart({ buckets, bucketMs, ...rest }: Omit<Parameters<typeof
   );
 }
 
-export function Table<T>({ rows, cols, onRow }: {
+export function Table<T>({ rows, cols, onRow, rowClass, empty }: {
   rows: T[];
-  cols: { h: string; f: (r: T) => ReactNode; num?: boolean }[];
+  cols: { h: string; f: (r: T) => ReactNode; num?: boolean; hint?: string }[];
   onRow?: (r: T) => void;
+  rowClass?: (r: T) => string;
+  /** Shown instead of the rows when there are none (default: "No rows."). */
+  empty?: ReactNode;
 }) {
   return (
     <div className="table-wrap">
       <table>
         <thead>
-          <tr>{cols.map((c) => <th key={c.h} className={c.num ? "num" : ""}>{c.h}</th>)}</tr>
+          <tr>{cols.map((c) => <th key={c.h} className={c.num ? "num" : ""} title={c.hint}>{c.h}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={i} onClick={onRow && (() => onRow(r))} className={onRow ? "clickable" : ""}>
+            <tr key={i} onClick={onRow && (() => onRow(r))} className={[onRow ? "clickable" : "", rowClass?.(r) ?? ""].join(" ").trim()}>
               {cols.map((c) => <td key={c.h} className={c.num ? "num" : ""}>{c.f(r)}</td>)}
             </tr>
           ))}
         </tbody>
       </table>
-      {rows.length === 0 && <div className="muted pad">{t.common.noRows}</div>}
+      {rows.length === 0 && <div className="muted pad">{empty ?? t.common.noRows}</div>}
     </div>
   );
 }
