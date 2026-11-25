@@ -164,6 +164,13 @@ export interface UserForm {
   id: number; bot_id: number; entry_id: number | null; task_id: number | null; task_title: string | null; status: "open" | "answered" | "dismissed";
   title: string; questions: FormQuestion[]; answers: FormAnswer[]; created_at: number; closed_at: number | null;
 }
+/** Why a shown form is no longer open: the user discarded it here, it was withdrawn elsewhere (the bot, an
+ * answer to another form of its entry, the entry closing), or it was answered (the first answer wins). */
+export type FormClosedWhy = "discarded" | "withdrawn" | "answered";
+export function formClosedWhy(form: Pick<UserForm, "status">, discardedHere: boolean): FormClosedWhy {
+  if (form.status === "answered") return "answered";
+  return discardedHere ? "discarded" : "withdrawn";
+}
 
 /** A bot's `model_roles`: role name → model and reasoning effort (unset fields fall back to `default`, whose model is the bot's model). */
 /** Least to most intensive; a model serves a subset (the router steps an unserved one down). */
@@ -309,10 +316,14 @@ export const api = {
   reportDismiss: (id: number) => invoke<QueueEntry>("report_dismiss", { id }),
   /** Open answer forms of the bot (null = every bot). */
   formsList: (botId: number | null) => invoke<UserForm[]>("forms_list", { botId }),
-  /** Submits a form; the answers go to the bot's main thread and start a bot turn. */
+  /** Submits a form; the answers go to the bot's main thread and start a bot turn. The first answer wins: a
+   * form that is no longer open refuses it (nothing is sent). Withdraws the entry's other open forms. */
   formAnswer: (id: number, answers: FormAnswer[]) => invoke<UserForm>("form_answer", { id, answers }),
   /** Sends the user's questions about some of a form's questions to its bot: one bot turn, the form stays open. */
   formExplain: (id: number, asks: { id: string; text: string }[]) => invoke<void>("form_explain", { id, asks }),
+  /** One form, any status. */
+  formGet: (id: number) => invoke<UserForm>("form_get", { id }),
+  /** The user's 「破棄」: withdraws an open form without an answer; its queue entry stays as it is. */
   formDismiss: (id: number) => invoke<UserForm>("form_dismiss", { id }),
 
   /** Empty while the core has no `projects_list` (U1 can land before R1). */

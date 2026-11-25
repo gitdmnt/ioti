@@ -120,7 +120,7 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
   const count: Record<TrayTab, number> = {
     tasks: shown.filter((tk) => isTaskActive(tk.status)).length,
     queue: entries.filter(({ e }) => e.status === "queued").length,
-    forms: forms.length,
+    forms: forms.open.length,
   };
   const label: Record<TrayTab, string> = { tasks: t.task.tasks, queue: t.queue.waiting, forms: t.forms.title };
 
@@ -139,7 +139,7 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
           {tab === "queue" && <QueueRows rows={entries} onOpenBot={onOpenBot} />}
           {tab === "forms" && (
             // The last form is done: back to what still awaits the user. Other open forms keep this panel.
-            <FormCards rows={forms} onOpenTask={onOpen} onOpenBot={onOpenBot} onClosed={(id) => forms.every(({ form }) => form.id === id) && show("queue")} />
+            <FormCards forms={forms} onOpenTask={onOpen} onOpenBot={onOpenBot} onClosed={(id) => forms.open.every(({ form }) => form.id === id) && show("queue")} />
           )}
         </div>
       )}

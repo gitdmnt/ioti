@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isMissingCommand, toCheck, toCreated, toProjectRow } from "./api";
+import { formClosedWhy, isMissingCommand, toCheck, toCreated, toProjectRow } from "./api";
 
 describe("project shapes (design-projects 9.1)", () => {
   test("a 9.1 row keeps its columns and counts", () => {
@@ -37,5 +37,14 @@ describe("project shapes (design-projects 9.1)", () => {
   test("a missing command is told apart from other errors", () => {
     expect(isMissingCommand("Command project_check not found")).toBe(true);
     expect(isMissingCommand("invalid args `project` for command `project_create`")).toBe(false);
+  });
+});
+
+describe("closed answer forms", () => {
+  test("an answer wins over everything; a dismissed form was discarded here or withdrawn elsewhere", () => {
+    expect(formClosedWhy({ status: "answered" }, true)).toBe("answered");
+    expect(formClosedWhy({ status: "answered" }, false)).toBe("answered");
+    expect(formClosedWhy({ status: "dismissed" }, true)).toBe("discarded");
+    expect(formClosedWhy({ status: "dismissed" }, false)).toBe("withdrawn");
   });
 });
