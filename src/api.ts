@@ -80,10 +80,10 @@ export const onNavigate = (f: (n: Navigate) => void): Promise<UnlistenFn> => lis
 // ---------- bots ----------
 export type BotStatus = "idle" | "thinking" | "working" | "waiting" | "blocked" | "done";
 export interface Bot {
-  id: number; name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[];
+  id: number; name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[]; tools_tasks_only: boolean;
   status: BotStatus; thread_id: number; created_at: number;
 }
-export interface BotInput { name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[] }
+export interface BotInput { name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[]; tools_tasks_only: boolean }
 export type EventItem = { kind: "message"; message: Message } | { kind: "summary"; text: string };
 export type EventRow = { id: number; epoch: number; created_at: number } & EventItem;
 

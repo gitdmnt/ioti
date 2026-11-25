@@ -320,8 +320,8 @@ function Routines({ botId }: { botId: number }) {
 export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => void }) {
   const [f, setF] = useState<BotInput>(
     bot
-      ? { name: bot.name, title: bot.title, avatar: bot.avatar, role_prompt: bot.role_prompt, model: bot.model, tools: bot.tools }
-      : { name: "", title: "", avatar: "", role_prompt: "", model: "", tools: [] },
+      ? { name: bot.name, title: bot.title, avatar: bot.avatar, role_prompt: bot.role_prompt, model: bot.model, tools: bot.tools, tools_tasks_only: bot.tools_tasks_only }
+      : { name: "", title: "", avatar: "", role_prompt: "", model: "", tools: [], tools_tasks_only: false },
   );
   const tools = useAsync(api.toolNames, []);
   const toast = useToast();
@@ -348,12 +348,18 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
       <label>Default model <ModelPicker value={f.model || null} onChange={(model) => set({ model })} /></label>
       <label>Role prompt<textarea rows={6} value={f.role_prompt} onChange={(e) => set({ role_prompt: e.target.value })} /></label>
       <div>
-        <div className="muted small">Sub-agent tools: what this bot's tasks may use (none checked = all). The bot itself orchestrates and always has the task and memory tools.</div>
+        <div className="muted small">
+          Coding tools (none checked = all). {f.tools_tasks_only
+            ? "Applied to: this bot's tasks (sub-agents) only. The bot's own chat orchestrates without file or shell tools."
+            : "Applied to: this bot's own chat and its tasks (sub-agents)."}{" "}
+          The bot's chat always has the memory and task tools; tasks always have memory_search and task_progress.
+        </div>
         <div className="row wrap">
           {tools.data?.map((t) => (
             <label key={t} className="check"><input type="checkbox" checked={allTools || f.tools.includes(t)} onChange={() => toggleTool(t)} /> {t}</label>
           ))}
         </div>
+        <label className="check"><input type="checkbox" checked={f.tools_tasks_only} onChange={(e) => set({ tools_tasks_only: e.target.checked })} /> Tasks only: keep these tools out of the bot's own chat (it delegates file and shell work to tasks)</label>
       </div>
       <div className="row end">
         <button type="submit" disabled={!f.name || !f.model}><Icon name={bot ? "disk" : "plus"} /> {bot ? "Save" : "Create bot"}</button>
