@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "my-harness",
+  "productName": "IOTI",
   "version": "0.1.0",
   "identifier": "com.naot.myharness",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "my-harness",
+        "title": "IOTI",
         "width": 1280,
         "height": 820,
         "minWidth": 900,

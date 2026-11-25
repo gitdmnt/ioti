@@ -49,7 +49,7 @@ function Shell() {
   return (
     <div className="app">
       <nav className="sidebar">
-        <div className="brand">my-harness</div>
+        <div className="brand">IOTI</div>
         <div className="section">
           <span><Icon name="robot" /> {t.app.bots}</span>
           <button className="ghost small" aria-label={t.app.newBot} title={t.app.newBot} onClick={() => setNewBot(true)}><Icon name="plus" /></button>
@@ -92,7 +92,7 @@ function Shell() {
 function Home({ bots, onNewBot }: { bots: Bot[]; onNewBot: () => void }) {
   return (
     <div className="page">
-      <h2>my-harness</h2>
+      <h2>IOTI</h2>
       <p className="muted">{t.app.homeIntro}</p>
       <div className="row">
         <button onClick={onNewBot}><Icon name="robot" /> {t.app.newBot}</button>

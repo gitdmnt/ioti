@@ -52,7 +52,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = tray_menu(app, lang)?;
     *TRAY_LANG.lock().unwrap_or_else(|e| e.into_inner()) = Some(lang);
     let mut tray = TrayIconBuilder::with_id(TRAY)
-        .tooltip("my-harness")
+        .tooltip("IOTI")
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, ev| match ev.id().as_ref() {
@@ -230,7 +230,7 @@ pub fn selftest(app: AppHandle, core: Arc<Core>) {
         pause().await;
         core.emit(CoreEvent::Notification(Notification {
             kind: core_lib::NotificationKind::RoutineResult,
-            title: "my-harness selftest".into(),
+            title: "IOTI selftest".into(),
             body: "OS notification + Dock badge check".into(),
             link: Some("harness://stats".into()),
             bot_id: None,
