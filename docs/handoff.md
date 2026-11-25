@@ -58,7 +58,7 @@ bun run build
 ```
 
 CI (`.github/workflows/ci.yml`) も同じ内容を実行する。
-直近の結果は、core 140 件 (1 件 ignore)、router 76 件、src-tauri 2 件がすべて通っている。
+直近の結果は、core 197 件 (1 件 ignore)、router 86 件、src-tauri 2 件がすべて通っている。
 
 ### 秘密情報の保存先
 
@@ -93,6 +93,7 @@ effort の段階は omp に合わせて `minimal` から `max` までの6つで�
 統計の calendar タブ (`calendar.rs`) は、tasks、requests、issue_transitions から稼働区間をその場で組み立てる。メインスレッドは、間隔が 5 分未満のリクエストを一つのセッションにまとめる。
 M12 (ユーザーへのレポート、`reports.rs`) は実装済みである。Bot とタスクは `report_to_user` で話題ごとのレポートを作るか追記し、ユーザーは Bot の reports タブで判断項目に答える。選択肢の項目には自由記述欄があり、自由記述だけの回答はその他として、選択肢との併用は補足として届く (列は `report_items.answer_note`)。回答は尋ねたスレッドへ返り、終わったタスクは再開する。
 M13 (SOUL.md と USER.md、`persona.rs`) は実装済みである。SOUL.md は `bots/<id>/SOUL.md`、USER.md はアプリデータ直下にあり、エポックのプレフィックスを描くときに読む。ユーザー像は更新パスと統合パスが USER.md に書き (上限は `user_md_max_chars`)、記憶には出来事と作業の知識を残す。USER.md の初版は各 Bot の pinned の記憶から手で作った。元の記憶の整理は各 Bot に任せている。
+M14 (ファイル編集ツール、`tools/hashline/`) は実装済みである。`read` は `[PATH#TAG]` と `行番号:本文` で返し、`edit` は `PUT`、`CUT`、`REM`、`MV` のパッチをタグつきで受け取る (omp 18.22.0 の hashline 方式の移植)。古いタグと、見せていない行への編集は、回復の手順を添えて拒否する。状態はスレッドの id ごとにメモリに持つ。文字列置換の旧 `edit` は廃止した。
 M8 (画像生成) は、カタログの画像モデル、router の `generate_image`、Bot のツール `image_generate` を実装した。アバター生成の UI と参照画像 (編集) はまだない。
 
 ### 実環境で確認していないこと
@@ -102,6 +103,7 @@ M8 (画像生成) は、カタログの画像モデル、router の `generate_im
 - 実際のプロバイダへの呼び出しと各 OAuth ログイン。特に Codex の Responses、Claude のサブスク認証、Anthropic の adaptive thinking (`anthropic-beta` ヘッダが要るかもしれない) が怪しい。
 - effort の新しい送り方。Anthropic の `xhigh` と `max`、`thinking.display`、予算の thinking に付ける `display`、Antigravity の段階ごとのモデル ID、kimi 方言の `thinking.effort` は、omp の本文と照合しただけで、実際のプロバイダに送っていない。
 - Bedrock の経路 (テストがない)。
+- hashline の `edit`。モデルがパッチ言語を正しく書けるか、拒否の文面から自力で回復できるかは、実際のモデルで見ていない。
 - サブエージェントのタスクの一連の流れ (作成、実行、メインエージェントへの報告、人間からの直接指示)。
 - `gh` を使う PR、push、マージ、同期と、Discord への配信。
 - `harness://` のディープリンク (パッケージしたビルドでしか動かない)。
@@ -121,6 +123,7 @@ M8 (画像生成) は、カタログの画像モデル、router の `generate_im
 
 omp の実装を移植の参考にしてきた。
 `~/.bun/install/global/node_modules/@oh-my-pi/` の `pi-ai/src` (各プロトコルと OAuth)、`pi-catalog/src` (カタログ)、`omp-stats/src` (統計) を見る。
+編集ツール (hashline) の本体は npm の配布物ではネイティブのバイナリに入っていてソースがない。GitHub の `can1357/oh-my-pi` のタグ `v18.22.0` にある `crates/pi-edit/src/modes/hashline/` と `crates/pi-edit/src/store.rs` を見る。
 
 ## ユーザーとのやり取り
 
