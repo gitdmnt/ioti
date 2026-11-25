@@ -1,7 +1,8 @@
-//! The report queue (`core_lib::reports`): the queue section of the bot view's Tasks tab.
+//! The report queue (`core_lib::reports`) and the answer forms (`core_lib::forms`) of the task tray.
 
 use std::collections::HashMap;
 
+use core_lib::forms::{self, Answer, Form};
 use core_lib::reports::{self, Entry};
 use tauri::State;
 
@@ -38,4 +39,21 @@ pub async fn report_hand_over(
 #[tauri::command]
 pub async fn report_dismiss(state: State<'_, AppState>, id: i64) -> Res<Entry> {
     Ok(reports::dismiss(&state.core, None, id)?)
+}
+
+/// Open answer forms (`core_lib::forms`) of the bot (`None` = every bot).
+#[tauri::command]
+pub fn forms_list(state: State<'_, AppState>, bot_id: Option<i64>) -> Res<Vec<Form>> {
+    Ok(forms::list(&state.core, bot_id)?)
+}
+
+/// The user's submission: stored, then handed to the bot's main thread, which starts a bot turn.
+#[tauri::command]
+pub async fn form_answer(state: State<'_, AppState>, id: i64, answers: Vec<Answer>) -> Res<Form> {
+    Ok(forms::answer(&state.core, id, &answers)?)
+}
+
+#[tauri::command]
+pub async fn form_dismiss(state: State<'_, AppState>, id: i64) -> Res<Form> {
+    Ok(forms::dismiss(&state.core, id)?)
 }
