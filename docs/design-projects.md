@@ -490,6 +490,52 @@ APFS でないボリュームでは `cp -c` が失敗するので、そのとき
 
 依存の作り直しが起きたら、どの crate がなぜ作り直されたかを `CARGO_LOG=cargo::core::compiler::fingerprint=info` で調べる。数個で済むなら受け入れる。大半が作り直されるなら、worktree の場所を固定の名前にして使い回す、依存だけ別の `target` を共有する、などの代案を出してから先へ進む。
 
+#### V0 の結果
+
+条件: cargo 1.100.0、rustc 1.100.0。本体の `target` は 21.7 GB、ファイル 29,743 個 (直前に掃除されていた)。本体で `cargo test --workspace` と `cargo clippy --workspace --all-targets -- -D warnings` を通して温めた。`cargo build --workspace` は本体では走らせず (動いているアプリのバイナリを置き換えないため)、`tauri dev` が本体で作った成果物をそのまま使った。worktree は `~/Library/Caches/com.naot.myharness/wt/v0` に作った。容量は、全部のファイルについて `getattrlist` の `ATTR_CMNEXT_PRIVATESIZE` (クローン元と共有していない分) を足して測った。S1 の容量の表示もこの方法で取れる。
+
+表 1: コマンドごとに、クローンし直した `target` で 1 回ずつ走らせた。
+
+| コマンド | 単位の数 | 作り直した単位 | ビルドの時間 | ビルド後の共有していない分 |
+|---|---|---|---|---|
+| `cp -cRp target` (クローン) | | | 4.5 秒 | 0.00 GB |
+| `cargo test --workspace` | 681 | 9 | 31.4 秒 (テストの実行を含めて 41 秒) | 3.63 GB |
+| `cargo clippy --workspace --all-targets -- -D warnings` | 754 | 10 | 11.5 秒 | 0.41 GB |
+| `cargo build --workspace` | 677 | 6 | 32.8 秒 | 1.34 GB |
+
+表 2: 一つのクローンで、検査の順に続けて走らせた。手順は下の避け方の 1 のとおり。ほかのタスクのビルドと重なって機械が混んでいたので、時間は表 1 より長い。
+
+| コマンド | 作り直した単位 | ビルドの時間 | 共有していない分 (累計) |
+|---|---|---|---|
+| `cargo test --workspace` | 9 | 36.9 秒 | 3.63 GB |
+| `cargo clippy --workspace --all-targets -- -D warnings` | 10 | 19.7 秒 | 4.05 GB |
+| `cargo build --workspace` | 3 | 62.3 秒 | 5.21 GB |
+| 2 巡目 (3 つとも) | 0 | 各 0.4 秒 | 5.21 GB |
+| `cp -cRp node_modules` のあと `bun run build` | | 0.3 秒と 2.2 秒で通った | 0.00 GB |
+
+作り直した単位は、どのコマンドでも workspace の 3 crate (`router`、`harness-core`、`my-harness` の lib、bin、テスト、ビルドスクリプト) だけだった。依存の crate は 0 個で、`tauri`、`tauri-build`、`wry` も作り直さなかった。本体の `tauri dev` が作った依存の成果物を、worktree の `cargo build --workspace` がそのまま使えた。
+5.21 GB の内訳は `incremental` 2.4 GB、`build/my-harness` 1.9 GB、`build/harness-core` 0.7 GB、`build/router` 0.3 GB である。表 2 の `cargo build` で `harness-core` と `my-harness` をもう一度作るのは、テストのビルドでは dev-dependencies の feature が混ざって lib の成果物が別になるためで、クローンとは関係がない (本体でも同じことが起きる)。
+
+作り直しの理由は fingerprint のログで確かめた。cargo 1.100 ではログの target が `cargo::compiler::fingerprint` に変わっているので、上の段落の `CARGO_LOG` はこちらの名前で使う。
+
+- workspace の lib: `StaleItem(ChangedFile)`。worktree のソースの mtime (チェックアウトの時刻) が、クローンした dep-info の mtime (`-p` で本体のビルドの時刻のまま) より新しいため。パスは理由になっていない。workspace の crate の単位のハッシュは worktree の場所によらず本体と同じで (`build/harness-core/<hash>` の名前が全部一致した)、fingerprint の中のパスも workspace からの相対である。worktree の場所の違いで古いハッシュが増えることもない (C1 の手がかり)。
+- `my-harness` のビルドスクリプトの実行: `RerunIfChangedOutputPathsChanged`。`tauri-build` が `tauri.conf.json` と `capabilities` を絶対パスで `rerun-if-changed` に出すため。実行は 0.3 秒ほどで、`my-harness` はどのみち mtime で作り直す。
+- 依存のビルドスクリプトの出力 (`libsqlite3-sys` などの `rustc-link-search`) は本体の `target` の絶対パスを持っているが、cargo が `root-output` を見て新しい `target` のパスに読み替える。worktree でのリンクの `-L` は全部 worktree の `target` を指し、本体の `target` を参照する rustc の呼び出しは 0 個だった。本体の `target` を掃除しても、worktree のビルドは壊れない。
+
+見つかった危険は、中身の違う成果物を新しいと誤って判定することである。
+1 回目の連続の計測では、チェックアウトから 10 分ほどあとにクローンし直した。その間に、本体の `target` へ新しいコミット (`forms::explain` の引数が変わった `25e7fec`) の `harness-core` が書き込まれていた。fingerprint に `/private/tmp/mh-wt48` のパスが残っており、ほかのタスクが `CARGO_TARGET_DIR` で本体の `target` を使ってビルドしたとみられる。成果物の mtime が worktree のソースより新しく、単位のハッシュも同じなので、cargo は古いソースの worktree で新しいソースの `harness-core` を fresh と判定し、`my-harness` のコンパイルが型の不一致で失敗した。型が合ってしまえば、失敗せずに違う中身のまま通ることもありうる。本体自身も同じ理由で誤判定しうるので、本体の `target` をほかの作業ツリーから `CARGO_TARGET_DIR` で使わないことも project の記憶に書く (D1)。
+
+避け方と、W1 でクローンを使う条件:
+
+1. クローンをチェックアウトより先に行う。`git worktree add --no-checkout <path> <ref>`、`cp -cRp <本体>/target <path>/target`、`git -C <path> reset --hard` の順にする。これで worktree のソースの mtime が、クローンした成果物のどれよりも新しくなり、workspace の crate は必ず作り直される。表 2 はこの手順で測った。チェックアウトのあとにクローンする場合は、クローンのあとに追跡しているファイルを全部 `touch` しても同じになる。
+2. `cp` には `-p` を付けたままにする。1 の順序を守れば `-p` がなくても安全だが、両方を外すと全部の成果物がソースより新しくなり、workspace の crate を作り直さずに本体の成果物を使ってしまう。
+3. mtime ではなく中身のハッシュで判定する `-Zchecksum-freshness` は nightly だけなので使わない。workspace の 3 crate の作り直し (1 コマンドあたり 10 秒から 1 分) は受け入れる。
+4. 1 個の worktree は、3 つの検査を通すと 5 GB ほどを持つ。2.4 の 0.7 GB は lib だけを作った場合の値である。並行の worktree が 10 個なら 50 GB ほどになるので、S1 の容量の表示と片付けが要る。
+5. `bun run tauri build` (release) は確かめていない。本体の `target` に release の成果物がないので、クローンしても空から作るのと同じになる。サブエージェントの検査には含めないので、W1 の前提にはしない。
+6. クローンの最中に本体で依存のビルドが走ると、書きかけのファイルを写すおそれがある。依存を作り直すのは `Cargo.lock` が変わったときくらいなので、W1 では、ビルドが説明のつかない失敗をしたら worktree の `target` を消して空から作り直す逃げ道を用意するだけにする。
+
+結論: W1 は案 A のクローンを使ってよい。条件は 1 と 2 (チェックアウトの前に `cp -cRp` でクローンする) で、依存の作り直しは起きない。
+
 ### 5.8 my-harness 自身を編集するタスク
 
 動いているアプリは、本体のチェックアウト (`/Users/naot/programs/my-harness`) から `bun run dev:manual` で起動した dev ビルドである。ファイルの監視はしていないので、本体のファイルが取り込みで変わっても、`reload` を呼ぶまでアプリは変わらない。
