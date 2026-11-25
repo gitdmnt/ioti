@@ -262,7 +262,7 @@ Bot のアバターを画像生成モデルで作れるようにする。
 
 - 実行場所：当面はトレイ常駐のデスクトップアプリで動かす。Mac を閉じても動かし続けたくなったら、core を常駐デーモンかリモートサーバに移す。
 - Codex endpoint に `wire/responses.rs` のリクエスト (`instructions`、`store: false`、encrypted reasoning) が受け付けられるか [要検証]。
-- Claude Pro/Max の Bearer 認証と必要な header を `ServiceTargetResolver` の `RequestOverride` で付けられるか [要検証]。
+- Claude Pro/Max の Bearer 認証と Claude Code の identity 調整 (`wire/anthropic.rs`) が実際のサブスクで受け付けられるか [要検証]。
 
 ## 参考
 
