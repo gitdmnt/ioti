@@ -177,7 +177,7 @@ function SkillsOptions() {
   return (
     <>
       <Curation />
-      <div className="card">
+      <div className="card form">
         <h4>{t.skills.reviewTitle}</h4>
         {stats.error && <div className="error">{stats.error}</div>}
         {s && (s.reviews == null || s.cost_usd == null
@@ -186,6 +186,7 @@ function SkillsOptions() {
               <p>{t.skills.reviewLine(s.tasks_done, s.reviews, share)}<br />{t.skills.reviewCost(fmtUsd(s.cost_usd))}</p>
               <p className="muted small">{t.skills.reviewCounts}</p>
             </>)}
+        <Thresholds />
       </div>
       <div className="card">
         <h4>{t.skills.repoTitle}</h4>
@@ -275,5 +276,38 @@ function Curation() {
         </>
       )}
     </div>
+  );
+}
+
+/** The 6.2 difficulty thresholds (`core_lib::skills::Thresholds`); unset keys take these defaults. */
+const THRESHOLDS = { tool_calls: 80, tool_errors: 8, compactions: 1, turns: 3, merge_trouble: 1, user_messages: 1, again_after: 40 };
+type ThresholdKey = keyof typeof THRESHOLDS;
+
+/** When a finished task counts as hard (one signal at or over its number) and when a reviewed one goes again. */
+function Thresholds() {
+  const ui = useUi();
+  const saved = useAsync(() => api.settingsGet<Partial<typeof THRESHOLDS>>("skill_review_thresholds"), []);
+  const [edit, setEdit] = useState<Partial<Record<ThresholdKey, string>>>({});
+  const now = { ...THRESHOLDS, ...(saved.data ?? {}) };
+  const save = () => attempt(async () => {
+    const next = { ...now };
+    for (const [k, v] of Object.entries(edit) as [ThresholdKey, string][]) next[k] = Math.max(1, Math.round(Number(v)) || THRESHOLDS[k]);
+    await api.settingsSet("skill_review_thresholds", next);
+    setEdit({});
+    saved.reload();
+  }, ui.error);
+  return (
+    <>
+      <b>{t.skills.thresholdsTitle}</b>
+      <p className="muted small">{t.skills.thresholdsIntro}</p>
+      <div className="row wrap">
+        {(Object.keys(THRESHOLDS) as ThresholdKey[]).map((k) => (
+          <label key={k}>{t.skills.thresholds[k]}
+            <input type="number" min={1} value={edit[k] ?? now[k]} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />
+          </label>
+        ))}
+      </div>
+      {Object.keys(edit).length > 0 && <div className="row"><button onClick={save}>{t.skills.saveDays}</button></div>}
+    </>
   );
 }
