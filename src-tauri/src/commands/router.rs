@@ -74,7 +74,7 @@ pub fn catalog_search(state: State<'_, AppState>, query: ModelQuery) -> Vec<Mode
         .collect();
     state
         .catalog
-        .all()
+        .all_newest_first()
         .into_iter()
         .filter(|m| matches(m, &query, &terms))
         .filter(|m| query.configured != Some(true) || usable(&state, m))
