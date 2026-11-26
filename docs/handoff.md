@@ -36,6 +36,7 @@ macOS 向けの Tauri v2 デスクトップアプリで、LLM の Bot を常駐�
 | `src-tauri` (package `my-harness`) | トレイ、通知、Dock バッジ、ディープリンク (`harness://bot|task/<id>`、`harness://stats`)、`commands/` の Tauri コマンド |
 | `src` | React。`App.tsx` (ルーティングと右側のタスク一覧)、`api.ts` (型とコマンド)、`components.tsx`、`views/`、`i18n/` (UI の文言、日本語と英語) |
 | `src/App.css` | 見た目のすべて。先頭の 3 つのかたまり (物差し、色と影、役割) がデザイントークンで、部品はトークンだけを読む。色や角や余白を直すときは、部品ではなくトークンの値を変える。決まりと理由は `docs/design-theme.md` (5 節、9 節、10 節)。表示の設定 (色あい、差し色、壁紙、フォント、ぼかし) は `appearance.ts` と `util.ts` の `applyTheme` が `<html>` に書く |
+| `docs/design-skills.md` | スキルの設計、決定 (K1 から K11、N1 から N8)、実装の記録 (11.1) |
 | `docs/roadmap.md` | 決定事項、マイルストーン、未決事項 |
 
 各 Rust ファイルの先頭に `OWNER:` の記載があるものは、並列作業のときの担当の目印である。単独で作業するなら気にしなくてよい。
@@ -155,6 +156,15 @@ Bot の返事の未読 (`unread.rs`) は、返事のターン (完了とエラ�
 Bot の会話の入力欄は、送り方を2つに分けている (omp の steer と follow-up に倣う、`src/sendKey.ts` の `composerKey`)。Ctrl/Cmd+Shift+Enter は走っているターンを止めてすぐ送る (`bots::send_user_message`)。Ctrl/Cmd+Enter と送信ボタンは、Bot が動いている間はターンを止めず、メッセージを表 `queued_inputs` に入れ (`bots::queue_user_message`)、ターンが終わってから1件ずつ、古い順に、それぞれ自分のターンで読ませる (omp の既定の `one-at-a-time`)。割り込みのメッセージと再開するターンは、キューより先に走る。何もしていない Bot には、どちらのキーでもすぐ送る。キューは DB にあるので再起動のあとに読まれる (`bots::start`)。待っているメッセージは会話の末尾に細い枠の吹き出しで「待ち」として出し、「取り消す」で入力欄に戻せる。停止ボタンはターンを止めるうえで、待っているメッセージをすべて入力欄に戻す (omp の Esc と同じ)。Discord、回答フォーム、ルーティン、タスクの報告などの経路は今までどおり割り込みか system input のままである。タスクの会話の入力欄では、どちらのキーも今までどおり送る。
 M8 (画像生成) は、カタログの画像モデル、router の `generate_image`、Bot のツール `image_generate` を実装した。アバター生成の UI と参照画像 (編集) はまだない。
 
+スキル (M17、設計は `docs/design-skills.md`。実装の記録は 11.1) は、読み込み、自動作成、見直し、直接の編集、整理を実装済みである。コアは `crates/core/src/skills.rs` と `skills/` (`write.rs` が書き込みの唯一の経路、`judge.rs` が困難さの判定、`rename.rs`、`history.rs`、`stash.rs`)、`skills_review.rs` (見直し)、`skills_curate.rs` と `skills_curate/merge.rs` (しまう、まとめる)、`tools/skills.rs` (`skill` と `skill_manage`)、`forget/skills.rs` にある。画面は `src/views/Skills.tsx` と `SkillsHistory.tsx` (設定のタブ)、Tauri のコマンドは `src-tauri/src/commands/skills.rs` である。
+- 置き場：共通 `<データ>/skills/`、ボット専用 `bots/<id>/skills/`、外部 (`~/.claude/skills`、`~/.agents/skills`)、リポジトリ、自動 `skills-managed/`。しまったユーザーのスキルは `skills-stash/`、書く前の版は `skill-versions/` に置く。リポジトリのスキルには書かず、見直しが最初に直すときにその project 用の複製を `skills-managed/project-<id>/` に作る。複製は元より優先され、その project のタスクにだけ見える
+- 読み込みと優先順：プロンプトの節 `skills` に一覧、本文は `skill` ツール。同じ名前ならボット専用が共通に勝ち、project 用の複製が元に勝つ
+- 自動作成：ターンが done で終わり報告が出た直後、取り込みの前に `skills::judge` が見直しに進むかを数字だけで決め、`skills_review::after_turn` が走る。報告の `learned` と `skill_feedback` は判定の材料で、ボットへの引き継ぎには出ない。見直しは、最後のリクエストから 4 分以内なら分身方式、そうでなければ要約方式。スイッチは設定 `skill_review_mode`
+- 書き込み：ユーザー、ボット、見直し、整理のどれも `skills/write.rs` の 1 つの経路を通り、ロック、リンク、大きさ、秘密らしい文字列、frontmatter を検査して、前の版を保存する。`rename` と古い名前 (`skill_aliases`) も同じ層にある。履歴の `skill_events` から、差分と「この変更を戻す」を出す
+- 整理：7 日ごとに暇なボットの枠で走り、20 日で「もうすぐしまう」、40 日でしまう。外部とリポジトリのスキルは表示だけ。似たスキルは候補があるときだけモデルに 1 回たずねてまとめる (設定 `skills_merge`)。整理の回ごとにまとめて戻せる
+- 画面の文言は `src/i18n/` の `skills` の節。統計の種類 `skill` は見直しと整理のリクエストである
+- 残り：見直しの全体のスイッチと利用枠の下限の画面、`skill_manage` の `archive` と `restore`、自動のスキルがユーザーのスキルと同じ内容になったときにしまう処理は未実装である (`docs/roadmap.md` の M17)。弱点は、外部のスキルが IOTI での読まれた回数だけで数えられること、自動のスキルに悪意のある文が残りうること、リポジトリのスキルの複製が元の変更に追従しないこと (画面に「複製のあとで元のスキルが変わりました」と出る)
+
 ### 実環境で確認していないこと
 
 テストはモックの LLM とモックの HTTP サーバーで行っており、次の項目は実際の環境で一度も動かしていない。
@@ -164,6 +174,7 @@ M8 (画像生成) は、カタログの画像モデル、router の `generate_im
 - effort の新しい送り方。Anthropic の `xhigh` と `max`、`thinking.display`、予算の thinking に付ける `display`、Antigravity の段階ごとのモデル ID、kimi 方言の `thinking.effort` は、omp の本文と照合しただけで、実際のプロバイダに送っていない。task #43 の分 (Kimi Code を Anthropic 互換の窓口へ Bearer で送ること、Vertex の Claude で effort を付けないこと、GPT 5.6 Pro の `reasoning.mode: pro`、Qwen 3.8 の `reasoning_effort` と Alibaba、DeepSeek、Modular の追加の欄、各 wire で temperature を落とすこと) も同じく未確認である。task #51 の、effort 未設定で推論を切れないモデルに既定の段階を送ること (K3 なら `thinking: adaptive` と `output_config.effort: low`) も、実際のプロバイダでは確かめていない。
 - task #52 の分 (ClinePass と Fireworks の送るモデル ID、xAI で `reasoning.summary` を外すこと、`include` を外すホスト、Claude 5 の `thinking.block_binding` と `thinking-binding-controls-2026-08-01` の beta、`off` で binding だけの adaptive を送ること、Copilot で推論の欄を送らないこと、Moonshot K2.6 の `thinking.keep`) も、omp の本文と照合しただけである。Claude 5 の prefix の不一致の 400 は omp なら再試行するが、router は再試行しない。Bedrock の Claude 5 には binding を送れていない。
 - Bedrock の経路 (テストがない)。
+- スキルの見直しと整理を実際のモデルで動かして、良いスキルができるか。見直し、整理、まとめるは、モックのモデルのテストで確かめただけである。分身方式のキャッシュの当たりは SK-V0 の実測 (設計書 9.2) があるが、実際のタスクの終わりの流れでは見ていない。
 - hashline の `edit`。モデルがパッチ言語を正しく書けるか、拒否の文面から自力で回復できるかは、実際のモデルで見ていない。
 - サブエージェントのタスクの一連の流れ (作成、実行、メインエージェントへの報告、人間からの直接指示)。
 - `gh` を使う PR、push、マージ、同期と、Discord への配信。
