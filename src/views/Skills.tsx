@@ -295,8 +295,8 @@ function SkillsOptions() {
   );
 }
 
-/** Curation (SK-C1, design-skills 8.1 and 8.2): the day counts, the last pass and its result, a dry run and "curate
- * now", and putting back what a pass put away. */
+/** Curation (SK-C1 and SK-C2, design-skills 8): the day counts, whether alike skills are merged, the last pass and
+ * its result, a dry run and "curate now", and putting back what a pass did. */
 function Curation() {
   const ui = useUi();
   const curation = useAsync(api.skillsCuration, []);
@@ -316,12 +316,21 @@ function Curation() {
     setDays(null);
     curation.reload();
   }, ui.error);
-  const restorePass = (groupId: string) => attempt(async () => {
-    const failed = await api.skillsRestorePass(groupId);
-    if (failed.length) ui.error(t.skills.restoreFailed(failed.map((f) => `${f.name} (${f.error})`).join(", ")));
+  const restorePass = (groupId: string, merged: boolean) => attempt(async () => {
+    // A pass that merged also wrote skills: the history's undo of the whole round puts those back too.
+    if (merged) await api.skillGroupRevert(groupId, false);
+    else {
+      const failed = await api.skillsRestorePass(groupId);
+      if (failed.length) ui.error(t.skills.restoreFailed(failed.map((f) => `${f.name} (${f.error})`).join(", ")));
+    }
+    curation.reload();
   }, ui.error);
+  const setMerge = (on: boolean) => attempt(async () => { await api.settingsSet("skills_merge", on); curation.reload(); }, ui.error);
   const changeLine = (c: CurationReport["changes"][number]) =>
     c.action === "stale" ? t.skills.changeStale(c.name, c.days)
+    : c.action === "merged" ? t.skills.changeMerged(c.name, c.into ?? "", c.to ?? "")
+    : c.action === "rewritten" ? t.skills.changeRewritten(c.name)
+    : c.action === "created" ? t.skills.changeCreated(c.name)
     : c.reason === "project_removed" ? t.skills.changeProjectRemoved(c.name, c.to ?? "")
     : t.skills.changeArchived(c.name, c.days, c.to ?? "");
   const shownResult = result ?? curation.data?.status.last ?? null;
@@ -340,6 +349,11 @@ function Curation() {
             <input type="number" min={1} value={days?.archive ?? curation.data.archive_days} onChange={(e) => setDays({ stale: days?.stale ?? String(curation.data!.stale_days), archive: e.target.value })} />
           </label>
           {days && <button onClick={saveDays}>{t.skills.saveDays}</button>}
+          <span className="grow" />
+          <span className="tabs" role="tablist" aria-label={t.skills.mergeLabel}>
+            <button role="tab" aria-selected={curation.data.merge} onClick={() => setMerge(true)}>{t.skills.mergeOn}</button>
+            <button role="tab" aria-selected={!curation.data.merge} onClick={() => setMerge(false)}>{t.skills.mergeOff}</button>
+          </span>
         </div>
       )}
       <div className="row">
@@ -350,21 +364,31 @@ function Curation() {
         <button disabled={busy} onClick={() => curate(true)}>{t.skills.dryRun}</button>
         <button className="primary" disabled={busy} onClick={() => curate(false)}>{t.skills.curateNow}</button>
       </div>
-      {shownResult && (
-        <>
-          <b>{shownResult.dry_run ? t.skills.dryResult : t.skills.passResult} <span className="muted small">{fmtTime(shownResult.at)}</span></b>
-          {shownResult.changes.length + shownResult.failed.length === 0
-            ? <p className="muted small">{t.skills.nothingToDo}</p>
-            : <ul className="small">
-                {shownResult.changes.map((c) => <li key={`c${c.skill_id}`}>{changeLine(c)}</li>)}
-                {shownResult.failed.map((f) => <li key={`f${f.skill_id}`}>{t.skills.changeFailed(f.name, f.error)}</li>)}
-              </ul>}
-          {!shownResult.dry_run && shownResult.changes.some((c) => c.action === "archived") && (
-            <div className="row"><button className="ghost small" onClick={() => restorePass(shownResult.group_id)}>{t.skills.restorePass}</button></div>
-          )}
-        </>
-      )}
+      {shownResult && <CurationResult r={shownResult} line={changeLine} restore={restorePass} />}
     </div>
+  );
+}
+
+/** What a pass did, or (a dry run) would do: the changes, the skills alike enough to be asked about (the dry run asks
+ * no model, so it stops at these), and putting the pass back. */
+function CurationResult({ r, line, restore }: { r: CurationReport; line: (c: CurationReport["changes"][number]) => string; restore: (groupId: string, merged: boolean) => void }) {
+  const candidates = r.dry_run ? r.candidates ?? [] : [];
+  const merged = r.changes.some((c) => c.action === "merged" || c.action === "rewritten" || c.action === "created");
+  return (
+    <>
+      <b>{r.dry_run ? t.skills.dryResult : t.skills.passResult} <span className="muted small">{fmtTime(r.at)}</span></b>
+      {r.changes.length + r.failed.length + candidates.length === 0 && !r.merge_error
+        ? <p className="muted small">{t.skills.nothingToDo}</p>
+        : <ul className="small">
+            {r.changes.map((c) => <li key={`c${c.skill_id}${c.action}`}>{line(c)}</li>)}
+            {candidates.map((c) => <li key={`m${c.skills[0].id}`}>{t.skills.mergeCandidate(c.skills.map((s) => s.name).join(", "), c.reasons.map((x) => t.skills.mergeReasons[x] ?? x).join(", "))}</li>)}
+            {r.failed.map((f, i) => <li key={`f${i}`}>{t.skills.changeFailed(f.name, f.error)}</li>)}
+            {r.merge_error && <li>{t.skills.mergeFailed(r.merge_error)}</li>}
+          </ul>}
+      {!r.dry_run && (merged || r.changes.some((c) => c.action === "archived")) && (
+        <div className="row"><button className="ghost small" onClick={() => restore(r.group_id, merged)}>{merged ? t.skills.undoRound : t.skills.restorePass}</button></div>
+      )}
+    </>
   );
 }
 

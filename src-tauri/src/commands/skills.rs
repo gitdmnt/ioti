@@ -27,11 +27,13 @@ pub fn skills_list(state: State<'_, AppState>) -> Res<Vec<Entry>> {
     Ok(out)
 }
 
-/// What the curation card shows: the two thresholds and the last pass.
+/// What the curation card shows: the two thresholds, the merge switch and the last pass.
 #[derive(serde::Serialize)]
 pub struct CurationInfo {
     stale_days: i64,
     archive_days: i64,
+    /// Merging alike skills is on (design-skills 8.3).
+    merge: bool,
     status: skills_curate::Status,
 }
 
@@ -41,6 +43,7 @@ pub fn skills_curation(state: State<'_, AppState>) -> Res<CurationInfo> {
     Ok(CurationInfo {
         stale_days,
         archive_days,
+        merge: skills_curate::merge::enabled(&state.core)?,
         status: skills_curate::status(&state.core)?,
     })
 }
@@ -62,8 +65,11 @@ pub fn skills_curation_set_days(
 
 /// "Curate now", or with `dry_run` only what it would do.
 #[tauri::command]
-pub fn skills_curate_now(state: State<'_, AppState>, dry_run: bool) -> Res<skills_curate::Report> {
-    Ok(skills_curate::run(&state.core, dry_run)?)
+pub async fn skills_curate_now(
+    state: State<'_, AppState>,
+    dry_run: bool,
+) -> Res<skills_curate::Report> {
+    Ok(skills_curate::run(&state.core, dry_run).await?)
 }
 
 /// Puts a skill that was put away back where it was.

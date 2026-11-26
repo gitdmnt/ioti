@@ -301,12 +301,14 @@ export interface SkillEntry {
   /** A project's copy of its repository's skill (design-skills 7.7): that skill's hash when copied; `repo_changed`: it changed since. */
   repo_hash: string | null; repo_changed: boolean;
 }
-/** One skill a curation pass marked stale or put away (`core_lib::skills_curate::Change`). */
-export interface CurationChange { skill_id: number; name: string; kind: SkillKind; action: "stale" | "archived"; days: number; reason: string | null; to: string | null }
+/** One skill a curation pass marked stale, put away, merged into another or wrote as the one merged into (`core_lib::skills_curate::Change`). */
+export interface CurationChange { skill_id: number; name: string; kind: SkillKind; action: "stale" | "archived" | "merged" | "rewritten" | "created"; days: number; reason: string | null; to: string | null; into: string | null }
 export interface CurationFailed { skill_id: number; name: string; error: string }
-export interface CurationReport { at: number; dry_run: boolean; group_id: string; changes: CurationChange[]; failed: CurationFailed[] }
+/** Skills of one place alike enough to ask a model whether they are one (`core_lib::skills_curate::merge::Candidate`). */
+export interface MergeCandidate { kind: SkillKind; scope_kind: string; scope_id: number | null; skills: { id: number; name: string }[]; reasons: string[] }
+export interface CurationReport { at: number; dry_run: boolean; group_id: string; changes: CurationChange[]; failed: CurationFailed[]; candidates?: MergeCandidate[]; merge_error?: string | null }
 export interface Curation {
-  stale_days: number; archive_days: number;
+  stale_days: number; archive_days: number; merge: boolean;
   status: { first_at: number | null; last_at: number | null; last: CurationReport | null };
 }
 /** An external skill directory offered in the skills tab (`core_lib::skills::ExternalDir`). */
