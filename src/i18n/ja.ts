@@ -449,6 +449,7 @@ export const ja: Messages = {
     queued: "キュー",
     unqueue: "取り消す",
     skillLoaded: (name) => `スキル ${name} を読み込みました`,
+    recalled: (n) => `関連する記憶 ${n} 件`,
     stop: "停止",
     send: "送信",
   },

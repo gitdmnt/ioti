@@ -36,6 +36,7 @@ describe("report cards in the chat", () => {
   test("a harness note names its kind and report", () => {
     expect(noteOf('<harness-note kind="report" entry="12" form="7">\nReport card #12')).toEqual({ kind: "report", entry: 12 });
     expect(noteOf('<harness-note kind="answer" entry="3" form="4">\n...')).toEqual({ kind: "answer", entry: 3 });
+    expect(noteOf('<harness-note kind="recall">\nMemories found for the message above')).toEqual({ kind: "recall", entry: null });
     expect(noteOf("<system-input>\nTask #1\n</system-input>")).toBeNull();
     expect(noteOf('hello <harness-note kind="report" entry="1">')).toBeNull();
   });

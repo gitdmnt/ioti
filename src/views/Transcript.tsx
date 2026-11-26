@@ -205,12 +205,15 @@ export function ThreadLog({ threadId, bots = [], botName = "", onOpenTask, queue
     } else if (r.message.role === "user") {
       const text = r.message.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
       const note = noteOf(text);
-      // A harness note: a report card shows where it arrived; the notes about what became of one show nothing
-      // (the card shows it).
+      // A harness note: a report card shows where it arrived, recalled memory titles fold like a tool call; the
+      // notes about what became of a card show nothing (the card shows it).
       if (note) {
         if (note.kind === "report" && note.entry != null) {
           endTurn(`m${r.id}`);
           out.push(<ReportCard key={r.id} entryId={note.entry} botName={botName} onOpenTask={onOpenTask} />);
+        } else if (note.kind === "recall") {
+          endTurn(`m${r.id}`);
+          out.push(<RecallBlock key={r.id} text={text} />);
         }
         continue;
       }
@@ -293,6 +296,17 @@ function QueuedBlock({ q, onUnqueue }: { q: Queued; onUnqueue?: (q: Queued) => v
         {onUnqueue && <button type="button" className="ghost small" onClick={() => onUnqueue(q)}>{t.transcript.unqueue}</button>}
       </div>
     </div>
+  );
+}
+
+/** The memory titles the harness put after a message of the user (`recall.rs`): one `- #id date title` line each. */
+function RecallBlock({ text }: { text: string }) {
+  const lines = text.split("\n").filter((l) => l.startsWith("- #"));
+  return (
+    <details className="block sys">
+      <summary><Icon name="brain" /> {t.transcript.recalled(lines.length)}</summary>
+      <Md text={lines.join("\n")} />
+    </details>
   );
 }
 

@@ -284,8 +284,8 @@ M10 では寿命と表示を切り離す。
 | visibility | プレフィックスに入るもの | 本文の取り出し方 |
 |---|---|---|
 | `pinned` | 本文の全文 | 不要 |
-| `indexed` | 1行の `title` と id (索引) | `memory_search`、または id で `memory_get` |
-| `search` | 何も入らない | `memory_search` |
+| `indexed` | 1行の `title` と id (索引) | `memory_search`、または id で `memory_get`。索引にない分は発言ごとの想起で題が添えられる |
+| `search` | 何も入らない | `memory_search`。発言ごとの想起で題が添えられる |
 
 - 記憶は既定で永続する。種類ごとの寿命 (fact、event、working の区別) は設けない。ユーザーが不採用とした。
 - 失効するのは `expires_at` を明示したときだけで、失効すると `search` に降格する。削除はしない。
@@ -395,6 +395,20 @@ LLM を使わずに機械が判定する無効化の条件である。
 - 各記憶には、source、`hit_count` と `last_used_at`、期限、`invalidate_note`、トリガーを表示する。stale のものは枠の色と印で示し、「Reviewed」で印を下ろせる (中身を変えない更新)。
 - 編集では、`invalidate_note`、期限 (日時、消去もできる)、トリガー (追加と削除。Tauri コマンド `memory_triggers`、`memory_trigger_add`、`memory_trigger_delete`) を変えられる。
 
+#### 想起 (発言ごとの自動検索)
+
+Bot が `memory_search` を自分で呼ぶことはほとんどなかった (11-25 以降、書き込み 776 回に対して検索 59 回)。プレフィックスに出ない search の記憶は、検索されない限り使われない。
+そこでアプリが、ユーザーの発言のたびにその発言で記憶を検索し、当たった記憶の題を発言の後ろに添える。実装は `recall.rs` で、呼び出しは `bots.rs` の `run_turn` にある。
+
+- 添えるのは題だけで、本文は Bot が要るときに `memory_get` で読む。1行は `- #id YYYY-MM-DD 題` (日付は記憶を作った日) で、要確認の記憶には ` [needs review]` が付く。本文を添えると、本文は平均 540 文字あるので、5件で発言ごとに約 2,700 文字が会話に積み上がる。
+- 添えた行は、`<harness-note kind="recall">` の注記 (origin `note`) としてスレッドに保存し、次のターンからはそのまま再生する。作り直すと、その発言より後ろのプロンプトキャッシュが毎ターン崩れるからである。凍結プレフィックスには何も足さない。注記なので、プレフィックスの関連度の問い合わせ (最新のユーザー発言) には使われない。
+- 検索は `memory::search` を、Bot 自身と Bot が率いる project のスコープ (`memory_search` と同じ) で呼ぶ。検索の当たりと外れは `memory::search` が `memory_ops` に `search_hit` と `search_miss` で残し、添えた件数は op `recall` で残す。添えた記憶の `hit_count` と `last_used_at` は更新しない。題を見せただけで、Bot が使ったとは限らないからである。
+- 添えないもの：pinned の記憶、凍結プレフィックスの記憶の区分にすでに出ている記憶 (本文または索引の行)、今の会話 (要約の後の履歴) の注記ですでに添えた記憶、統合の記録の記憶 (`source = consolidation`)、統合でほかの記憶にまとめられた記憶 (title が `merged into #`)。
+- 上限は、1回に5件、題は 80 文字で切り、行の合計は 400 文字まで (`recall::LIMIT`、`TITLE_CHARS`、`MAX_CHARS`)。新しい記憶が見つからなければ注記を付けない。
+- 対象はユーザーの発言 (アプリでの送信とキュー、Discord、回答フォームの「質問を送る」) だけである。ルーティン、タスクの報告、Bot 間の手紙などの system input には付けない。報告や手紙は長く、語の OR で検索するとほとんどの記憶に当たってしまう。ルーティンは毎回同じ文面なので、毎回同じ記憶を引く。
+- 問い合わせは、そのターンでユーザーが書いた文である。スキルを呼んだ発言では、読み込んだスキルの本文と `/skill:<name>` を除く。
+- チャットでは、注記は「関連する記憶 N 件」の折りたたみとして、発言の下に出る。
+
 #### タスク
 
 - [x] P1 スキーマ：`memories` の作り直し (`visibility`、`title`、`source`、`last_used_at`、`hit_count`、`invalidate_note`、`stale`)、FTS に `title` と `invalidate_note` を追加、`memory_triggers`、`bots.memory_consolidate_pending`。既存 DB は起動時に移行する (`db.rs` の `memories_v2_prepare` と `memories_v2_copy`)
@@ -407,6 +421,7 @@ LLM を使わずに機械が判定する無効化の条件である。
 - [x] P1 UI：記憶ビューを可視性のタブに変え、title の表示と編集、可視性の変更をできるようにした
 - [x] P2 統合 (`memory_model`、pending の消化、更新パスと圧縮との直列化、`bots::consolidate` と Tauri コマンド `memory_consolidate`)
 - [x] P3 `invalidate_note` の判定 (`invalidate.rs`、設定 `memory_invalidate_interval`)、使用状況の UI、記憶ビューの拡充 (予算のメーター、トリガー、期限、stale の解除)、「今すぐ統合」
+- [x] 想起：ユーザーの発言ごとに記憶を検索し、題を注記として発言の後ろに添える (`recall.rs`)。注記はスレッドに保存して作り直さない。チャットでは折りたたみで出す
 - [ ] 実際の Bot での確認。既存スレッドの凍結プレフィックスは、次のエポックで記憶の区分の書式が変わるため一度だけキャッシュミスになる
 
 ### M11 モデルのロール

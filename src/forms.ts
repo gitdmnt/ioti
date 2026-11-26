@@ -23,8 +23,9 @@ export function enterAction(ev: KeyLike): "submit" | "block" | "none" {
   return ev.metaKey || ev.ctrlKey ? "submit" : "block";
 }
 
-/** A harness note in a bot's thread (`thread::append_note`): `report` is a report card, the other kinds
- * (`answer`, `dismissed`) record what became of one and show nothing (the card shows it). */
+/** A harness note in a bot's thread (`thread::append_note`): `report` is a report card, `recall` the memory
+ * titles found for a message of the user (`recall.rs`), the other kinds (`answer`, `dismissed`) record what became
+ * of a card and show nothing (the card shows it). */
 export interface Note { kind: string; entry: number | null }
 
 /** The note a user-role row's text is, or null when it is no note. */

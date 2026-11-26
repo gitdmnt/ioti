@@ -454,6 +454,8 @@ export const en = {
     /** Takes a queued message back into the box. */
     unqueue: "Take back",
     skillLoaded: (name: string) => `Skill ${name} loaded`,
+    /** The memory titles the harness put after a message of the user (`recall.rs`). */
+    recalled: (n: number) => `${n} related ${n === 1 ? "memory" : "memories"}`,
     stop: "Stop",
     send: "Send",
   },

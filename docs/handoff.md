@@ -31,7 +31,7 @@ macOS 向けの Tauri v2 デスクトップアプリで、LLM の Bot を常駐�
 | 場所 | 中身 |
 |---|---|
 | `crates/router` | カタログ (`catalog.json`、`scripts/dump-catalog.ts` で生成)、認証 (`auth/`、Keychain)、wire 層 (`wire/`)、cloudcode-pa 用アダプタ (`gemini_cli.rs`、Antigravity)、quota 取得、テスト用の `scripted.rs` |
-| `crates/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`reports.rs` (報告と報告カード)、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`compaction.rs`、`tools/`、`web/` (omp から移植した `web_search` / `web_fetch`。検索チェーンは設定 `web_search_chain`、既定は omp と同じ)、`projects.rs`、`worktree.rs`、`forget.rs`、`stats.rs`、`notify.rs`、`discord/` (ボットごとの Discord ボットとの双方向のやり取り、`docs/discord.md`) |
+| `crates/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`reports.rs` (報告と報告カード)、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`recall.rs` (発言ごとの記憶の想起)、`compaction.rs`、`tools/`、`web/` (omp から移植した `web_search` / `web_fetch`。検索チェーンは設定 `web_search_chain`、既定は omp と同じ)、`projects.rs`、`worktree.rs`、`forget.rs`、`stats.rs`、`notify.rs`、`discord/` (ボットごとの Discord ボットとの双方向のやり取り、`docs/discord.md`) |
 | `crates/core/schema` | 所有者ごとの SQL (`00_core`、`10_bots`、`20_projects`、`30_stats`、`40_forget`)。SQLite、WAL、FTS5 (trigram トークナイザ。日本語の語も部分一致で当たる。3文字に満たない語は `memory::FullText` が本文と照らす。`docs/roadmap.md` の「全文検索」)、`secure_delete=ON` |
 | `src-tauri` (package `my-harness`) | トレイ、通知、Dock バッジ、ディープリンク (`harness://bot|task/<id>`、`harness://stats`)、`commands/` の Tauri コマンド |
 | `src` | React。`App.tsx` (ルーティングと右側のタスク一覧)、`api.ts` (型とコマンド)、`components.tsx`、`views/`、`i18n/` (UI の文言、日本語と英語) |
@@ -143,6 +143,7 @@ UI は日本語と英語に対応している。仕組みは `src/i18n/` にあ�
 
 M0 から M7 と M9 は実装済みである。
 M10 (記憶 v2) は P1 (可視性、トリガー、予算)、P2 (統合、`consolidate.rs`)、P3 (`invalidate_note` の判定、`invalidate.rs`、記憶ビューの拡充) を実装した。
+加えて、ユーザーの発言ごとにアプリが記憶を検索し、当たった記憶の題 (`#id`、日付、題) を `<harness-note kind="recall">` の注記として発言の後ろに添える (`recall.rs`、呼び出しは `bots.rs` の `run_turn`)。注記はスレッドに保存し、作り直さない (作り直すとその後ろのキャッシュが崩れる)。pinned、凍結プレフィックスの記憶の区分に出ている記憶、今の会話で添えた記憶は添えない。system input には付けない。詳しくは `docs/roadmap.md` の M10「想起」にある。
 M11 (モデルのロール、`roles.rs`) は実装済みで、タスクは `role` でモデルと reasoning effort を選ぶ。
 ロールは Bot ごとに持ち (`bots.model_roles`、Bot の編集画面で設定する)、`default` ロールのモデルは Bot のモデルそのものである。Bot 自身のターンは `default`、裏で走る記憶の呼び出しは `smol` のモデルと effort を使う。
 effort の段階は omp に合わせて `minimal` から `max` までの6つで、モデルが対応しない段階は router が下へ丸める (`crates/router/src/thinking.rs`、段階の情報はカタログの `compat.thinking`)。effort が未設定なら何も送らない。これとは別の値として `off` があり、provider ごとに thinking を切る指示を送る (omp の `off` と同じ本文)。推論を切れないモデル (`compat.thinking.requires_effort`) では `off` を既定の段階で送り、UI の選択肢にも出さない。effort が未設定のときも、これらのモデルには既定の段階を送る (omp と同じ。Synthetic の行は omp に合わせて除く)。
