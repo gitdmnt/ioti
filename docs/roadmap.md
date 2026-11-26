@@ -289,7 +289,7 @@ M10 では寿命と表示を切り離す。
 
 - 記憶は既定で永続する。種類ごとの寿命 (fact、event、working の区別) は設けない。ユーザーが不採用とした。
 - 失効するのは `expires_at` を明示したときだけで、失効すると `search` に降格する。削除はしない。
-- 物理削除するのは、ユーザー、Bot (`memory_write` の remove)、更新パスの remove、忘却だけである。統合は削除しない。
+- 物理削除するのは、ユーザー、Bot (`memory_remove`)、更新パスの remove、忘却だけである。統合は削除しない。
 - 既存の行は次のとおり移す。ID はそのまま保つので、スレッドや要約に書かれた `#id` は有効なままである。
 
 | 旧 layer | 新 visibility | 補足 |
@@ -331,7 +331,7 @@ LLM を使わずに機械が判定する無効化の条件である。
 - 依存関係 (depends_on) はこれで表す。別の記憶に依存するなら `memory:<id>` の changed と removed を張る。
 - 可視性の変更や stale は `memory changed` を発火させない。連鎖を避けるためである。
 - 時刻による失効は `expires_at` で表し、トリガーには入れない。
-- `memory_write` では `triggers: [{target: "task:7", event: "done", action: "expire"}]` の形で渡す。対象が存在しないもの、種別に合わない event は拒否する。
+- `memory_add` と `memory_update` では `triggers: [{target: "task:7", event: "done", action: "expire"}]` の形で渡す。対象が存在しないもの、種別に合わない event は拒否する。
 
 #### 予算
 
@@ -384,7 +384,7 @@ LLM を使わずに機械が判定する無効化の条件である。
 
 - [x] P1 スキーマ：`memories` の作り直し (`visibility`、`title`、`source`、`last_used_at`、`hit_count`、`invalidate_note`、`stale`)、FTS に `title` と `invalidate_note` を追加、`memory_triggers`、`bots.memory_consolidate_pending`。既存 DB は起動時に移行する (`db.rs` の `memories_v2_prepare` と `memories_v2_copy`)
 - [x] P1 CRUD：`memory::add` (`NewMemory`)、`memory::update` (`Patch`)、`touch`、`relevant`、`demote_expired` (旧 `purge_expired`。削除せず降格する)
-- [x] P1 ツール：`memory_write` に visibility、title、expires_in、expires_at、triggers、invalidate_note を追加し、source は自動で付ける。`memory_get` を追加した (メインとサブエージェントの両方)。`memory_search` は返した記憶の `hit_count` と `last_used_at` を更新する
+- [x] P1 ツール：`memory_add`、`memory_update`、`memory_remove` の3つに分けた (旧 `memory_write` は廃止。`memory_get`、`memory_search` と動詞を揃えるため)。追加と更新に visibility、title、expires_in、expires_at、triggers、invalidate_note を追加し、source は自動で付ける。`memory_get` を追加した (メインとサブエージェントの両方)。`memory_search` は返した記憶の `hit_count` と `last_used_at` を更新する
 - [x] P1 トリガーの発火 (task、issue、memory、忘却の適用)
 - [x] P1 予算に従う描画 (`memory::render_bot`)。profile の上限による失敗をなくし、`prefix.rs` と `memory.rs` で重複していた `LOG_LIMIT` を `memory::RELEVANT_LIMIT` にまとめた
 - [x] P1 更新パス：pinned、関連する indexed、stale のものを見せ、add (visibility、title、expires_in)、replace、set (visibility、title)、remove を返させる
@@ -518,7 +518,7 @@ OpenClaw 系の慣習に合わせ、Bot の人格とユーザー像を記憶と�
 - SOUL.md：Bot ごとに `bots/<id>/SOUL.md` に置く。人格、口調、振る舞いの方針を書き、システムプロンプトの役割の直後に区分 `soul` としてそのまま入れる。Bot の作業ディレクトリにあるので、Bot 自身もファイルツールで書き換えられる
 - USER.md：アプリデータ直下に置き、全 Bot で共通にする。ユーザーの名前、好み、作業スタイルを書き、区分 `user` として SOUL.md の次に入れる。サブエージェントのプロンプトにも入れる (報告カードはユーザー向けに書くため。タスク #112 で以前の判断を改めた)。ファイルツールの作業ディレクトリの外にあるが、このファイルだけは書き込みを許す (`tools/mod.rs` の `resolve_in`)
 - 凍結：どちらもエポックのプレフィックスを描くときに読むので、記憶と同じく、反映は次のエポックからになる。統計の区分の順 (`SECTION_ORDER`) に `soul` と `user` を加え、キャッシュが壊れた区分として名前が出るようにした
-- 役割の分担：記憶は出来事と作業の知識、USER.md はユーザー像とする。システムプロンプト、更新パス、統合パス、`memory_write` の説明でそう指示する
+- 役割の分担：記憶は出来事と作業の知識、USER.md はユーザー像とする。システムプロンプト、更新パス、統合パス、`memory_add` の説明でそう指示する
 - 更新パス：毎ターンの更新パス (smol) に USER.md と文字数を見せ、ユーザー像に関する新しい事実は `user_add` (末尾への追記) か `user_rewrite` (全体の書き換え) で USER.md に書かせる。記憶には書かせない
 - 上限：設定 `user_md_max_chars` (既定 3,000 文字)。更新パスや統合の書き込みで上限を超えるときは、smol で一度だけ整理させてから書く。整理しても超えるか失敗したら、その書き込みを捨てる。ユーザーが UI で書いた分は上限を問わずそのまま保存し、次の統合で整理する
 - 統合パス：USER.md を先頭に見せ、USER.md と重なる記憶の expire か rewrite、記憶にあるユーザー像の USER.md への取り込み (`user_rewrite`) をさせる。書き換えなかったときも、上限を超えていれば整理する。報告に `user_md` を加え、ログの記憶に1行残す
