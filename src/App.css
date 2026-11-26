@@ -395,6 +395,7 @@ select[multiple] { min-height: 92px; padding: var(--s1); }
 .md pre code { font-size: var(--fs); background: none; padding: 0; }
 .md blockquote { border-radius: var(--r2); background: var(--fill); padding: var(--s2) var(--s3); color: var(--muted); margin-left: 0; margin-right: 0; font-size: var(--fs); }
 .md table { display: block; overflow-x: auto; font-size: var(--fs); line-height: var(--lh); }
+.md .file-embed { margin: var(--s2) 0; padding: var(--s3) var(--s4); border: 1px solid var(--line); border-radius: var(--r2); }
 .md hr { margin: var(--s3) 0; }
 .md img { max-width: 100%; border-radius: var(--r2); }
 .block.you .md a, .md a { color: var(--link); }

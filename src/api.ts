@@ -41,6 +41,10 @@ export type Message =
       stop_reason: StopReason; error?: string; timestamp: number;
     }
   | { role: "tool_result"; tool_call_id: string; tool_name: string; content: Content[]; is_error: boolean; timestamp: number };
+/** A file embedded in a reply (`core_lib::embed::Embed`). */
+export type Embed =
+  | { kind: "text"; path: string; text: string; markdown: boolean; lang: string }
+  | { kind: "missing" | "too_large" | "not_text"; path: string };
 export interface RequestMetrics { ttft_ms: number | null; duration_ms: number; http_status: number | null; retries: number }
 export type StreamEvent =
   | { type: "start" }
@@ -355,6 +359,8 @@ export const api = {
   toolNames: () => invoke<string[]>("tool_names"),
   /** Bytes of a local image: `image_generate` outputs (tool-outputs) and images in bot folders (bots), nothing else. */
   toolOutputImage: (path: string) => invoke<ArrayBuffer>("tool_output_image", { path }),
+  /** What a reply's `![[target]]` shows, read from the file now (`target`: the text between the brackets). */
+  embedFile: (target: string) => invoke<Embed>("embed_file", { target }),
   threadEvents: (threadId: number, beforeId?: number | null, limit?: number) =>
     invoke<EventRow[]>("thread_events", { threadId, beforeId: beforeId ?? null, limit: limit ?? null }),
   memoryList: (scope: Scope, visibility?: MemoryVisibility | null) => invoke<Memory[]>("memory_list", { scope, visibility: visibility ?? null }),

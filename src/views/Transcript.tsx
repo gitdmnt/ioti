@@ -1,11 +1,12 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import Markdown from "react-markdown";
+import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, onResync, type Bot, type Content, type EventRow, type Message, type Origin, type SlashEntry, type Usage } from "../api";
+import { api, onResync, type Bot, type Content, type Embed, type EventRow, type Message, type Origin, type SlashEntry, type Usage } from "../api";
 import { acceptSlash, rankSlash, slashQuery, splitSkillInvocation } from "../slash";
 import { Avatar, Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { localImagePath } from "../images";
+import { remarkEmbeds } from "../embeds";
 import { noteOf } from "../forms";
 import { ReportCard } from "./Forms";
 import { attempt, errText, fmtTime, fmtUsd, useCoreEvent } from "../util";
@@ -16,22 +17,43 @@ type ToolResult = Extract<Message, { role: "tool_result" }>;
 interface LivePart { kind: "text" | "thinking" | "tool"; text: string; name?: string }
 
 /** GFM Markdown. Raw HTML is not rendered (react-markdown escapes it); links open in the system browser.
+ *  `embeds`: a bot's reply, whose `![[path]]` shows the file there (see embeds.ts).
  *  Memoized: a transcript re-renders on every row change, and re-parsing every message each time is what makes it janky. */
-export const Md = memo(function Md({ text }: { text: string }) {
+export const Md = memo(function Md({ text, embeds = false }: { text: string; embeds?: boolean }) {
   return (
     <div className="md">
-      <Markdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          a: ({ href, children }) => <a href={href} className="link" onClick={(e) => { e.preventDefault(); if (href) api.openLink(href); }}>{children}</a>,
-          img: ({ src, alt }) => <MdImage src={typeof src === "string" ? src : ""} alt={alt ?? ""} />,
-        }}
-      >
+      <Markdown remarkPlugins={embeds ? WITH_EMBEDS : PLAIN} components={embeds ? EMBED_COMPONENTS : COMPONENTS}>
         {text}
       </Markdown>
     </div>
   );
 });
+
+const PLAIN = [remarkGfm];
+const WITH_EMBEDS = [remarkGfm, remarkEmbeds];
+const COMPONENTS: Components = {
+  a: ({ href, children }) => <a href={href} className="link" onClick={(e) => { e.preventDefault(); if (href) api.openLink(href); }}>{children}</a>,
+  img: ({ src, alt }) => <MdImage src={typeof src === "string" ? src : ""} alt={alt ?? ""} />,
+};
+const EMBED_COMPONENTS = { ...COMPONENTS, "file-embed": ({ target }: { target: string }) => <FileEmbed target={target} /> } as Components;
+
+/** A file a reply embeds, read from disk each time it is shown: Markdown rendered in a thin frame (its own
+ *  embeds stay as text), other text as a code block, or a one-line note when it cannot be shown. */
+function FileEmbed({ target }: { target: string }) {
+  const [embed, setEmbed] = useState<Embed | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.embedFile(target).then((e) => live && setEmbed(e), () => live && setEmbed({ kind: "missing", path: target }));
+    return () => { live = false; };
+  }, [target]);
+  if (!embed) return null;
+  if (embed.kind !== "text") {
+    const why = embed.kind === "missing" ? t.transcript.embedMissing : embed.kind === "too_large" ? t.transcript.embedTooLarge : t.transcript.embedNotText;
+    return <p className="muted small">{why}: <code>{embed.path}</code></p>;
+  }
+  if (embed.markdown) return <div className="file-embed" title={embed.path}><Md text={embed.text} /></div>;
+  return <pre title={embed.path}><code className={embed.lang ? `language-${embed.lang}` : undefined}>{embed.text}</code></pre>;
+}
 
 /** A Markdown image. A local file (absolute path or file:// URL, e.g. what a Discord reply attaches) is read
  *  through the backend (tool outputs and bot folders only); other local paths show their alt text. */
@@ -248,7 +270,7 @@ function LiveTurn({ buf, tick, onGrow, tail, onHead }: {
   return (
     <div className="turn live">
       {shown.map((p, i) =>
-        p.kind === "text" ? <Md key={i} text={closeStreamingMd(p.text)} />
+        p.kind === "text" ? <Md key={i} text={closeStreamingMd(p.text)} embeds />
           : p.kind === "thinking" ? <Thinking key={i} text={p.text} label={t.transcript.thinkingLive} group={groups[i]} />
           : <ToolBlock key={i} name={p.name ?? "tool"} rawArgs={p.text} running group={groups[i]} />,
       )}
@@ -335,7 +357,7 @@ function ContentView({ c, group }: { c: Content; group?: Group }) {
   switch (c.type) {
     case "text":
       // A blank text part would sit between two tool blocks as an empty row and split their group.
-      return c.text.trim() ? <Md text={c.text} /> : null;
+      return c.text.trim() ? <Md text={c.text} embeds /> : null;
     case "thinking":
       return <Thinking text={c.thinking} label={c.redacted ? t.transcript.thinkingRedacted : t.transcript.thinking} group={group} />;
     case "image":
