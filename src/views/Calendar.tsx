@@ -127,7 +127,7 @@ export function Calendar({ f, onOpen }: { f: StatsFilter; onOpen?: OpenTarget })
         { h: t.calendar.colKind, f: (r) => <span title={r.kind}><Icon name={kindIcon[r.kind] ?? "clock"} /> {t.calendar.kind[r.kind] ?? r.kind}</span> },
         { h: t.calendar.colTitle, f: (r) => r.title },
         { h: t.calendar.colDuration, f: (r) => fmtDur(r.end - r.start), num: true },
-        { h: t.calendar.colStatus, f: (r) => (r.running ? <span className="tag state-running">{t.calendar.running}</span> : statusLabel(r.status)) },
+        { h: t.calendar.colStatus, f: (r) => (r.running ? <span className="tag state-running">{t.calendar.running}</span> : r.status === "failed" ? <span className="tag bad">{statusLabel(r.status)}</span> : statusLabel(r.status)) },
         { h: t.calendar.colCost, f: (r) => fmtUsd(r.cost), num: true },
       ]} />
     </>

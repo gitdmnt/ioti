@@ -695,7 +695,8 @@ table.projects .tag { margin-left: var(--s2); background: var(--tint); }
 }
 .cal-block:hover:not(:disabled) { background: color-mix(in oklab, var(--cal-c) 45%, var(--paper)); }
 .cal-block.kind-main { background: color-mix(in oklab, var(--cal-c) 16%, var(--paper)); }
-.cal-block.running { background-image: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in oklab, var(--cal-c) 18%, transparent) 6px 12px); }
+/* running: the full thin orange edge of "now" (no stripes) */
+.cal-block.running { box-shadow: inset 0 0 0 1px var(--now-line); }
 .cal-block.selected { outline: 2px solid var(--focus); outline-offset: 1px; z-index: 3; }
 .cal-block .fi { flex: none; }
 .cal-detail h4 { margin: 0; }
