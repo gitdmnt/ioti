@@ -266,13 +266,24 @@ export type SkillKind = "repo" | "bot" | "shared" | "external" | "managed";
  * `overridden_by`: stronger ones hide it only from the bots or projects they belong to. */
 /** One line of a skill's history (`core_lib::skills::Event`). */
 export interface SkillEvent {
-  id: number; ts: number; skill_id: number; name: string; action: string; actor: "bot" | "user"; summary: string;
+  id: number; ts: number; skill_id: number; name: string; action: string; actor: "bot" | "user" | "curator" | "review"; summary: string;
   files: string[]; revertable: boolean; changed_since: boolean;
 }
 export interface SkillEntry {
   id: number; kind: SkillKind; scope_kind: "project" | "bot" | "all"; scope_id: number | null; name: string; dir: string; description: string;
   hide: boolean; problem: string | null; missing_at: number | null; state: "active" | "stale" | "archived"; disabled: boolean; locked: boolean;
   read_count: number; last_read_at: number | null; shadowed_by: number | null; overridden_by: number[];
+  pinned: boolean; archived_at: number | null; archive_reason: string | null; origin_dir: string | null;
+  /** Days a task ran where the skill is seen since it was last read (design-skills 8.2); null when the clock does not run. */
+  idle_days: number | null;
+}
+/** One skill a curation pass marked stale or put away (`core_lib::skills_curate::Change`). */
+export interface CurationChange { skill_id: number; name: string; kind: SkillKind; action: "stale" | "archived"; days: number; reason: string | null; to: string | null }
+export interface CurationFailed { skill_id: number; name: string; error: string }
+export interface CurationReport { at: number; dry_run: boolean; group_id: string; changes: CurationChange[]; failed: CurationFailed[] }
+export interface Curation {
+  stale_days: number; archive_days: number;
+  status: { first_at: number | null; last_at: number | null; last: CurationReport | null };
 }
 
 // ---------- forget ----------
@@ -398,6 +409,13 @@ export const api = {
   /** Puts back what one write changed; `force` confirms the files were changed again after that write. */
   skillEventRevert: (eventId: number, force: boolean) => invoke<void>("skill_event_revert", { eventId, force }),
   skillMoveToShared: (id: number) => invoke<void>("skill_move_to_shared", { id }),
+  skillsCuration: () => invoke<Curation>("skills_curation"),
+  skillsCurationSetDays: (staleDays: number, archiveDays: number) => invoke<void>("skills_curation_set_days", { staleDays, archiveDays }),
+  /** "Curate now"; `dryRun` only reports what it would do. */
+  skillsCurateNow: (dryRun: boolean) => invoke<CurationReport>("skills_curate_now", { dryRun }),
+  skillRestore: (id: number) => invoke<void>("skill_restore", { id }),
+  /** Restores everything one pass put away; returns what could not go back. */
+  skillsRestorePass: (groupId: string) => invoke<CurationFailed[]>("skills_restore_pass", { groupId }),
   /** Opens the global skills directory in Finder (made if missing) and returns its path. */
   skillsOpenGlobal: () => invoke<string>("skills_open_global"),
 

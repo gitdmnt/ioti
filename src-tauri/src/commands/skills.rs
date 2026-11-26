@@ -1,18 +1,79 @@
 //! Skills: the list with a rescan, the user's switch, new skills (global or one bot's) and moving a bot's skill to
-//! the global directory.
+//! the global directory; curation (stale and put away skills, restoring them).
 
 use core_lib::skills::{self, Entry, Event, Target};
+use core_lib::skills_curate;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
 use super::Res;
 use crate::AppState;
 
-/// Scans every location first, so a file put down by hand shows up.
+/// Scans every location first, so a file put down by hand shows up. Each row carries its opportunity days.
 #[tauri::command]
 pub fn skills_list(state: State<'_, AppState>) -> Res<Vec<Entry>> {
     skills::sync(&state.core)?;
-    Ok(skills::entries(state.core.db.with(|c| skills::list(c))?))
+    let days = skills_curate::idle_days(&state.core)?;
+    let mut out = skills::entries(state.core.db.with(|c| skills::list(c))?);
+    for e in &mut out {
+        e.idle_days = days.get(&e.skill.id).copied();
+    }
+    Ok(out)
+}
+
+/// What the curation card shows: the two thresholds and the last pass.
+#[derive(serde::Serialize)]
+pub struct CurationInfo {
+    stale_days: i64,
+    archive_days: i64,
+    status: skills_curate::Status,
+}
+
+#[tauri::command]
+pub fn skills_curation(state: State<'_, AppState>) -> Res<CurationInfo> {
+    let (stale_days, archive_days) = skills_curate::thresholds(&state.core)?;
+    Ok(CurationInfo {
+        stale_days,
+        archive_days,
+        status: skills_curate::status(&state.core)?,
+    })
+}
+
+#[tauri::command]
+pub fn skills_curation_set_days(
+    state: State<'_, AppState>,
+    stale_days: i64,
+    archive_days: i64,
+) -> Res<()> {
+    let db = &state.core.db;
+    db.set_setting(skills_curate::STALE_DAYS_KEY, &stale_days.max(1))?;
+    db.set_setting(
+        skills_curate::ARCHIVE_DAYS_KEY,
+        &archive_days.max(stale_days.max(1)),
+    )?;
+    Ok(())
+}
+
+/// "Curate now", or with `dry_run` only what it would do.
+#[tauri::command]
+pub fn skills_curate_now(state: State<'_, AppState>, dry_run: bool) -> Res<skills_curate::Report> {
+    Ok(skills_curate::run(&state.core, dry_run)?)
+}
+
+/// Puts a skill that was put away back where it was.
+#[tauri::command]
+pub fn skill_restore(state: State<'_, AppState>, id: i64) -> Res<()> {
+    skills_curate::restore(&state.core, id)?;
+    Ok(())
+}
+
+/// Puts back everything one pass put away; returns what could not go back, with why.
+#[tauri::command]
+pub fn skills_restore_pass(
+    state: State<'_, AppState>,
+    group_id: String,
+) -> Res<Vec<skills_curate::Failed>> {
+    Ok(skills_curate::restore_group(&state.core, &group_id)?)
 }
 
 /// The slash command candidates of a bot's conversation, or of a task's (`task_id`: skills only).
