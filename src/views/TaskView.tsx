@@ -1,10 +1,9 @@
-// Sub-agent tasks: the always-visible tray (tasks, report queue, answer forms), a bot's task list, and the task screen.
+// Sub-agent tasks: the always-visible tray (tasks, open reports), a bot's task list, and the task screen.
 import { useState } from "react";
 import { api, isTaskActive, type Bot, type LimitWait, type Project, type Task, type TaskStatus } from "../api";
 import { Avatar, Icon, providerLabel, useUi } from "../components";
 import { locale, t } from "../i18n";
 import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
-import { FormCards, useOpenForms } from "./Forms";
 import { QueueRows, useOpenEntries } from "./Queue";
 import { Composer, ThreadLog } from "./Transcript";
 
@@ -19,9 +18,9 @@ const STATUS_ICON: Record<TaskStatus, string> = {
 const RECENT_MS = 10 * 60_000;
 const COLLAPSED_KEY = "taskTrayCollapsed";
 const TAB_KEY = "taskTrayTab";
-const TRAY_TABS = ["tasks", "queue", "forms"] as const;
+const TRAY_TABS = ["tasks", "queue"] as const;
 type TrayTab = (typeof TRAY_TABS)[number];
-const TRAY_ICON: Record<TrayTab, string> = { tasks: "list-check", queue: "interrogation", forms: "form" };
+const TRAY_ICON: Record<TrayTab, string> = { tasks: "list-check", queue: "interrogation" };
 
 /** `limited`: the turn waits for a usage limit (no spinner, nothing runs). */
 function StatusIcon({ status, limited }: { status: TaskStatus; limited?: boolean }) {
@@ -98,8 +97,7 @@ function TaskRow({ task, bot, now, selected, onOpen }: { task: Task; bot?: Bot; 
 }
 
 /** Right tray, VS Code activity bar style: a vertical icon bar on the outer edge picks the panel (every bot's
- * active tasks plus those finished in the last 10 minutes, the report queue entries waiting for the user, the
- * open answer forms). Pressing the selected icon collapses the panel; the bar and its badges stay. */
+ * active tasks plus those finished in the last 10 minutes, the open reports waiting for the user). Pressing the selected icon collapses the panel; the bar and its badges stay. */
 export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[]; openTaskId: number | null; onOpen: (taskId: number) => void; onOpenBot: (botId: number) => void }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   const [tab, setTab] = useState<TrayTab>(() => TRAY_TABS.find((k) => k === localStorage.getItem(TAB_KEY)) ?? "tasks");
@@ -111,18 +109,15 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
   };
   const tasks = useTasks(null);
   const entries = useOpenEntries(bots);
-  // A form the bot just showed is the next thing to do: bring it into view.
-  const forms = useOpenForms(bots, () => show("forms"));
   const now = useNow();
   const botOf = (tk: Task) => bots.find((b) => b.id === tk.bot_id);
   // Rows of deleted bots are hidden until the next reload drops them.
   const shown = (tasks.data ?? []).filter((tk) => botOf(tk) && (isTaskActive(tk.status) || now - (tk.finished_at ?? tk.updated_at) < RECENT_MS));
   const count: Record<TrayTab, number> = {
     tasks: shown.filter((tk) => isTaskActive(tk.status)).length,
-    queue: entries.filter(({ e }) => e.status === "queued").length,
-    forms: forms.open.length,
+    queue: entries.length,
   };
-  const label: Record<TrayTab, string> = { tasks: t.task.tasks, queue: t.queue.waiting, forms: t.forms.title };
+  const label: Record<TrayTab, string> = { tasks: t.task.tasks, queue: t.queue.waiting };
 
   return (
     <aside className="task-tray">
@@ -137,10 +132,6 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
             </>
           )}
           {tab === "queue" && <QueueRows rows={entries} onOpenBot={onOpenBot} />}
-          {tab === "forms" && (
-            // The last form is done: back to what still awaits the user. Other open forms keep this panel.
-            <FormCards forms={forms} taken={new Set(entries.flatMap(({ e }) => (e.status === "taken" ? [e.id] : [])))} onOpenTask={onOpen} onOpenBot={onOpenBot} onClosed={(id) => forms.open.every(({ form }) => form.id === id) && show("queue")} />
-          )}
         </div>
       )}
       <div className="activity-bar" role="tablist" aria-orientation="vertical">
@@ -149,7 +140,7 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
           return (
             <button key={k} role="tab" aria-selected={selected} aria-label={label[k]} title={label[k]} onClick={() => show(k, selected)}>
               <Icon name={TRAY_ICON[k]} />
-              {/* Running tasks are information; queue entries and forms wait for the user. */}
+              {/* Running tasks are information; open reports wait for the user. */}
               {count[k] > 0 && <span className={`tab-badge ${k === "tasks" ? "quiet" : ""}`}>{count[k]}</span>}
             </button>
           );

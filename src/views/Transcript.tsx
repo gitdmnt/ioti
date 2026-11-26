@@ -6,6 +6,8 @@ import { acceptSlash, rankSlash, slashQuery, splitSkillInvocation } from "../sla
 import { Avatar, Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { localImagePath } from "../images";
+import { noteOf } from "../forms";
+import { ReportCard } from "./Forms";
 import { attempt, errText, fmtTime, fmtUsd, useCoreEvent } from "../util";
 import { headEdge, tailEdge, toolGroups, type Group, type Kind } from "../toolGroups";
 
@@ -59,8 +61,9 @@ export function closeStreamingMd(text: string): string {
 }
 
 /** A thread transcript rendered as a document, with live streaming of the in-flight model turn. */
-/** `bots`: to show who wrote a letter from another bot. */
-export function ThreadLog({ threadId, bots = [] }: { threadId: number; bots?: Bot[] }) {
+/** `bots`: to show who wrote a letter from another bot. `botName` and `onOpenTask` are for the report cards of a
+ * bot's thread. */
+export function ThreadLog({ threadId, bots = [], botName = "", onOpenTask }: { threadId: number; bots?: Bot[]; botName?: string; onOpenTask?: (taskId: number) => void }) {
   const [rows, setRows] = useState<EventRow[]>([]);
   // Only whether a turn is streaming; the deltas live in <LiveTurn> so they don't re-render the whole transcript.
   const [live, setLive] = useState(false);
@@ -175,6 +178,17 @@ export function ThreadLog({ threadId, bots = [] }: { threadId: number; bots?: Bo
         </details>,
       );
     } else if (r.message.role === "user") {
+      const text = r.message.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
+      const note = noteOf(text);
+      // A harness note: a report card shows where it arrived; the notes about what became of one show nothing
+      // (the card shows it).
+      if (note) {
+        if (note.kind === "report" && note.entry != null) {
+          endTurn(`m${r.id}`);
+          out.push(<ReportCard key={r.id} entryId={note.entry} botName={botName} onOpenTask={onOpenTask} />);
+        }
+        continue;
+      }
       endTurn(`m${r.id}`);
       out.push(<UserBlock key={r.id} msg={r.message} origin={r.origin ?? "human"} bots={bots} />);
     } else if (r.message.role === "assistant") {

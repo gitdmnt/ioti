@@ -1,101 +1,101 @@
-// Answer forms (`forms.rs`): decisions a bot puts to the user with `ask_user`. They sit in the task tray until
-// the user submits, discards or puts them off; the submission goes to the bot's main thread and starts a turn.
-// A form that closes while it is shown just leaves the list; a late answer of the user's that was refused, or a
-// form answered from Discord (the bot recorded the user's reply there), leaves a closed card that says so, until
-// the user removes it.
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, formClosedWhy, type Bot, type FormAnswer, type FormClosedWhy, type UserForm } from "../api";
-import { enterAction, unanswered, type Draft } from "../forms";
-import { Avatar, Icon, useUi } from "../components";
+// Report cards (`reports.rs`): what a task or a bot needs the user to answer or act on, shown in the bot's chat
+// where its harness note sits: the author's explanation, then the answer form. The answer goes on by itself (to
+// the task, or to the bot for its own report); 「質問を送る」 asks the bot in the user's own words. A closed card
+// keeps its explanation folded and says what became of it.
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { api, cardText, type FormAnswer, type QueueEntry, type UserForm } from "../api";
+import { cardClosed, enterAction, unanswered, type Draft } from "../forms";
+import { Icon, useUi } from "../components";
 import { t } from "../i18n";
-import { attempt, errText, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
-import { putBack } from "./Queue";
+import { attempt, errText, fmtTime, useCoreEvent } from "../util";
+import { Md } from "./Transcript";
 
-// ponytail: drafts live in memory, so switching tabs keeps them and a webview reload drops them.
+// ponytail: drafts live in memory, so switching views keeps them and a webview reload drops them.
 const drafts = new Map<number, Draft>();
 /** The questions the user ticked to ask the bot about, and what they wrote about each (kept like drafts). */
 type Asks = Record<string, string>;
 const asking = new Map<number, Asks>();
 
-/** A form that refused the user's submission because it had closed meanwhile (first close wins, `refused`), or
- * one that was answered from Discord while it was shown here. */
-export interface ClosedForm { form: UserForm; bot: Bot; why: FormClosedWhy; refused: boolean }
-// Kept like drafts: in memory until the user removes them or the webview reloads.
-const closedForms = new Map<number, ClosedForm>();
+/** The report the tray asked to show: its card scrolls into view once the chat renders it. */
+let focusing: number | null = null;
+export const focusReport = (id: number) => {
+  focusing = id;
+};
 
-/** Every bot's open forms, live, plus the cards of refused answers. `onNew` fires when a bot shows a form or
- * adds questions to one. Forms of deleted bots are left out. */
-export function useOpenForms(bots: Bot[], onNew: () => void) {
-  const list = useAsync(() => api.formsList(null), []);
-  const [, setTick] = useState(0);
-  const open = (list.data ?? []).flatMap((form) => {
-    const bot = bots.find((b) => b.id === form.bot_id);
-    return bot ? [{ form, bot }] : [];
-  });
-  const keep = (c: ClosedForm) => {
-    closedForms.set(c.form.id, c);
-    setTick((n) => n + 1);
-  };
-  const hide = (id: number) => {
-    closedForms.delete(id);
-    setTick((n) => n + 1);
-  };
+/** One report card, live: it re-reads its report and form when either changes. */
+export function ReportCard({ entryId, botName, onOpenTask }: { entryId: number; botName: string; onOpenTask?: (taskId: number) => void }) {
+  const ui = useUi();
+  const [entry, setEntry] = useState<QueueEntry | null>(null);
+  const [form, setForm] = useState<UserForm | null>(null);
+  const el = useRef<HTMLElement>(null);
+  const load = () =>
+    api.reportGet(entryId).then(async (e) => {
+      setEntry(e);
+      if (e.form_id != null) setForm(await api.formGet(e.form_id));
+    }, (err) => ui.error(errText(err)));
+  useEffect(() => void load(), [entryId]); // eslint-disable-line react-hooks/exhaustive-deps
   useCoreEvent((e) => {
-    if (e.type !== "form_changed") return;
-    const shown = open.find(({ form }) => form.id === e.form_id);
-    list.reload();
-    if (e.status === "open") onNew();
-    // Answered from Discord while shown here: say so instead of just dropping the card.
-    if (e.status === "answered" && shown) {
-      void api.formGet(e.form_id).then((form) => {
-        if (form.via !== "discord" || closedForms.has(form.id)) return;
-        drafts.delete(form.id);
-        asking.delete(form.id);
-        keep({ form, bot: shown.bot, why: "discord", refused: false });
-      }, () => {});
-    }
+    if ((e.type === "report_changed" && e.report_id === entryId) || (e.type === "form_changed" && e.form_id === form?.id)) load();
   });
-  const closed = [...closedForms.values()].filter((c) => !open.some(({ form }) => form.id === c.form.id));
-  return { open, closed, keep, hide };
-}
+  useEffect(() => {
+    if (entry && focusing === entryId) {
+      focusing = null;
+      el.current?.scrollIntoView({ block: "center" });
+    }
+  }, [entry, entryId]);
 
-/** `onClosed(formId)` fires after the user submitted, discarded or put off a form here; `onOpenBot` shows the chat where the bot
- * answers the user's questions about a form. `taken`: ids of the taken queue entries, whose forms can be put
- * off (「後で」, the queue's 「保留に戻す」). */
-export function FormCards({ forms, taken, onOpenTask, onClosed, onOpenBot }: { forms: ReturnType<typeof useOpenForms>; taken: Set<number>; onOpenTask: (taskId: number) => void; onClosed: (formId: number) => void; onOpenBot: (botId: number) => void }) {
-  const now = useNow(30_000);
-  // Closed cards stay where they were: one list in form order.
-  const cards = [
-    ...forms.open.map(({ form, bot }) => ({ id: form.id, node: <FormCard key={form.id} form={form} bot={bot} now={now} canPutBack={form.entry_id != null && taken.has(form.entry_id)} onOpenTask={onOpenTask} onClosed={() => onClosed(form.id)} onOpenBot={() => onOpenBot(bot.id)} onKeep={forms.keep} /> })),
-    ...forms.closed.map((c) => ({ id: c.form.id, node: <ClosedCard key={c.form.id} closed={c} onHide={() => forms.hide(c.form.id)} /> })),
-  ].sort((a, b) => a.id - b.id);
-  return (
-    <>
-      {cards.map((c) => c.node)}
-      {forms.open.length === 0 && <div className="muted small pad">{t.forms.none}</div>}
-    </>
+  if (!entry) return <section className="report-card muted small">{t.forms.loading}</section>;
+  const closed = cardClosed(entry.status, entry.note, form?.via ?? null);
+  const from = entry.task_id != null
+    ? <a className="link" onClick={() => onOpenTask?.(entry.task_id!)}>{t.forms.fromTask(entry.task_id, entry.task_title ?? "")}</a>
+    : <span>{t.forms.fromBot(botName)}</span>;
+  const head = (
+    <header className="row task-line">
+      <Icon name="interrogation" />
+      <b className="ellipsis grow">{from}</b>
+      {closed && <span className="tag">{t.forms.status[closed]}</span>}
+      <span className="muted small nowrap">{fmtTime(entry.created_at)}</span>
+    </header>
   );
-}
-
-/** A refused answer: the form's heading, what happened to the form, and a button to remove the card. */
-export function ClosedCard({ closed, onHide }: { closed: ClosedForm; onHide: () => void }) {
-  const { form, bot, why } = closed;
+  if (closed) {
+    return (
+      <section ref={el} className="report-card closed">
+        <details>
+          <summary>{head}</summary>
+          <Md text={cardText(entry.body)} />
+          {form?.status === "answered" && <Answers form={form} />}
+        </details>
+      </section>
+    );
+  }
   return (
-    <section className="form-card closed" aria-label={form.title || form.task_title || bot.name}>
-      <header className="row task-line">
-        <Avatar avatar={bot.avatar} name={bot.name} size={18} />
-        <b className="ellipsis grow" title={form.title}>{form.title || form.task_title || bot.name}</b>
-        <span className="tag">{t.forms.closedTag[why]}</span>
-        <button type="button" className="ghost small" title={t.forms.hide} aria-label={t.forms.hide} onClick={onHide}><Icon name="cross-small" /></button>
-      </header>
-      <p className="muted small">
-        {t.forms.closedNote[why]}{closed.refused && <> {t.forms.refused}</>}
-      </p>
+    <section ref={el} className="report-card">
+      {head}
+      <Md text={cardText(entry.body)} />
+      {form && <FormBody form={form} botName={botName} onDismiss={() =>
+        ui.ask(t.forms.confirmDiscard).then((ok) => ok && attempt(() => api.reportDismiss(entry.id), ui.error))} />}
     </section>
   );
 }
 
-function FormCard({ form, bot, now, canPutBack, onOpenTask, onClosed, onOpenBot, onKeep }: { form: UserForm; bot: Bot; now: number; canPutBack: boolean; onOpenTask: (taskId: number) => void; onClosed: () => void; onOpenBot: () => void; onKeep: (c: ClosedForm) => void }) {
+/** What the user answered, question by question. */
+function Answers({ form }: { form: UserForm }) {
+  return (
+    <dl className="card-answers">
+      {form.questions.map((q) => {
+        const a = form.answers.find((x) => x.id === q.id);
+        return (
+          <div key={q.id}>
+            <dt>{q.question}</dt>
+            <dd>{[a?.selected.join(", "), a?.other].filter(Boolean).join(" / ")}</dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+function FormBody({ form, botName, onDismiss }: { form: UserForm; botName: string; onDismiss: () => void }) {
   const ui = useUi();
   const [draft, setDraftState] = useState<Draft>(() => drafts.get(form.id) ?? {});
   const [asks, setAsksState] = useState<Asks>(() => asking.get(form.id) ?? {});
@@ -110,31 +110,16 @@ function FormCard({ form, bot, now, canPutBack, onOpenTask, onClosed, onOpenBot,
     const selected = cur.selected.includes(option) ? cur.selected.filter((o) => o !== option) : multi ? [...cur.selected, option] : [option];
     setDraft({ ...draft, [id]: { ...cur, selected } });
   };
-  const forget = () => {
-    drafts.delete(form.id);
-    asking.delete(form.id);
-  };
-  // The form had closed before the answer reached it (first close wins): a card says the answer was not
-  // sent. Anything else (still open, e.g. the bot added a question meanwhile) is a plain error.
-  const refused = async (err: unknown) => {
-    const cur = await api.formGet(form.id).catch(() => null);
-    if (cur && cur.status !== "open") {
-      forget();
-      onKeep({ form: cur, bot, why: formClosedWhy(cur), refused: true });
-    } else ui.error(errText(err));
-  };
   const send = async (d: Draft) => {
     if (unanswered(form.questions, d).length > 0) return;
     const answers: FormAnswer[] = form.questions.map((q) => ({ id: q.id, selected: d[q.id]?.selected ?? [], other: d[q.id]?.other ?? "" }));
     setBusy(true);
-    try {
-      await api.formAnswer(form.id, answers);
-      forget();
-      onClosed();
-    } catch (e) {
-      await refused(e);
-    } finally {
-      setBusy(false);
+    // The first answer wins: a refused one says why (the card then shows what became of the report).
+    const ok = await attempt(() => api.formAnswer(form.id, answers), ui.error);
+    setBusy(false);
+    if (ok) {
+      drafts.delete(form.id);
+      asking.delete(form.id);
     }
   };
   const submit = (ev: FormEvent) => {
@@ -153,37 +138,11 @@ function FormCard({ form, bot, now, canPutBack, onOpenTask, onClosed, onOpenBot,
   // Every question takes its recommendation; what the user wrote in the free-text fields is kept.
   const sendRecommended = () =>
     send(Object.fromEntries(form.questions.map((q) => [q.id, { selected: [q.recommended!], other: of(q.id).other }])));
-  // Closes the form without an answer; its queue entry stays as it is. The form just leaves the list (if it
-  // had closed already, that is what the user wanted anyway).
-  const discard = () =>
-    ui.ask(form.entry_id != null ? t.forms.confirmDiscardEntry : t.forms.confirmDiscard).then(async (ok) => {
-      if (!ok) return;
-      try {
-        await api.formDismiss(form.id);
-        forget();
-        onClosed();
-      } catch (e) {
-        const cur = await api.formGet(form.id).catch(() => null);
-        if (cur && cur.status !== "open") forget();
-        else ui.error(errText(e));
-      }
-    });
-  // 「後で」: the queue's 「保留に戻す」 for this form's entry: the entry goes back to queued and the form closes.
-  const later = async () => {
-    setBusy(true);
-    const ok = await putBack(form.entry_id!, ui.error);
-    setBusy(false);
-    if (!ok) return;
-    forget();
-    onClosed();
-  };
   const setAsks = (a: Asks) => {
     asking.set(form.id, a);
     setAsksState(a);
   };
-  // The ask field takes the focus only right after the user ticks its question. Not `autoFocus`: that also
-  // fires whenever the card mounts again (the tray switches to Forms when a bot shows a form), and would take
-  // the focus from wherever the user is typing, e.g. the chat box.
+  // The ask field takes the focus only right after the user ticks its question, not whenever the card mounts.
   const focusAsk = useRef<string | null>(null);
   const toggleAsk = (id: string) => {
     const { [id]: was, ...rest } = asks;
@@ -191,15 +150,12 @@ function FormCard({ form, bot, now, canPutBack, onOpenTask, onClosed, onOpenBot,
     setAsks(was === undefined ? { ...asks, [id]: "" } : rest);
   };
   const asked = form.questions.filter((q) => asks[q.id] !== undefined);
-  // One message, one bot turn. The bot answers in its chat, so the chat is shown; the form and its answer
-  // draft stay as they are, the ticks and their texts are spent.
+  // One message from the user, one bot turn in this chat; the form and its draft stay, the ticks are spent.
   const sendAsks = async () => {
     setBusy(true);
     const ok = await attempt(() => api.formExplain(form.id, asked.map((q) => ({ id: q.id, text: asks[q.id] }))), ui.error);
     setBusy(false);
-    if (!ok) return;
-    setAsks({});
-    onOpenBot();
+    if (ok) setAsks({});
   };
   const left = unanswered(form.questions, draft);
   const isLeft = (id: string) => left.some((q) => q.id === id);
@@ -207,14 +163,6 @@ function FormCard({ form, bot, now, canPutBack, onOpenTask, onClosed, onOpenBot,
 
   return (
     <form className="form-card" onSubmit={submit} onKeyDown={onKeyDown}>
-      <header className="row task-line">
-        <Avatar avatar={bot.avatar} name={bot.name} size={18} />
-        <b className="ellipsis grow" title={form.title}>{form.title || form.task_title || bot.name}</b>
-        <span className="muted small nowrap">{fmtCountdown(now - form.created_at, true)}</span>
-      </header>
-      {form.task_id != null && (
-        <a className="link muted small ellipsis" onClick={() => onOpenTask(form.task_id!)}>#{form.task_id} {form.task_title}</a>
-      )}
       {form.questions.map((q) => (
         <fieldset key={q.id} aria-invalid={isLeft(q.id)}>
           <legend>
@@ -245,15 +193,10 @@ function FormCard({ form, bot, now, canPutBack, onOpenTask, onClosed, onOpenBot,
         </fieldset>
       ))}
       <footer className="row">
-        <button type="button" className="ghost small" title={t.forms.askSendHint(bot.name)} disabled={busy || asked.length === 0} onClick={sendAsks}><Icon name="comment-question" /> {t.forms.askSend}</button>
+        <button type="button" className="ghost small" title={t.forms.askSendHint(botName)} disabled={busy || asked.length === 0} onClick={sendAsks}><Icon name="comment-question" /> {t.forms.askSend}</button>
         <span className="spacer" />
-        {/* Not primary actions: a plain and a quiet button, away from Submit. */}
-        {canPutBack && <button type="button" className="small" title={t.forms.laterHint} disabled={busy} onClick={later}><Icon name="undo" /> {t.forms.later}</button>}
-        <button type="button" className="ghost small" title={t.forms.discardHint} disabled={busy} onClick={discard}><Icon name="trash" /> {t.forms.discard}</button>
-      </footer>
-      <footer className="row">
+        <button type="button" className="ghost small" title={t.forms.discardHint} disabled={busy} onClick={onDismiss}><Icon name="trash" /> {t.forms.discard}</button>
         {allRecommended && <button type="button" className="small" disabled={busy} onClick={sendRecommended}>{t.forms.answerRecommended}</button>}
-        <span className="spacer" />
         {left.length > 0 && <span className="muted small">{t.forms.left(left.length)}</span>}
         <button type="submit" className="primary small" title={t.forms.submitHint} disabled={busy || left.length > 0}><Icon name="paper-plane" /> {t.forms.submit}</button>
       </footer>

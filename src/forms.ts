@@ -22,3 +22,22 @@ export function enterAction(ev: KeyLike): "submit" | "block" | "none" {
   if (ev.isComposing || ev.keyCode === 229) return "block";
   return ev.metaKey || ev.ctrlKey ? "submit" : "block";
 }
+
+/** A harness note in a bot's thread (`thread::append_note`): `report` is a report card, the other kinds
+ * (`answer`, `dismissed`) record what became of one and show nothing (the card shows it). */
+export interface Note { kind: string; entry: number | null }
+
+/** The note a user-role row's text is, or null when it is no note. */
+export function noteOf(text: string): Note | null {
+  const m = /^<harness-note kind="([a-z]+)"(?: entry="(\d+)")?/.exec(text);
+  return m ? { kind: m[1], entry: m[2] ? +m[2] : null } : null;
+}
+
+/** Why a closed report card closed, for its tag: answered (in the app or Discord), superseded by a newer
+ * report, or discarded. */
+export function cardClosed(status: string, note: string, via: string | null): "answered" | "discord" | "superseded" | "dismissed" | null {
+  if (status === "queued") return null;
+  if (status === "dismissed") return "dismissed";
+  if (note.startsWith("superseded by #")) return "superseded";
+  return via === "discord" ? "discord" : "answered";
+}

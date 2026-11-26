@@ -108,8 +108,8 @@ export interface BotInput {
   model_roles: ModelRoles;
 }
 export type EventItem = { kind: "message"; message: Message } | { kind: "summary"; text: string };
-/** `origin` (user-role rows): human (typed in the app), discord (the user wrote in Discord), bot (orchestrator → task) or system (routines, task reports). */
-export type Origin = "human" | "discord" | "bot" | "system";
+/** `origin` (user-role rows): human (typed in the app), discord (the user wrote in Discord), bot (orchestrator → task), system (routines, task reports) or note (a harness note: a report card, or what became of one). */
+export type Origin = "human" | "discord" | "bot" | "system" | "note";
 export type EventRow = { id: number; epoch: number; created_at: number; origin?: Origin } & EventItem;
 
 /** A bot's Discord connection (`core_lib::discord::Status`). `error`: the last problem, English. */
@@ -159,17 +159,20 @@ export interface LimitWait {
   thread_id: number; provider: string; window: string; resets_at: number | null; until: number; since: number; error: string;
 }
 
-/** The report queue (`reports.rs`): one entry = a task's report that carries decisions for the user. Written for the bot. */
-export type QueueStatus = "queued" | "taken" | "resolved" | "dismissed";
-export interface QueueDecision { id: string; question: string; options: string[]; recommended: string | null; reason: string }
-export interface QueueBody { outcome: string; commits: string[]; files: string[]; checks: string[]; risks: string[]; decisions: QueueDecision[] }
-/** `kind`: report (end of a task turn) or ask (while the task works). `raw`: the task's final message. `task_id` null = migrated from a bot's own report. */
+/** Reports (`reports.rs`): everything the user must answer or act on, from a task or a bot, shown as a report
+ * card (explanation + answer form) in the bot's chat. `queued` = open. */
+export type QueueStatus = "queued" | "resolved" | "dismissed";
+export interface QueueDecision { id: string; question: string; options: string[]; recommended: string | null; reason: string; multi?: boolean }
+/** `explanation`: for the user, shown above the form (empty: `outcome`). */
+export interface QueueBody { explanation?: string; outcome: string; commits: string[]; files: string[]; checks: string[]; risks: string[]; decisions: QueueDecision[] }
+/** `kind`: report (end of a task turn, or a bot's own) or ask (while the task works). `raw`: the task's final message. `task_id` null = the bot's own report. `note`: the answers, or why it closed. */
 export interface QueueEntry {
   id: number; bot_id: number; task_id: number | null; task_title: string | null; kind: "report" | "ask"; status: QueueStatus;
-  body: QueueBody; raw: string; note: string; created_at: number; updated_at: number; taken_at: number | null; closed_at: number | null;
+  body: QueueBody; raw: string; note: string; created_at: number; updated_at: number; closed_at: number | null; form_id: number | null;
 }
+export const cardText = (b: QueueBody) => b.explanation || b.outcome;
 
-/** An answer form (`forms.rs`): decisions a bot puts to the user with `ask_user`. */
+/** A report's answer form (`forms.rs`): its decisions as the user answers them. */
 export interface FormQuestion { id: string; question: string; options: string[]; recommended: string | null; reason: string; multi: boolean }
 export interface FormAnswer { id: string; selected: string[]; other: string }
 export interface UserForm {
@@ -178,9 +181,8 @@ export interface UserForm {
   /** Where an answered form was answered: `discord` (the bot recorded the user's Discord reply); null = in the app. */
   via: "discord" | null;
 }
-/** Why a form refused the user's late answer: it was withdrawn (discarded, by the bot, an answer to another
- * form of its entry, the entry closing or put back) or already answered (the first answer wins), in the app or
- * from Discord. */
+/** Why a form refused the user's late answer: it was withdrawn (its report was dismissed or superseded) or
+ * already answered (the first answer wins), in the app or from Discord. */
 export type FormClosedWhy = "withdrawn" | "answered" | "discord";
 export function formClosedWhy(form: Pick<UserForm, "status" | "via">): FormClosedWhy {
   if (form.status !== "answered") return "withdrawn";
@@ -363,22 +365,17 @@ export const api = {
   taskSend: (id: number, text: string) => invoke<void>("task_send", { id, text }),
   taskCancel: (id: number) => invoke<void>("task_cancel", { id }),
   reportsList: (botId: number | null, closed: number) => invoke<QueueEntry[]>("reports_list", { botId, closed }),
-  /** Hands one entry (`id`, or the oldest queued) to the bot's main thread; starts a bot turn. */
-  reportHandOver: (botId: number, id: number | null) => invoke<QueueEntry | null>("report_hand_over", { botId, id }),
-  /** Puts a taken entry back to queued and withdraws its open form. */
-  reportRelease: (id: number) => invoke<QueueEntry>("report_release", { id }),
+  /** One report, any status (a report card reads it). */
+  reportGet: (id: number) => invoke<QueueEntry>("report_get", { id }),
+  /** The card's 「破棄」: closes the report and its form; nobody is told. */
   reportDismiss: (id: number) => invoke<QueueEntry>("report_dismiss", { id }),
-  /** Open answer forms of the bot (null = every bot). */
-  formsList: (botId: number | null) => invoke<UserForm[]>("forms_list", { botId }),
-  /** Submits a form; the answers go to the bot's main thread and start a bot turn. The first answer wins: a
-   * form that is no longer open refuses it (nothing is sent). Withdraws the entry's other open forms. */
+  /** Submits a report's form: a task's report's answers go straight to the task, a bot's own to the bot. The
+   * first answer wins: a form that is no longer open refuses it (nothing is sent). */
   formAnswer: (id: number, answers: FormAnswer[]) => invoke<UserForm>("form_answer", { id, answers }),
-  /** Sends the user's questions about some of a form's questions to its bot: one bot turn, the form stays open. */
+  /** Sends the user's questions about some of a form's questions to its bot as the user's message: one bot turn, the form stays open. */
   formExplain: (id: number, asks: { id: string; text: string }[]) => invoke<void>("form_explain", { id, asks }),
   /** One form, any status. */
   formGet: (id: number) => invoke<UserForm>("form_get", { id }),
-  /** The user's 「破棄」: withdraws an open form without an answer; its queue entry stays as it is. */
-  formDismiss: (id: number) => invoke<UserForm>("form_dismiss", { id }),
 
   /** Empty while the core has no `projects_list` (U1 can land before R1). */
   projectsList: () =>

@@ -50,7 +50,7 @@ export function BotView({ botId, bots, onChanged, onDeleted, onForget, onOpenTas
         </div>
         <button className="ghost" onClick={onForget} title={t.bot.forgetTitle}><Icon name="broom" /> {t.bot.forget}</button>
       </header>
-      {tab === "chat" && <Chat bot={b} bots={bots} onOpenScreen={onOpenScreen} />}
+      {tab === "chat" && <Chat bot={b} bots={bots} onOpenScreen={onOpenScreen} onOpenTask={onOpenTask} />}
       {tab === "tasks" && <BotTasks bot={b} onOpen={onOpenTask} />}
       {tab === "memory" && <BotMemory bot={b} />}
       {tab === "routines" && <Routines botId={b.id} />}
@@ -116,7 +116,7 @@ function slashDoneText(done: SlashDone, open: (screen: SlashBuiltin) => void): s
   }
 }
 
-function Chat({ bot, bots, onOpenScreen }: { bot: Bot; bots: Bot[]; onOpenScreen: (screen: SlashBuiltin) => void }) {
+function Chat({ bot, bots, onOpenScreen, onOpenTask }: { bot: Bot; bots: Bot[]; onOpenScreen: (screen: SlashBuiltin) => void; onOpenTask: (taskId: number) => void }) {
   const ui = useUi();
   // limited: a turn waits for a usage limit; Stop ends the wait, and a prewarm would only be refused.
   const busy = ["thinking", "working", "limited"].includes(bot.status);
@@ -142,7 +142,7 @@ function Chat({ bot, bots, onOpenScreen }: { bot: Bot; bots: Bot[]; onOpenScreen
 
   return (
     <div className="chat">
-      <ThreadLog threadId={bot.thread_id} bots={bots} />
+      <ThreadLog threadId={bot.thread_id} bots={bots} botName={bot.name} onOpenTask={onOpenTask} />
       <Composer
         key={bot.id}
         draftKey={`bot:${bot.id}`}
