@@ -171,6 +171,14 @@
 }
 /* Opaque fallback when blur is too heavy (Settings, or measured at startup). */
 :root[data-blur="off"] { --wall-blur: 0px; --glass-blur: 0px; --glass: var(--paper); }
+/* Floating parts (height 3) in dark are lighter than the paper, so the sky fills would sink into them: quiet fills,
+   buttons and the selection become white overlays, as on the wallpaper. */
+:root[data-theme="dark"] :is(.picker-pop, .slash-pop, .modal, .drawer) {
+  --fill: var(--base-h);
+  --tint: var(--base-tint);
+  --tint-h: var(--base-tint-h);
+  --sel: var(--base-tint-h);
+}
 
 /* ---------- base ---------- */
 * { box-sizing: border-box; }
@@ -466,7 +474,7 @@ select[multiple] { min-height: 92px; padding: var(--s1); }
 .task-row .task-line > .grow { font-weight: var(--w-strong); }
 .task-row.finished .task-line > .grow { font-weight: var(--w-body); color: var(--muted); }
 .task-row.finished .muted { color: var(--faint); }
-.main .task-row.active { box-shadow: none; }
+.main :is(.task-row, .nav-item).active { box-shadow: none; }
 /* Open reports in the task tray: a dot says it waits for the user. */
 .queue-row .task-line > .grow::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: var(--s1); border-radius: 50%; background: var(--now); box-shadow: 0 0 0 1px var(--pop-line); }
 .task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
