@@ -118,6 +118,7 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
     let catalog = Arc::new(Catalog::load(&dir.join("custom-models.json"))?);
     let llm = Arc::new(Router::new(catalog.clone(), auth.clone())?);
     let core = Core::open(dir, llm, catalog.clone(), auth.clone())?;
+    core_lib::build_env::init(&core);
     Ok(AppState {
         core,
         auth,

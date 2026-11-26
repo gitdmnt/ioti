@@ -15,6 +15,8 @@ const KEYS: &[&str] = &[
     "letter_chain_max",
     // CoreProjects where task worktrees live (unset = ~/Library/Caches/<app>/wt), see worktree::ROOT_KEY
     "worktree_root",
+    // CoreProjects rustc processes of all tasks' builds together (unset = cores - 2), see build_env::JOBS_KEY
+    "build_jobs",
     // CoreBots memory budget (estimated tokens), see memory::BUDGET_KEYS
     "memory_budget_total",
     "memory_budget_pinned",
@@ -73,6 +75,9 @@ pub fn settings_set(
     if key == core_lib::i18n::LANG_KEY {
         crate::shell::refresh_tray(&app);
     }
+    if key == core_lib::build_env::JOBS_KEY {
+        core_lib::build_env::apply(&state.core);
+    }
     if key == "max_concurrent_tasks" {
         core_lib::tasks::apply_concurrency(&state.core);
     }
@@ -99,6 +104,7 @@ mod tests {
         assert!(super::KEYS.contains(&core_lib::persona::USER_MAX_KEY));
         assert!(super::KEYS.contains(&core_lib::i18n::LANG_KEY));
         assert!(super::KEYS.contains(&core_lib::worktree::ROOT_KEY));
+        assert!(super::KEYS.contains(&core_lib::build_env::JOBS_KEY));
         assert!(super::KEYS.contains(&core_lib::discord::CONFIG_KEY));
     }
 }
