@@ -40,6 +40,7 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
   const [open, setOpen] = useState<number | null>(null);
   const peek = useAsync(() => (open == null ? Promise.resolve(null) : api.skillPeek(open).catch(() => null)), [open]);
   const [shown, setShown] = useState<string | null>(null);
+  const [newName, setNewName] = useState("");
   const [form, setForm] = useState({ bot: "", name: "", description: "", body: "" });
   const all = skills.data ?? [];
   const rows = all.filter((s) => s.state !== "archived");
@@ -99,6 +100,11 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
   const toMove = async (s: SkillEntry) => {
     if (await ui.ask(s.kind === "managed" ? t.skills.confirmMakeMine(s.name) : t.skills.confirmMove(s.name))) act(() => api.skillMoveToShared(s.id));
   };
+  const rename = (s: SkillEntry) => attempt(async () => {
+    await api.skillRename(s.id, newName.trim());
+    setNewName("");
+    reload();
+  }, ui.error);
   const cfg = settings.data;
 
   const panel = (s: SkillEntry) => (
@@ -116,6 +122,19 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
         <label className="check" title={t.skills.switchLockedHint}><input type="checkbox" checked={s.locked} onChange={() => act(() => api.skillSetLocked(s.id, !s.locked))} /> {t.skills.switchLocked}</label>
       </div>
       <p className="muted small mono">{s.dir}</p>
+      {s.kind !== "repo" && !s.problem && s.missing_at == null && s.state !== "archived" && (
+        <div className="row">
+          <input className="grow mono" aria-label={t.skills.renameTo} placeholder={t.skills.renameTo} value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <button className="ghost small" disabled={!newName.trim() || newName.trim() === s.name} onClick={() => rename(s)}>{t.skills.rename}</button>
+        </div>
+      )}
+      {peek.data && peek.data.aliases.length > 0 && (
+        <p className="small"><b>{t.skills.oldNames}</b>{" "}
+          {peek.data.aliases.map((a) => (
+            <span key={a} className="mono">{a}<button className="ghost small" aria-label={t.skills.forgetOldName(a)} title={t.skills.forgetOldName(a)} onClick={() => act(() => api.skillAliasRemove(s.id, a))}><Icon name="cross-small" /></button> </span>
+          ))}
+        </p>
+      )}
       {peek.data && <div className="md"><pre className="small">{peek.data.text}</pre></div>}
       {peek.data && peek.data.files.length > 0 && (
         <p className="small"><b>{t.skills.files}</b> <span className="mono">{peek.data.files.join(", ")}</span></p>
@@ -160,7 +179,7 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
         <div key={g.key}>
           <div className="card">
             <h4>{g.title}</h4>
-            <Table rows={g.rows} onRow={(s) => setOpen(open === s.id ? null : s.id)} rowClass={(s) => (s.id === open ? "selected" : "")} cols={[
+            <Table rows={g.rows} onRow={(s) => { setNewName(""); setOpen(open === s.id ? null : s.id); }} rowClass={(s) => (s.id === open ? "selected" : "")} cols={[
               { h: t.skills.colName, mono: true, f: (s) => <><b>{s.name}</b>{s.kind === "managed" && <span className="muted small"> {t.skills.managedTag}</span>}</> },
               { h: t.skills.colDescription, f: (s) => <span className="small cell-wrap">{s.description}</span> },
               { h: t.skills.colReads, num: true, f: (s) => s.read_count },

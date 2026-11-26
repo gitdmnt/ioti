@@ -250,8 +250,27 @@ pub fn skill_project_set_autofix(state: State<'_, AppState>, project_id: i64, on
 /// Puts back what one write changed. `force` confirms that the files were changed again after that write.
 #[tauri::command]
 pub fn skill_event_revert(state: State<'_, AppState>, event_id: i64, force: bool) -> Res<()> {
-    skills::revert(&state.core, event_id, force)?;
+    // A repository skill's change is undone by a task (design-skills 7.7); the others at once.
+    core_lib::tasks::revert_skill_event(&state.core, event_id, force)?;
     Ok(())
+}
+
+/// The user renames a skill (design-skills 7.8): directory, frontmatter and the places other skills name it.
+#[tauri::command]
+pub fn skill_rename(state: State<'_, AppState>, id: i64, name: String) -> Res<()> {
+    let core = &state.core;
+    let skill = core
+        .db
+        .with(|c| skills::get(c, id))?
+        .ok_or_else(|| anyhow::anyhow!("no skill #{id}"))?;
+    skills::rename(core, skills::Actor::User, &skill, &name)?;
+    Ok(())
+}
+
+/// The user frees a name the skill had before: `skill` no longer finds it under that name.
+#[tauri::command]
+pub fn skill_alias_remove(state: State<'_, AppState>, id: i64, alias: String) -> Res<()> {
+    Ok(skills::remove_alias(&state.core, id, &alias)?)
 }
 
 /// Opens the global skills directory in Finder (made first if it is missing). Returns its path.

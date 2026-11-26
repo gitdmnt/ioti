@@ -428,7 +428,11 @@ export const api = {
   /** The lock (design-skills 7.4): no automatic write and no bot's skill_manage. Only set here. */
   skillSetLocked: (id: number, locked: boolean) => invoke<void>("skill_set_locked", { id, locked }),
   /** SKILL.md as it is and the other files; not counted as a read. */
-  skillPeek: (id: number) => invoke<{ text: string; files: string[] }>("skill_peek", { id }),
+  skillPeek: (id: number) => invoke<{ text: string; files: string[]; aliases: string[] }>("skill_peek", { id }),
+  /** Renames a skill (design-skills 7.8): its directory, its frontmatter and what other skills call it; the old name keeps leading to it. */
+  skillRename: (id: number, name: string) => invoke<void>("skill_rename", { id, name }),
+  /** Frees a name the skill had before. */
+  skillAliasRemove: (id: number, alias: string) => invoke<void>("skill_alias_remove", { id, alias }),
   skillOpen: (id: number) => invoke<void>("skill_open", { id }),
   skillsSettings: () => invoke<SkillsSettings>("skills_settings"),
   skillsSetExternal: (path: string, on: boolean) => invoke<void>("skills_set_external", { path, on }),
