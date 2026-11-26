@@ -33,7 +33,7 @@ const TAB_ICON: Record<Tab, string> = {
   requests: "list",
   calendar: "calendar",
 };
-const KINDS = ["bot", "forget", "compaction", "memory", "image"];
+const KINDS = ["bot", "forget", "compaction", "memory", "image", "skill"];
 const DIMS: BreakdownBy[] = ["model", "provider", "project", "bot", "thread_kind"];
 
 export function StatsView({ bots, projects, onOpen, initialTab }: { bots: Bot[]; projects: Project[]; onOpen?: OpenTarget; initialTab?: Tab }) {
