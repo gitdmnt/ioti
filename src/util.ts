@@ -19,6 +19,8 @@ export const fmtMs = (v: number | null | undefined) =>
   v == null ? "—" : v >= 3_600_000 ? unit(v / 3_600_000, "hour", 1) : v >= 60_000 ? unit(v / 60_000, "minute", 1) : v >= 1000 ? unit(v / 1000, "second", 1) : unit(Math.round(v), "millisecond", 0);
 export const fmtTime = (ms: number | null | undefined) => (ms == null ? "—" : new Date(ms).toLocaleString(locale));
 export const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(locale);
+export const fmtHM = (ms: number) => new Date(ms).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+export const fmtDay = (ms: number) => new Date(ms).toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric" });
 /** Sizes in steps of 1024 (B, KB, MB, GB, TB). */
 export const fmtBytes = (v: number | null | undefined) => {
   if (v == null) return "—";

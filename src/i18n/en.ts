@@ -1032,6 +1032,13 @@ export const en = {
     rowCost: "cost",
     taskNote: "Task tokens and cost cover the whole task, not only this day.",
   },
+  heatmap: {
+    ranges: { day: "24 hours", week: "1 week", month: "30 days" },
+    metrics: { agents: "at once", tokens: "tokens", cost: "cost", requests: "requests" },
+    metricsTitle: { agents: "Average number of LLM requests and tool calls running at once" },
+    weekdays: ["Mon", "", "Wed", "", "Fri", "", ""],
+    notReported: "not reported",
+  },
 };
 
 export type Messages = typeof en;

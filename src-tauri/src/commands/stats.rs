@@ -22,6 +22,16 @@ pub fn stats_calendar(
     Ok(core_lib::calendar::calendar(&state.core, from, to)?)
 }
 
+/// Activity heatmap cells between consecutive `edges` (unix ms); `filter` attributes, not its range.
+#[tauri::command]
+pub fn stats_heatmap(
+    state: State<'_, AppState>,
+    filter: Filter,
+    edges: Vec<i64>,
+) -> Res<Vec<core_lib::heatmap::Cell>> {
+    Ok(core_lib::heatmap::heatmap(&state.core, &filter, &edges)?)
+}
+
 #[tauri::command]
 pub fn stats_overview(state: State<'_, AppState>, filter: Filter) -> Res<Totals> {
     Ok(stats::overview(&state.core, &filter)?)

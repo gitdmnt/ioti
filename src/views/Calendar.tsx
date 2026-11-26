@@ -1,23 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type CalendarInterval, type StatsFilter } from "../api";
 import { Icon, Table } from "../components";
-import { locale, t } from "../i18n";
-import { fmtNum, fmtUsd, useAsync, useNow } from "../util";
+import { dayStart, weekStart } from "../dates";
+import { t } from "../i18n";
+import { fmtDay, fmtHM, fmtNum, fmtUsd, useAsync, useNow } from "../util";
+import { Heatmap } from "./Heatmap";
 
 export type OpenTarget = (kind: "task" | "bot", id: number) => void;
 
 const PALETTE = 6;
 const ROW_H = 24;
 
-/** Local midnight of `ms` plus `days` (Date arithmetic keeps DST days at 23 or 25 hours). */
-const dayStart = (ms: number, days = 0) => {
-  const d = new Date(ms);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
-};
-/** Monday of the local week. */
-const weekStart = (ms: number) => dayStart(ms, -((new Date(ms).getDay() + 6) % 7));
-const fmtHM = (ms: number) => new Date(ms).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
-const fmtDay = (ms: number) => new Date(ms).toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric" });
 const fmtDur = (ms: number) => {
   const m = Math.round(ms / 60_000);
   if (m < 1) return t.time.seconds(Math.max(0, Math.round(ms / 1000)));
@@ -39,7 +32,7 @@ function colorOf(iv: CalendarInterval, by: ColorBy) {
 const H = 3_600_000;
 /** Visible hours [h0, h1) of a day: all activity in `ivs` (any day, by local time of day) padded by an hour,
  *  at least 6 hours wide. Shared by the days of a week so their axes line up. */
-function fitHours(ivs: CalendarInterval[]): [number, number] {
+function fitHours(ivs: { start: number; end: number }[]): [number, number] {
   if (ivs.length === 0) return [0, 24];
   let lo = 24, hi = 0;
   for (const iv of ivs) {
@@ -70,6 +63,9 @@ export function Calendar({ f, onOpen }: { f: StatsFilter; onOpen?: OpenTarget })
   const [colorBy, setColorBy] = useState<ColorBy>("project");
   const [fit, setFit] = useState(true);
   const [sel, setSel] = useState<CalendarInterval | null>(null);
+  /** The span of the heatmap cell that brought the day view here; marked until the view moves. */
+  const [focus, setFocus] = useState<[number, number] | null>(null);
+  const head = useRef<HTMLDivElement>(null);
   const now = useNow(60_000);
   const from = mode === "day" ? anchor : weekStart(anchor);
   const to = mode === "day" ? dayStart(from, 1) : dayStart(from, 7);
@@ -80,20 +76,28 @@ export function Calendar({ f, onOpen }: { f: StatsFilter; onOpen?: OpenTarget })
   const ivs = (data.data ?? []).filter(
     (iv) => (f.bot_id == null || iv.bot_id === f.bot_id) && (f.project_id == null || iv.project_id === f.project_id),
   );
-  const step = (n: number) => setAnchor(dayStart(anchor, n * (mode === "day" ? 1 : 7)));
+  const go = (a: number, m = mode) => { setAnchor(a); setMode(m); setFocus(null); };
+  const step = (n: number) => go(dayStart(anchor, n * (mode === "day" ? 1 : 7)));
+  const pick = (day: number, span: [number, number] | null) => {
+    go(dayStart(day), "day");
+    setFocus(span);
+    head.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+  const shown = mode === "day" && focus && focus[0] >= from && focus[0] < to ? focus : null;
   const days = mode === "day" ? [from] : Array.from({ length: 7 }, (_, i) => dayStart(from, i));
-  const hours = fit ? fitHours(ivs) : ([0, 24] as [number, number]);
+  const hours = fit ? fitHours(shown ? [...ivs, { start: shown[0], end: shown[1] }] : ivs) : ([0, 24] as [number, number]);
   const projects = new Map<number, string>();
   ivs.forEach((iv) => iv.project_id != null && projects.set(iv.project_id, iv.project_name ?? `#${iv.project_id}`));
 
   return (
     <>
-      <div className="row wrap">
+      <Heatmap f={f} onPick={pick} />
+      <div className="row wrap" ref={head}>
         <div className="tabs" role="tablist">
-          {(["day", "week"] as const).map((m) => <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)}>{t.calendar.modes[m]}</button>)}
+          {(["day", "week"] as const).map((m) => <button key={m} role="tab" aria-selected={mode === m} onClick={() => go(anchor, m)}>{t.calendar.modes[m]}</button>)}
         </div>
         <button className="ghost" aria-label={t.calendar.previous} title={t.calendar.previous} onClick={() => step(-1)}><Icon name="angle-left" /></button>
-        <button className="ghost" onClick={() => setAnchor(dayStart(Date.now()))}>{t.calendar.today}</button>
+        <button className="ghost" onClick={() => go(dayStart(Date.now()))}>{t.calendar.today}</button>
         <button className="ghost" aria-label={t.calendar.next} title={t.calendar.next} onClick={() => step(1)}><Icon name="angle-right" /></button>
         <h4 className="cal-title">{mode === "day" ? fmtDay(from) : t.calendar.weekRange(fmtDay(from), fmtDay(dayStart(to, -1)))}</h4>
         <div className="spacer" />
@@ -109,7 +113,7 @@ export function Calendar({ f, onOpen }: { f: StatsFilter; onOpen?: OpenTarget })
       {data.error && <div className="error">{data.error}</div>}
       <div className="card cal">
         {days.map((d) => (
-          <DayLanes key={d} day={d} hours={hours} ivs={ivs} now={now} colorBy={colorBy} sel={sel} onSel={setSel} heading={mode === "week"} />
+          <DayLanes key={d} day={d} hours={hours} ivs={ivs} now={now} colorBy={colorBy} sel={sel} onSel={setSel} heading={mode === "week"} focus={shown} />
         ))}
         <div className="legend">
           {colorBy === "project" && [...projects].map(([id, name]) => <span key={id}><i style={{ background: `var(--c${(id % PALETTE) + 1})` }} /> {name}</span>)}
@@ -134,9 +138,9 @@ export function Calendar({ f, onOpen }: { f: StatsFilter; onOpen?: OpenTarget })
   );
 }
 
-function DayLanes({ day: d0, hours, ivs, now, colorBy, sel, onSel, heading }: {
+function DayLanes({ day: d0, hours, ivs, now, colorBy, sel, onSel, heading, focus }: {
   day: number; hours: [number, number]; ivs: CalendarInterval[]; now: number; colorBy: ColorBy;
-  sel: CalendarInterval | null; onSel: (iv: CalendarInterval) => void; heading: boolean;
+  sel: CalendarInterval | null; onSel: (iv: CalendarInterval) => void; heading: boolean; focus: [number, number] | null;
 }) {
   const at = (h: number) => new Date(new Date(d0).setHours(h)).getTime();
   const from = at(hours[0]);
@@ -151,6 +155,7 @@ function DayLanes({ day: d0, hours, ivs, now, colorBy, sel, onSel, heading }: {
   const width = hours[1] - hours[0];
   const every = width <= 8 ? 1 : width <= 16 ? 2 : 3;
   const ticks = Array.from({ length: Math.ceil(width / every) }, (_, i) => at(hours[0] + i * every));
+  const band = focus && <span className="cal-focus" style={{ left: pct(focus[0]), width: `${((Math.min(focus[1], to) - focus[0]) / span) * 100}%` }} />;
   const isSel = (iv: CalendarInterval) => sel != null && sel.kind === iv.kind && sel.span_start === iv.span_start && sel.task_id === iv.task_id && sel.bot_id === iv.bot_id;
 
   return (
@@ -159,6 +164,7 @@ function DayLanes({ day: d0, hours, ivs, now, colorBy, sel, onSel, heading }: {
       <div className="cal-row cal-axis">
         <div className="cal-lane-name" />
         <div className="cal-track">
+          {band}
           {ticks.map((ms) => <span key={ms} className="cal-tick" style={{ left: pct(ms) }}>{fmtHM(ms)}</span>)}
         </div>
       </div>
@@ -171,6 +177,7 @@ function DayLanes({ day: d0, hours, ivs, now, colorBy, sel, onSel, heading }: {
             <div className="cal-lane-name" title={laneName(list[0])}>{laneName(list[0])}</div>
             <div className="cal-track lane" style={{ height: rows * ROW_H + 4 }}>
               {ticks.map((ms) => <span key={ms} className="cal-grid" style={{ left: pct(ms) }} />)}
+              {band}
               {now >= from && now < to && <span className="cal-now" style={{ left: pct(now) }} />}
               {packed.map(([iv, row], i) => {
                 const c = colorOf(iv, colorBy);

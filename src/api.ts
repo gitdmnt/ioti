@@ -500,6 +500,7 @@ export const api = {
 
   statsOverview: (filter: StatsFilter) => invoke<Totals>("stats_overview", { filter }),
   statsCalendar: (from: number, to: number) => invoke<CalendarInterval[]>("stats_calendar", { from, to }),
+  statsHeatmap: (filter: StatsFilter, edges: number[]) => invoke<HeatCell[]>("stats_heatmap", { filter, edges }),
   statsTimeSeries: (filter: StatsFilter, bucketMs: number) => invoke<SeriesPoint[]>("stats_time_series", { filter, bucketMs }),
   statsBreakdown: (filter: StatsFilter, by: BreakdownBy) => invoke<BreakdownRow[]>("stats_breakdown", { filter, by }),
   statsBreakdownSeries: (filter: StatsFilter, by: BreakdownBy, bucketMs: number) =>
@@ -530,6 +531,10 @@ export interface CalendarInterval {
   task_id: number | null; title: string; start: number; end: number; span_start: number; span_end: number;
   status: string; running: boolean; model: string | null; role: string | null;
   requests: number; input_tokens: number; output_tokens: number; cost: number;
+}
+/** Heatmap cell between two of the edges sent (unix ms). `reported`: false outside the first record to now. */
+export interface HeatCell {
+  start: number; end: number; reported: boolean; agents: number; tokens: number; cost: number; requests: number;
 }
 export interface StatsFilter {
   from?: number | null; to?: number | null; project_id?: number | null; bot_id?: number | null;

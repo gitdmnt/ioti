@@ -1026,4 +1026,11 @@ export const ja: Messages = {
     rowCost: "費用",
     taskNote: "タスクのトークンと費用は、この日だけでなくタスク全体の値です。",
   },
+  heatmap: {
+    ranges: { day: "24時間", week: "1週間", month: "30日" },
+    metrics: { agents: "同時の本数", tokens: "トークン", cost: "費用", requests: "リクエスト" },
+    metricsTitle: { agents: "LLM の応答待ちとツールの実行が同時にいくつ動いていたかの平均" },
+    weekdays: ["月", "", "水", "", "金", "", ""],
+    notReported: "報告なし",
+  },
 };
