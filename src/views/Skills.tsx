@@ -1,25 +1,46 @@
 import { useState } from "react";
-import { api, type CurationReport, type SkillEntry, type SkillEvent } from "../api";
+import { api, type CurationReport, type SkillEntry } from "../api";
 import { Icon, Table, useUi } from "../components";
 import { t } from "../i18n";
-import { attempt, fmtTime, useAsync } from "../util";
+import { attempt, fmtTime, fmtUsd, useAsync } from "../util";
+import { SkillsHistory } from "./SkillsHistory";
 
-/** Settings > skills: what every bot can use (global) and what one bot has of its own. */
-export function SkillsSettings() {
+const TABS = ["list", "history", "settings"] as const;
+type Tab = (typeof TABS)[number];
+
+/** Settings > skills (design-skills 10.1): the list, the history (the only place automatic changes are told, K11)
+ * and the settings. */
+export function SkillsSettings({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
+  const [tab, setTab] = useState<Tab>("list");
+  return (
+    <>
+      <div className="tabs" role="tablist">
+        {TABS.map((k) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{t.skills.tabs[k]}</button>)}
+      </div>
+      {tab === "list" && <SkillsList onOpenTask={onOpenTask} />}
+      {tab === "history" && <SkillsHistory onOpenTask={onOpenTask} />}
+      {tab === "settings" && <SkillsOptions />}
+    </>
+  );
+}
+
+/** The user's own skills (global, a bot's, external): the ones 8.4 makes stand out before they are put away. */
+const isUsers = (s: SkillEntry) => s.kind === "shared" || s.kind === "bot" || s.kind === "external";
+
+/** What every bot can use (global) and what one bot has of its own. */
+function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
   const ui = useUi();
   const skills = useAsync(api.skillsList, []);
   const bots = useAsync(api.botsList, []);
+  const curation = useAsync(api.skillsCuration, []);
   const [open, setOpen] = useState<number | null>(null);
-  const events = useAsync(() => (open == null ? Promise.resolve([] as SkillEvent[]) : api.skillEvents(open)), [open]);
   const [shown, setShown] = useState<string | null>(null);
   const [form, setForm] = useState({ bot: "", name: "", description: "", body: "" });
-  const curation = useAsync(api.skillsCuration, []);
-  const [days, setDays] = useState<{ stale: string; archive: string } | null>(null);
-  const [result, setResult] = useState<CurationReport | null>(null);
-  const [busy, setBusy] = useState(false);
-  const rows = (skills.data ?? []).filter((s) => s.state !== "archived");
-  const archived = (skills.data ?? []).filter((s) => s.state === "archived");
-  const byId = new Map((skills.data ?? []).map((s) => [s.id, s]));
+  const all = skills.data ?? [];
+  const rows = all.filter((s) => s.state !== "archived");
+  const archived = all.filter((s) => s.state === "archived");
+  const soon = rows.filter((s) => s.state === "stale" && isUsers(s) && !s.pinned && !s.locked && !s.disabled);
+  const byId = new Map(all.map((s) => [s.id, s]));
   const botName = (id: number | null) => bots.data?.find((b) => b.id === id)?.name ?? `#${id}`;
   const where = (s: SkillEntry) =>
     s.kind === "shared" ? t.skills.scopeGlobal : s.kind === "external" ? t.skills.scopeExternal : s.kind === "managed" ? t.skills.scopeManaged
@@ -30,11 +51,13 @@ export function SkillsSettings() {
     else if (s.missing_at != null) out.push(t.skills.stateMissing);
     else if (s.shadowed_by != null) out.push(t.skills.stateHidden(byId.get(s.shadowed_by) ? where(byId.get(s.shadowed_by)!) : ""));
     else out.push(s.disabled ? t.skills.stateOff : t.skills.stateOn);
+    if (s.pinned) out.push(t.skills.statePinned);
     if (s.locked) out.push(t.skills.stateLocked);
     for (const id of s.overridden_by) { const o = byId.get(id); if (o) out.push(t.skills.stateOverridden(where(o))); }
     return <>{out.join(" / ")}{s.state === "stale" && <> / {stale(s)}</>}</>;
   };
-  // 8.4: the user's skills (external ones too) that will be or would be put away stand out; the rest stay grey.
+  // 8.4: a repository skill is only "unused"; the user's skills (external ones too) that will be or would be put away
+  // stand out; the rest stay grey.
   const stale = (s: SkillEntry) => {
     const left = Math.max(0, (curation.data?.archive_days ?? 0) - (s.idle_days ?? 0));
     if (s.kind === "repo") return <span className="muted">{t.skills.staleRepo}</span>;
@@ -43,38 +66,9 @@ export function SkillsSettings() {
     if (s.kind === "managed") return <span className="muted">{t.skills.staleLeft(left)}</span>;
     return <b className="attention">{t.skills.staleLeft(left)}</b>;
   };
-  const curate = (dryRun: boolean) => attempt(async () => {
-    setBusy(true);
-    try {
-      setResult(await api.skillsCurateNow(dryRun));
-      skills.reload();
-      curation.reload();
-    } finally { setBusy(false); }
-  }, ui.error);
-  const saveDays = () => attempt(async () => {
-    if (!days) return;
-    await api.skillsCurationSetDays(Number(days.stale), Number(days.archive));
-    setDays(null);
-    curation.reload();
-    skills.reload();
-  }, ui.error);
-  const restorePass = (groupId: string) => attempt(async () => {
-    const failed = await api.skillsRestorePass(groupId);
-    skills.reload();
-    if (failed.length) ui.error(t.skills.restoreFailed(failed.map((f) => `${f.name} (${f.error})`).join(", ")));
-  }, ui.error);
-  const changeLine = (c: CurationReport["changes"][number]) =>
-    c.action === "stale" ? t.skills.changeStale(c.name, c.days)
-    : c.reason === "project_removed" ? t.skills.changeProjectRemoved(c.name, c.to ?? "")
-    : t.skills.changeArchived(c.name, c.days, c.to ?? "");
-  const shownResult = result ?? curation.data?.status.last ?? null;
   const act = (f: () => Promise<unknown>) => attempt(async () => { await f(); skills.reload(); }, ui.error);
-  const undo = (e: SkillEvent) => attempt(async () => {
-    const what = `${t.skills.actions[e.action] ?? e.action} ${e.files.join(", ")}`.trim();
-    if (!(await ui.ask(e.changed_since ? t.skills.confirmUndoForce(what) : t.skills.confirmUndo(what)))) return;
-    await api.skillEventRevert(e.id, e.changed_since);
-    skills.reload();
-    events.reload();
+  const purge = (s: SkillEntry) => attempt(async () => {
+    if (await ui.ask(t.skills.confirmPurge(s.name))) act(() => api.skillPurge(s.id));
   }, ui.error);
   const create = () => attempt(async () => {
     await api.skillCreate(form.bot === "" ? null : Number(form.bot), form.name, form.description, form.body);
@@ -84,6 +78,20 @@ export function SkillsSettings() {
 
   return (
     <>
+      {soon.length > 0 && (
+        <div className="card skills-band">
+          <b>{t.skills.staleBand(soon.length)}</b>
+          {soon.map((s) => (
+            <div key={s.id} className="row">
+              <b className="mono">{s.name}</b>
+              <span className="grow muted small">{s.kind === "external" ? t.skills.staleExternalNote : where(s)}</span>
+              <span className="small">{s.kind !== "external" && stale(s)}</span>
+              <button className="small" onClick={() => act(() => api.skillSetPinned(s.id, true))}>{t.skills.pin}</button>
+              <button className="small" onClick={() => act(() => api.skillSetLocked(s.id, true))}>{t.skills.lock}</button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="card">
         <p className="muted small">{t.skills.intro}</p>
         <div className="row">
@@ -122,9 +130,7 @@ export function SkillsSettings() {
               {(s.kind === "shared" || s.kind === "bot") && !s.problem && (
                 <button className="ghost small" onClick={() => act(() => api.skillSetDisabled(s.id, !s.disabled))}>{s.disabled ? t.skills.turnOn : t.skills.turnOff}</button>
               )}
-              {(s.kind === "shared" || s.kind === "bot") && (
-                <button className="ghost small" onClick={() => setOpen(open === s.id ? null : s.id)}>{t.skills.history}</button>
-              )}
+              <button className="ghost small" onClick={() => setOpen(open === s.id ? null : s.id)}>{t.skills.history}</button>
               {s.kind === "bot" && !s.problem && s.missing_at == null && (
                 <button className="ghost small" onClick={async () => { if (await ui.ask(t.skills.confirmMove(s.name))) act(() => api.skillMoveToShared(s.id)); }}>{t.skills.moveToGlobal}</button>
               )}
@@ -132,6 +138,12 @@ export function SkillsSettings() {
           ) },
         ]} />
       </div>
+      {open != null && (
+        <>
+          <h4>{t.skills.history}: {byId.get(open)?.name}</h4>
+          <SkillsHistory key={open} skillId={open} onChanged={skills.reload} onOpenTask={onOpenTask} />
+        </>
+      )}
       {archived.length > 0 && (
         <details className="card">
           <summary><b>{t.skills.archivedTitle(archived.length)}</b></summary>
@@ -140,60 +152,129 @@ export function SkillsSettings() {
             { h: t.skills.colWhere, f: where },
             { h: t.skills.colArchivedAt, f: (s) => (s.archived_at ? fmtTime(s.archived_at) : "") },
             { h: t.skills.colReason, f: (s) => (s.archive_reason ? t.skills.reasons[s.archive_reason] ?? s.archive_reason : "") },
-            { h: "", f: (s) => <button className="ghost small" onClick={() => act(() => api.skillRestore(s.id))}>{t.skills.restore}</button> },
+            { h: "", f: (s) => (
+              <span className="row end">
+                <button className="ghost small" onClick={() => act(() => api.skillRestore(s.id))}>{t.skills.restore}</button>
+                <button className="ghost small" onClick={() => purge(s)}>{t.skills.purge}</button>
+              </span>
+            ) },
           ]} />
         </details>
       )}
-      <div className="card form">
-        <h4>{t.skills.curationTitle}</h4>
-        <p className="muted small">{t.skills.curationIntro}</p>
-        {curation.data && (
-          <div className="row">
-            <label>{t.skills.staleDays}
-              <input type="number" min={1} value={days?.stale ?? curation.data.stale_days} onChange={(e) => setDays({ stale: e.target.value, archive: days?.archive ?? String(curation.data!.archive_days) })} />
-            </label>
-            <label>{t.skills.archiveDays}
-              <input type="number" min={1} value={days?.archive ?? curation.data.archive_days} onChange={(e) => setDays({ stale: days?.stale ?? String(curation.data!.stale_days), archive: e.target.value })} />
-            </label>
-            {days && <button onClick={saveDays}>{t.skills.saveDays}</button>}
-          </div>
-        )}
-        <div className="row">
-          <span className="grow muted small">
-            {curation.data?.status.last_at ? t.skills.lastPass(fmtTime(curation.data.status.last_at)) : t.skills.neverRan}
-            {curation.data?.status.first_at != null && <> / {t.skills.countingFrom(fmtTime(curation.data.status.first_at))}</>}
-          </span>
-          <button disabled={busy} onClick={() => curate(true)}>{t.skills.dryRun}</button>
-          <button className="primary" disabled={busy} onClick={() => curate(false)}>{t.skills.curateNow}</button>
-        </div>
-        {shownResult && (
-          <>
-            <b>{shownResult.dry_run ? t.skills.dryResult : t.skills.passResult} <span className="muted small">{fmtTime(shownResult.at)}</span></b>
-            {shownResult.changes.length + shownResult.failed.length === 0
-              ? <p className="muted small">{t.skills.nothingToDo}</p>
-              : <ul className="small">
-                  {shownResult.changes.map((c) => <li key={`c${c.skill_id}`}>{changeLine(c)}</li>)}
-                  {shownResult.failed.map((f) => <li key={`f${f.skill_id}`}>{t.skills.changeFailed(f.name, f.error)}</li>)}
-                </ul>}
-            {!shownResult.dry_run && shownResult.changes.some((c) => c.action === "archived") && archived.length > 0 && (
-              <div className="row"><button className="ghost small" onClick={() => restorePass(shownResult.group_id)}>{t.skills.restorePass}</button></div>
-            )}
-          </>
-        )}
+    </>
+  );
+}
+
+/** The settings tab: curation (days, last pass, dry run, curate now), how many finished tasks went on to a review and
+ * what reviews cost (6.5), and per project whether a review may fix the repository's skills (7.7). */
+function SkillsOptions() {
+  const ui = useUi();
+  const stats = useAsync(api.skillsReviewStats, []);
+  const projects = useAsync(api.skillsProjectSwitches, []);
+  const s = stats.data;
+  const share = s && s.reviews != null && s.tasks_done > 0 ? t.skills.reviewShare(`${Math.round((s.reviews / s.tasks_done) * 100)} %`) : "";
+  const setFix = (id: number, on: boolean) => attempt(async () => { await api.skillProjectSetAutofix(id, on); projects.reload(); }, ui.error);
+
+  return (
+    <>
+      <Curation />
+      <div className="card">
+        <h4>{t.skills.reviewTitle}</h4>
+        {stats.error && <div className="error">{stats.error}</div>}
+        {s && (s.reviews == null || s.cost_usd == null
+          ? <p className="muted">{t.skills.reviewNone}</p>
+          : <>
+              <p>{t.skills.reviewLine(s.tasks_done, s.reviews, share)}<br />{t.skills.reviewCost(fmtUsd(s.cost_usd))}</p>
+              <p className="muted small">{t.skills.reviewCounts}</p>
+            </>)}
       </div>
-      {open != null && (
-        <div className="card">
-          <h4>{t.skills.history}: {byId.get(open)?.name}</h4>
-          <Table rows={events.data ?? []} empty={t.skills.historyEmpty} cols={[
-            { h: "", f: (e) => fmtTime(e.ts) },
-            { h: "", f: (e) => `${t.skills.actions[e.action] ?? e.action} (${t.skills.actors[e.actor] ?? e.actor})` },
-            { h: "", f: (e) => <span className="small">{e.summary}</span> },
-            { h: "", f: (e) => (e.action === "created" || e.action === "patched" || e.action === "reverted" || e.action === "archived")
-              ? (e.revertable ? <button className="ghost small" onClick={() => undo(e)}>{t.skills.undo}</button> : <span className="muted small">{t.skills.notKept}</span>)
-              : null },
-          ]} />
+      <div className="card">
+        <h4>{t.skills.repoTitle}</h4>
+        <p className="muted small">{t.skills.repoIntro}</p>
+        {projects.error && <div className="error">{projects.error}</div>}
+        <Table rows={projects.data ?? []} empty={t.skills.repoNone} cols={[
+          { h: t.skills.colProject, f: (p) => <b>{p.name}</b> },
+          { h: "", f: (p) => (
+            <span className="tabs" role="tablist" aria-label={p.name}>
+              <button role="tab" aria-selected={p.repo_autofix} onClick={() => setFix(p.id, true)}>{t.skills.repoFix}</button>
+              <button role="tab" aria-selected={!p.repo_autofix} onClick={() => setFix(p.id, false)}>{t.skills.repoRead}</button>
+            </span>
+          ) },
+        ]} />
+      </div>
+    </>
+  );
+}
+
+/** Curation (SK-C1, design-skills 8.1 and 8.2): the day counts, the last pass and its result, a dry run and "curate
+ * now", and putting back what a pass put away. */
+function Curation() {
+  const ui = useUi();
+  const curation = useAsync(api.skillsCuration, []);
+  const [days, setDays] = useState<{ stale: string; archive: string } | null>(null);
+  const [result, setResult] = useState<CurationReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const curate = (dryRun: boolean) => attempt(async () => {
+    setBusy(true);
+    try {
+      setResult(await api.skillsCurateNow(dryRun));
+      curation.reload();
+    } finally { setBusy(false); }
+  }, ui.error);
+  const saveDays = () => attempt(async () => {
+    if (!days) return;
+    await api.skillsCurationSetDays(Number(days.stale), Number(days.archive));
+    setDays(null);
+    curation.reload();
+  }, ui.error);
+  const restorePass = (groupId: string) => attempt(async () => {
+    const failed = await api.skillsRestorePass(groupId);
+    if (failed.length) ui.error(t.skills.restoreFailed(failed.map((f) => `${f.name} (${f.error})`).join(", ")));
+  }, ui.error);
+  const changeLine = (c: CurationReport["changes"][number]) =>
+    c.action === "stale" ? t.skills.changeStale(c.name, c.days)
+    : c.reason === "project_removed" ? t.skills.changeProjectRemoved(c.name, c.to ?? "")
+    : t.skills.changeArchived(c.name, c.days, c.to ?? "");
+  const shownResult = result ?? curation.data?.status.last ?? null;
+
+  return (
+    <div className="card form">
+      <h4>{t.skills.curationTitle}</h4>
+      <p className="muted small">{t.skills.curationIntro}</p>
+      {curation.error && <div className="error">{curation.error}</div>}
+      {curation.data && (
+        <div className="row">
+          <label>{t.skills.staleDays}
+            <input type="number" min={1} value={days?.stale ?? curation.data.stale_days} onChange={(e) => setDays({ stale: e.target.value, archive: days?.archive ?? String(curation.data!.archive_days) })} />
+          </label>
+          <label>{t.skills.archiveDays}
+            <input type="number" min={1} value={days?.archive ?? curation.data.archive_days} onChange={(e) => setDays({ stale: days?.stale ?? String(curation.data!.stale_days), archive: e.target.value })} />
+          </label>
+          {days && <button onClick={saveDays}>{t.skills.saveDays}</button>}
         </div>
       )}
-    </>
+      <div className="row">
+        <span className="grow muted small">
+          {curation.data?.status.last_at ? t.skills.lastPass(fmtTime(curation.data.status.last_at)) : t.skills.neverRan}
+          {curation.data?.status.first_at != null && <> / {t.skills.countingFrom(fmtTime(curation.data.status.first_at))}</>}
+        </span>
+        <button disabled={busy} onClick={() => curate(true)}>{t.skills.dryRun}</button>
+        <button className="primary" disabled={busy} onClick={() => curate(false)}>{t.skills.curateNow}</button>
+      </div>
+      {shownResult && (
+        <>
+          <b>{shownResult.dry_run ? t.skills.dryResult : t.skills.passResult} <span className="muted small">{fmtTime(shownResult.at)}</span></b>
+          {shownResult.changes.length + shownResult.failed.length === 0
+            ? <p className="muted small">{t.skills.nothingToDo}</p>
+            : <ul className="small">
+                {shownResult.changes.map((c) => <li key={`c${c.skill_id}`}>{changeLine(c)}</li>)}
+                {shownResult.failed.map((f) => <li key={`f${f.skill_id}`}>{t.skills.changeFailed(f.name, f.error)}</li>)}
+              </ul>}
+          {!shownResult.dry_run && shownResult.changes.some((c) => c.action === "archived") && (
+            <div className="row"><button className="ghost small" onClick={() => restorePass(shownResult.group_id)}>{t.skills.restorePass}</button></div>
+          )}
+        </>
+      )}
+    </div>
   );
 }

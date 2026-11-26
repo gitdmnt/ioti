@@ -1,7 +1,8 @@
-//! Skills: the list with a rescan, the user's switch, new skills (global or one bot's) and moving a bot's skill to
-//! the global directory; curation (stale and put away skills, restoring them).
+//! Skills: the list with a rescan, the user's switches, new skills (global or one bot's), moving a bot's skill to
+//! the global directory; curation (stale and put away skills, restoring them); the history with its diffs and undo,
+//! deleting a put away skill for good, and the settings tab's review numbers and per-project switch.
 
-use core_lib::skills::{self, Entry, Event, Target};
+use core_lib::skills::{self, Entry, Event, FileDiff, ProjectSwitch, ReviewStats, Target};
 use core_lib::skills_curate;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
@@ -124,10 +125,60 @@ pub fn skill_move_to_shared(state: State<'_, AppState>, id: i64) -> Res<()> {
     Ok(())
 }
 
-/// The history of writes to one skill, newest first.
 #[tauri::command]
-pub fn skill_events(state: State<'_, AppState>, skill_id: i64) -> Res<Vec<Event>> {
-    Ok(skills::events(&state.core, skill_id)?)
+pub fn skill_set_pinned(state: State<'_, AppState>, id: i64, pinned: bool) -> Res<()> {
+    Ok(skills::set_pinned(&state.core, id, pinned)?)
+}
+
+#[tauri::command]
+pub fn skill_set_locked(state: State<'_, AppState>, id: i64, locked: bool) -> Res<()> {
+    Ok(skills::set_locked(&state.core, id, locked)?)
+}
+
+/// The history, newest first: every skill's, or one skill's (`skill_id`).
+#[tauri::command]
+pub fn skills_history(state: State<'_, AppState>, skill_id: Option<i64>) -> Res<Vec<Event>> {
+    skills::sync(&state.core)?;
+    Ok(skills::feed(&state.core, skill_id, skills::FEED_LIMIT)?)
+}
+
+/// The user opened a history line (it loses its "not seen yet" mark).
+#[tauri::command]
+pub fn skill_event_open(state: State<'_, AppState>, event_id: i64) -> Res<()> {
+    Ok(skills::open_event(&state.core, event_id)?)
+}
+
+#[tauri::command]
+pub fn skill_event_diff(state: State<'_, AppState>, event_id: i64) -> Res<Vec<FileDiff>> {
+    Ok(skills::diff(&state.core, event_id)?)
+}
+
+/// Puts back every change of a group (a curator round). `force` as for `skill_event_revert`.
+#[tauri::command]
+pub fn skill_group_revert(state: State<'_, AppState>, group_id: String, force: bool) -> Res<()> {
+    Ok(skills::revert_group(&state.core, &group_id, force)?)
+}
+
+/// Deletes an archived skill for good (K9): the only place this happens.
+#[tauri::command]
+pub fn skill_purge(state: State<'_, AppState>, id: i64) -> Res<()> {
+    Ok(skills::purge(&state.core, id)?)
+}
+
+/// Reviews and their cost over the last 30 days.
+#[tauri::command]
+pub fn skills_review_stats(state: State<'_, AppState>) -> Res<ReviewStats> {
+    Ok(skills::review_stats(&state.core, 30)?)
+}
+
+#[tauri::command]
+pub fn skills_project_switches(state: State<'_, AppState>) -> Res<Vec<ProjectSwitch>> {
+    Ok(skills::project_switches(&state.core)?)
+}
+
+#[tauri::command]
+pub fn skill_project_set_autofix(state: State<'_, AppState>, project_id: i64, on: bool) -> Res<()> {
+    Ok(skills::set_repo_autofix(&state.core, project_id, on)?)
 }
 
 /// Puts back what one write changed. `force` confirms that the files were changed again after that write.

@@ -266,11 +266,19 @@ export type SlashDone =
 export type SkillKind = "repo" | "bot" | "shared" | "external" | "managed";
 /** One `skills` row (`core_lib::skills::Entry`). `shadowed_by`: a stronger skill of the same name hides it from everyone;
  * `overridden_by`: stronger ones hide it only from the bots or projects they belong to. */
-/** One line of a skill's history (`core_lib::skills::Event`). */
+/** One line of the skills history (`core_lib::skills::Event`). `name` is the name at the time (before, for `renamed`);
+ * `moved_from`: where a move took the skill from; `kept_in`: where an archived skill is kept now. */
 export interface SkillEvent {
-  id: number; ts: number; skill_id: number; name: string; action: string; actor: "bot" | "user" | "curator" | "review"; summary: string;
-  files: string[]; revertable: boolean; changed_since: boolean;
+  id: number; ts: number; skill_id: number; name: string; name_now: string | null; kind: SkillKind; scope_kind: "project" | "bot" | "all";
+  scope_id: number | null; action: string; actor: "review" | "curator" | "user" | "bot"; task_id: number | null; group_id: string | null;
+  summary: string; unread: boolean; files: string[]; moved_from: string | null; kept_in: string | null; revertable: boolean; changed_since: boolean;
 }
+/** One file of a history line (`core_lib::skills::FileDiff`): unified diffs; `change` null = the text is no longer kept,
+ * `since` = the file changed again after that line (what it left to now). */
+export interface SkillFileDiff { rel: string; change: string | null; since: string | null }
+/** `reviews` and `cost_usd` null: no review was ever recorded (nothing to report, not zero). */
+export interface SkillReviewStats { since: number; tasks_done: number; reviews: number | null; cost_usd: number | null }
+export interface SkillProjectSwitch { id: number; name: string; repo_autofix: boolean }
 export interface SkillEntry {
   id: number; kind: SkillKind; scope_kind: "project" | "bot" | "all"; scope_id: number | null; name: string; dir: string; description: string;
   hide: boolean; problem: string | null; missing_at: number | null; state: "active" | "stale" | "archived"; disabled: boolean; locked: boolean;
@@ -411,7 +419,18 @@ export const api = {
   skillSetDisabled: (id: number, disabled: boolean) => invoke<void>("skill_set_disabled", { id, disabled }),
   /** `botId` null = a global skill, every bot sees it; otherwise that bot's own. */
   skillCreate: (botId: number | null, name: string, description: string, body: string) => invoke<void>("skill_create", { botId, name, description, body }),
-  skillEvents: (skillId: number) => invoke<SkillEvent[]>("skill_events", { skillId }),
+  skillSetPinned: (id: number, pinned: boolean) => invoke<void>("skill_set_pinned", { id, pinned }),
+  skillSetLocked: (id: number, locked: boolean) => invoke<void>("skill_set_locked", { id, locked }),
+  /** The history, newest first: every skill's, or one skill's. */
+  skillsHistory: (skillId: number | null) => invoke<SkillEvent[]>("skills_history", { skillId }),
+  skillEventOpen: (eventId: number) => invoke<void>("skill_event_open", { eventId }),
+  skillEventDiff: (eventId: number) => invoke<SkillFileDiff[]>("skill_event_diff", { eventId }),
+  skillGroupRevert: (groupId: string, force: boolean) => invoke<void>("skill_group_revert", { groupId, force }),
+  /** Deletes an archived skill for good. */
+  skillPurge: (id: number) => invoke<void>("skill_purge", { id }),
+  skillsReviewStats: () => invoke<SkillReviewStats>("skills_review_stats"),
+  skillsProjectSwitches: () => invoke<SkillProjectSwitch[]>("skills_project_switches"),
+  skillProjectSetAutofix: (projectId: number, on: boolean) => invoke<void>("skill_project_set_autofix", { projectId, on }),
   /** Puts back what one write changed; `force` confirms the files were changed again after that write. */
   skillEventRevert: (eventId: number, force: boolean) => invoke<void>("skill_event_revert", { eventId, force }),
   skillMoveToShared: (id: number) => invoke<void>("skill_move_to_shared", { id }),
