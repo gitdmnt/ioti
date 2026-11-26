@@ -58,13 +58,13 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
   };
   // 8.4: a repository skill is only "unused"; the user's skills (external ones too) that will be or would be put away
   // stand out; the rest stay grey.
+  const left = (s: SkillEntry) => Math.max(0, (curation.data?.archive_days ?? 0) - (s.idle_days ?? 0));
   const stale = (s: SkillEntry) => {
-    const left = Math.max(0, (curation.data?.archive_days ?? 0) - (s.idle_days ?? 0));
     if (s.kind === "repo") return <span className="muted">{t.skills.staleRepo}</span>;
     if (s.kind === "external") return <b className="attention">{t.skills.staleExternal}</b>;
     if (s.locked || s.disabled || s.pinned) return <span className="muted">{t.skills.staleKept}</span>;
-    if (s.kind === "managed") return <span className="muted">{t.skills.staleLeft(left)}</span>;
-    return <b className="attention">{t.skills.staleLeft(left)}</b>;
+    if (s.kind === "managed") return <span className="muted">{t.skills.staleLeft(left(s))}</span>;
+    return <b className="attention">{t.skills.staleLeft(left(s))}</b>;
   };
   const act = (f: () => Promise<unknown>) => attempt(async () => { await f(); skills.reload(); }, ui.error);
   const purge = (s: SkillEntry) => attempt(async () => {
@@ -84,8 +84,7 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
           {soon.map((s) => (
             <div key={s.id} className="row">
               <b className="mono">{s.name}</b>
-              <span className="grow muted small">{s.kind === "external" ? t.skills.staleExternalNote : where(s)}</span>
-              <span className="small">{s.kind !== "external" && stale(s)}</span>
+              <span className="grow muted small">{s.kind === "external" ? t.skills.staleExternalNote : `${where(s)} / ${t.skills.staleLeft(left(s))}`}</span>
               <button className="small" onClick={() => act(() => api.skillSetPinned(s.id, true))}>{t.skills.pin}</button>
               <button className="small" onClick={() => act(() => api.skillSetLocked(s.id, true))}>{t.skills.lock}</button>
             </div>
