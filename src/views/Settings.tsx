@@ -208,7 +208,7 @@ function CustomModels() {
 }
 
 // ---------- notifications ----------
-const KINDS: NotificationKind[] = ["needs_input", "budget_exceeded", "quota_low", "quota_exhausted", "routine_result", "long_task_done", "disk_low", "project_registered"];
+const KINDS: NotificationKind[] = ["needs_input", "budget_exceeded", "quota_low", "quota_exhausted", "routine_result", "bot_reply", "disk_low", "project_registered"];
 const DISCORD_BY_DEFAULT = new Set<NotificationKind>(["needs_input", "budget_exceeded", "quota_low", "quota_exhausted", "disk_low"]);
 type Channel = "os" | "discord";
 type Routes = Partial<Record<NotificationKind, Channel[]>>;

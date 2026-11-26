@@ -46,7 +46,6 @@ export const ja: Messages = {
     working: "作業中",
     waiting: "返答待ち",
     blocked: "停止中",
-    done: "完了",
     limited: "制限待ち",
   },
   taskStatus: {
@@ -209,7 +208,7 @@ export const ja: Messages = {
       quota_low: "サブスク枠の残りわずか",
       quota_exhausted: "利用上限に到達",
       routine_result: "ルーティンの結果",
-      long_task_done: "長いタスクの完了",
+      bot_reply: "ボットの返事",
       disk_low: "ビルドフォルダの肥大",
       project_registered: "ボットによる project の登録",
     },

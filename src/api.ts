@@ -55,7 +55,7 @@ export type StreamEvent =
 // ---------- core events ----------
 // `issue_done`, `issue_failed` and `review_ready` came from issue workers, which are gone.
 export type NotificationKind =
-  | "needs_input" | "budget_exceeded" | "quota_low" | "quota_exhausted" | "routine_result" | "long_task_done" | "disk_low" | "project_registered";
+  | "needs_input" | "budget_exceeded" | "quota_low" | "quota_exhausted" | "routine_result" | "bot_reply" | "disk_low" | "project_registered";
 export interface Notification {
   kind: NotificationKind; title: string; body: string; link: string | null; bot_id: number | null;
 }
@@ -64,6 +64,7 @@ export type CoreEvent =
   | { type: "thread_changed"; thread_id: number }
   | { type: "bot_status"; bot_id: number; status: string }
   | { type: "bot_changed"; bot_id: number }
+  | { type: "bot_unread"; bot_id: number; unread: number }
   | ({ type: "notification" } & Notification)
   | { type: "badge"; count: number }
   | { type: "forget_changed"; job_id: number; state: string }
@@ -91,7 +92,7 @@ export const onNavigate = (f: (n: Navigate) => void): Promise<UnlistenFn> => lis
 
 // ---------- bots ----------
 /** `limited`: the turn waits for a usage limit to reset, then resumes by itself. */
-export type BotStatus = "idle" | "thinking" | "working" | "waiting" | "blocked" | "done" | "limited";
+export type BotStatus = "idle" | "thinking" | "working" | "waiting" | "blocked" | "limited";
 export interface Bot {
   id: number; name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[]; tools_tasks_only: boolean;
   /** `model` is the `default` role's model; this table holds its effort and the other roles. */
@@ -99,6 +100,8 @@ export interface Bot {
   /** The creature its generated icon shows; "" = never drawn. */
   avatar_subject: string;
   status: BotStatus; thread_id: number; created_at: number;
+  /** Replies that ended while its conversation was not on screen. */
+  unread: number;
 }
 export interface BotInput {
   name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[]; tools_tasks_only: boolean;
@@ -305,6 +308,8 @@ export const api = {
 
   botsList: () => invoke<Bot[]>("bots_list"),
   botsReorder: (ids: number[]) => invoke<void>("bots_reorder", { ids }),
+  /** The bot whose conversation is shown (null: another view); it is read while the window is focused. */
+  botOpen: (id: number | null) => invoke<void>("bot_open", { id }),
   botGet: (id: number) => invoke<Bot>("bot_get", { id }),
   botCreate: (input: BotInput) => invoke<Bot>("bot_create", { input }),
   botUpdate: (id: number, input: BotInput) => invoke<Bot>("bot_update", { id, input }),

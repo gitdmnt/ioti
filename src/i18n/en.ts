@@ -47,7 +47,6 @@ export const en = {
     working: "working",
     waiting: "waiting",
     blocked: "blocked",
-    done: "done",
     limited: "waiting for limit",
   } satisfies Record<BotStatus, string>,
   taskStatus: {
@@ -211,7 +210,7 @@ export const en = {
       quota_low: "Quota low",
       quota_exhausted: "Usage limit reached",
       routine_result: "Routine result",
-      long_task_done: "Long task done",
+      bot_reply: "Bot reply",
       disk_low: "Build folder large",
       project_registered: "Project registered by a bot",
     } as Record<string, string>,

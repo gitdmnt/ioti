@@ -185,9 +185,14 @@ pub fn run() {
                     .show();
             }
             app.manage(state);
+            // Focus events before `manage` found no state.
+            if let Err(e) = core_lib::unread::set_focused(&core, shell::window_focused(&handle)) {
+                tracing::warn!("unread focus: {e:#}");
+            }
             shell::setup_tray(&handle)?;
             shell::forward_events(handle.clone(), core.clone());
             shell::setup_deep_links(&handle);
+            shell::setup_notification_clicks(&handle);
             if let Err(e) = core_lib::forget::recover(&core) {
                 tracing::error!("forget recover: {e:#}");
             }

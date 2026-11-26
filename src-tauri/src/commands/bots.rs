@@ -66,6 +66,12 @@ pub fn bot_cancel(state: State<'_, AppState>, id: i64) {
     bots::cancel(&state.core, id)
 }
 
+/// The UI shows this bot's conversation (`None`: another view); it is read while the window is focused.
+#[tauri::command]
+pub fn bot_open(state: State<'_, AppState>, id: Option<i64>) -> Res<()> {
+    Ok(core_lib::unread::set_open(&state.core, id)?)
+}
+
 #[tauri::command]
 pub async fn bot_prewarm(state: State<'_, AppState>, id: i64) -> Res<()> {
     Ok(bots::prewarm(&state.core, id).await?)

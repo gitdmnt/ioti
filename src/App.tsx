@@ -28,7 +28,12 @@ function Shell() {
   useCoreEvent((e) => {
     if (e.type === "bot_changed") bots.reload();
     if (e.type === "bot_status") bots.setData((bs) => bs && bs.map((b) => (b.id === e.bot_id ? { ...b, status: e.status as Bot["status"] } : b)));
+    if (e.type === "bot_unread") bots.setData((bs) => bs && bs.map((b) => (b.id === e.bot_id ? { ...b, unread: e.unread } : b)));
   });
+
+  // The shown conversation is read while the window is focused (the shell reports the focus).
+  const openBot = route.view === "bot" ? route.botId : null;
+  useEffect(() => void api.botOpen(openBot).catch(() => {}), [openBot]);
 
   useEffect(() => {
     const go = (link: string | null) => {
@@ -88,7 +93,7 @@ function Shell() {
             }}
             onDragEnd={endDrag}
           >
-            <Avatar avatar={b.avatar} name={b.name} status={b.status} size={32} />
+            <Avatar avatar={b.avatar} name={b.name} status={b.status} unread={b.unread} size={32} />
             <div className="nav-text">
               <div className="nav-name">{b.name}</div>
               <div className="muted small">{b.title || t.botStatus[b.status]}</div>

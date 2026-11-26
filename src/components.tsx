@@ -110,7 +110,6 @@ const STATUS_ICON: Partial<Record<BotStatus, string>> = {
   working: "hammer",
   waiting: "hourglass-end",
   blocked: "ban",
-  done: "check",
   limited: "pause-circle",
 };
 
@@ -131,8 +130,9 @@ function nameHue(name: string) {
   return h;
 }
 
-/** `size`: px at the default text size; it follows the text size (App.css --fz) down to 16px. */
-export function Avatar({ avatar, name, status, size = 32 }: { avatar: string; name: string; status?: BotStatus; size?: number }) {
+/** `size`: px at the default text size; it follows the text size (App.css --fz) down to 16px. `unread`: replies not seen
+ * yet (the sidebar shows the count). */
+export function Avatar({ avatar, name, status, unread, size = 32 }: { avatar: string; name: string; status?: BotStatus; unread?: number; size?: number }) {
   const badge = status && STATUS_ICON[status];
   const img = isImageAvatar(avatar);
   const side = `max(16px, calc(${size}px * var(--fz)))`;
@@ -144,6 +144,7 @@ export function Avatar({ avatar, name, status, size = 32 }: { avatar: string; na
     >
       {img ? <img src={avatar} alt="" draggable={false} /> : initials(name)}
       {badge && <span className="avatar-status"><Icon name={badge} /></span>}
+      {!!unread && <span className="avatar-unread">{unread > 9 ? "9+" : unread}</span>}
     </span>
   );
 }

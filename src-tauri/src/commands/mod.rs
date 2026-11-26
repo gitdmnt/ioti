@@ -59,6 +59,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             bots::bot_delete,
             bots::bot_send,
             bots::bot_cancel,
+            bots::bot_open,
             bots::bot_prewarm,
             bots::tool_names,
             bots::thread_events,

@@ -418,7 +418,10 @@ select[multiple] { min-height: 92px; padding: var(--s1); }
 .activity-bar [role="tab"] { position: relative; width: var(--h-in); height: var(--h-in); padding: 0; background: transparent; color: var(--muted); font-size: var(--f-b); }
 .activity-bar [role="tab"]:hover { background: var(--fill); color: var(--fg); }
 .activity-bar [role="tab"][aria-selected="true"] { background: var(--sel); color: var(--fg); box-shadow: var(--e1), inset 0 0 0 1px var(--plate-edge); }
-.tab-badge { --bh: max(16px, calc(16px * var(--fz))); display: inline-block; min-width: var(--bh); height: var(--bh); padding: 0 4px; margin-left: var(--s1); border-radius: var(--rc); background: var(--now); color: var(--pop-ink); box-shadow: 0 0 0 1px var(--pop-line); font: var(--w-strong) var(--f-s) / var(--bh) var(--mono); text-align: center; font-variant-numeric: tabular-nums; }
+/* the count of unread things: tab labels, and a bot's unread replies on its avatar (top right; the status dot is bottom right) */
+:is(.tab-badge, .avatar-unread) { --bh: max(16px, calc(16px * var(--fz))); display: inline-block; min-width: var(--bh); height: var(--bh); padding: 0 4px; border-radius: var(--rc); background: var(--now); color: var(--pop-ink); box-shadow: 0 0 0 1px var(--pop-line); font: var(--w-strong) var(--f-s) / var(--bh) var(--mono); text-align: center; font-variant-numeric: tabular-nums; }
+.tab-badge { margin-left: var(--s1); }
+.avatar-unread { position: absolute; top: -5px; right: -7px; z-index: 1; }
 .activity-bar .tab-badge { position: absolute; top: -4px; right: -4px; margin: 0; }
 .tab-badge.quiet { background: var(--paper); color: var(--muted); box-shadow: 0 0 0 1px var(--base-line); }
 /* Answer forms: flat in the tray (a hairline between forms, no box in a box). Questions stand apart by space;
