@@ -83,7 +83,7 @@ export function DiscordSettings({ botId, botName }: { botId: number; botName: st
         <input type="checkbox" checked={cfg.server_mentions} onChange={(e) => saveConfig({ server_mentions: e.target.checked })} />
         {t.discord.serverMentions}
       </label>
-      <details>
+      <details className="block">
         <summary className="small">{t.discord.stepsTitle}</summary>
         <ol className="small">{t.discord.steps.map((step, i) => <li key={i}>{step}</li>)}</ol>
       </details>

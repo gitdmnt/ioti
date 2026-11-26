@@ -251,6 +251,7 @@ button.small { height: var(--h-sm); padding: 0 var(--s2); border-radius: var(--r
 .col { display: flex; flex-direction: column; gap: var(--s2); }
 .grow { flex: 1; min-width: 0; }
 .spacer { flex: 1; }
+.line-break { flex-basis: 100%; }  /* a wrapping row item that takes a line of its own */
 .pad { padding: var(--s3); }
 .pad-x { padding: 0 var(--s5); }
 .narrow { width: 72px; }

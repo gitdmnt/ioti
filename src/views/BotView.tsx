@@ -57,17 +57,14 @@ export function BotView({ botId, bots, onChanged, onDeleted, onForget, onOpenTas
       {tab === "edit" && (
         <div className="page">
           <BotEditor bot={b} onSaved={(nb) => { bot.setData(nb); onChanged(); }} />
-          <hr />
           <SoulEditor botId={b.id} />
-          <hr />
           <DiscordSettings botId={b.id} botName={b.name} />
           <hr />
-          <button
-            className="primary"
-            onClick={() => ui.ask(t.bot.confirmDelete(b.name)).then((ok) => ok && attempt(async () => { await api.botDelete(b.id); clearDraft(`bot:${b.id}`); onDeleted(); }, ui.error))}
-          >
-            <Icon name="trash" /> {t.bot.deleteBot}
-          </button>
+          <div className="row">
+            <button onClick={() => ui.ask(t.bot.confirmDelete(b.name)).then((ok) => ok && attempt(async () => { await api.botDelete(b.id); clearDraft(`bot:${b.id}`); onDeleted(); }, ui.error))}>
+              <Icon name="trash" /> {t.bot.deleteBot}
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -200,7 +197,7 @@ function Routines({ botId }: { botId: number }) {
           <span className="muted small">{t.bot.lastRun(fmtTime(r.last_run_at))}</span>
           <button className="ghost" onClick={() => setEdit({ id: r.id, input: { bot_id: r.bot_id, cron: r.cron, prompt: r.prompt, enabled: r.enabled } })}><Icon name="pencil" /> {t.common.edit}</button>
           <button className="ghost" onClick={() => attempt(async () => { await api.routineDelete(r.id); list.reload(); }, ui.error)}><Icon name="trash" /> {t.common.delete}</button>
-          {r.last_result && <div className="pre muted small" style={{ flexBasis: "100%" }}>{r.last_result}</div>}
+          {r.last_result && <div className="pre muted small line-break">{r.last_result}</div>}
         </div>
       ))}
       {list.data?.length === 0 && <p className="muted">{t.bot.noRoutines}</p>}
