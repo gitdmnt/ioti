@@ -76,6 +76,30 @@ CI (`.github/workflows/ci.yml`) も同じ内容を実行する。
 `target` の容量が `target_size_warn_gb` (既定 20) を超えると、数時間に一度の確認で通知 (`disk_low`) が届く。届いたら、他のビルドが止まっているときに `cargo clean` する。
 直近の結果は、core 197 件 (1 件 ignore)、router 86 件、src-tauri 2 件がすべて通っている。
 
+### ビルドの調停と sccache
+
+タスクの `bash` が起動するプロセスには、ハーネスが次の環境変数を入れる (`crates/core/src/build_env.rs`)。
+複数のタスクが同時に cargo を動かしても、マシン全体で動く rustc の数を一定に保つためである。
+
+- `CARGO_MAKEFLAGS=--jobserver-auth=fifo:~/Library/Caches/net.udama.ioti/build/jobserver`。ハーネスが GNU make 互換の jobserver (トークンの入った fifo) を一つ持ち、すべての cargo、rustc、sccache がそこからトークンを取る。トークンの数は設定 `build_jobs` で、未設定ならコア数から 2 を引いた数になる。cargo は 1 本ごとに自前のトークンを 1 個持つので、n 本が同時に動くと rustc は最大でトークン数 + n 本になる。`MAKEFLAGS` には入れない (macOS の make 3.81 は `fifo:` を解釈できない)。
+- `RUSTC_WRAPPER=sccache` と `SCCACHE_DIR`、`SCCACHE_SERVER_UDS`、`SCCACHE_CACHE_SIZE=4G`、`SCCACHE_ALLOW_INCREMENTAL=1`。キャッシュとサーバーのソケットは `~/Library/Caches/net.udama.ioti/build/` に置く。sccache が見つからなければ (PATH、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.cargo/bin` を探す) この組は入れず、jobserver だけが働く。入れるには `brew install sccache` のあとアプリを再起動する。
+
+タイムアウトや取り消しで kill されたコマンドは、持っていたトークンを返さない。`bash` が 1 本も動いていない瞬間には誰もトークンを使っていないので、最後の 1 本が終わるたびに fifo を空にして入れ直す。`build_jobs` の変更も同じ瞬間に反映される。
+
+sccache で共有されるのは依存 crate である。worktree の `target` は本体の複製なので dev ビルドの成果物は最初からあるが、clippy 用の成果物 (check) は本体で作られないため、タスクごとに依存 500 個余りを作り直していた。これがキャッシュから出る。workspace の crate は incremental のまま、キャッシュしない。
+`SCCACHE_BASEDIRS` は使わない。依存のソースは `~/.cargo` にあってどの worktree からも同じパスなので、指定しなくても新しい worktree で 87% がヒットする (外れるのは `OUT_DIR` を読む crate とその下流)。basedirs はサーバーの起動時に固定されるため、増減する worktree を追うにはサーバーの再起動が要る。
+`SCCACHE_CLIENT_SIDE` も使わない。クライアント側で実行すると crate ごとに dep-info の計算をやり直し、全ヒットでも sccache なしより CPU を使った。
+
+本体のチェックアウトで人が動かす cargo と `tauri dev` には、どちらも入れていない。dev ビルドの依存は本体の `target` に残っていて作り直しが起きず、workspace の crate は incremental でキャッシュの対象外なので、得るものがない。
+
+2026-11 の計測 (10 コア、新しい worktree 3 本で同時に `cargo clippy --workspace --all-targets`、他のタスクも動いている状態):
+
+| | 3 本が終わるまで | rustc の同時数 (最大 / 平均) | CPU 時間 (1 本あたり user + sys) |
+|---|---|---|---|
+| 以前 | 190〜275 秒 | 30〜36 / 20 | 375〜417 秒 |
+| jobserver (8 トークン) のみ | 262 秒 | 11 / 8.5 | 379 秒 |
+| jobserver と sccache | 135 秒 (初めてのパス、ヒット 87%) | 15 / 8 | 60〜76 秒 と サーバー側 |
+
 ### 秘密情報の保存先
 
 release ビルドでは Keychain の項目を一つ (service `net.udama.ioti`、account `credentials`) 使う。
