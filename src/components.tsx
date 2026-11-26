@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { api, onLoginUi, type BotStatus, type LoginUiEvent, type ModelInfo, type QuotaStatus, type RateLimitWindow, type UsageLimits } from "./api";
+import { api, onLoginUi, type BotStatus, type FontFamily, type LoginUiEvent, type ModelInfo, type QuotaStatus, type RateLimitWindow, type UsageLimits } from "./api";
+import { BUNDLED_MONO, BUNDLED_UI, fontStack } from "./appearance";
 import { locale, t } from "./i18n";
 import { paceDelta, quotaPace, unreported, type Pace } from "./pace";
 import { errText, fmtCountdown, fmtDate, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useCoreEvent, useNow } from "./util";
@@ -279,6 +280,42 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 const modelMeta = (m: ModelInfo) =>
   t.picker.meta(fmtNum(m.context_window), fmtUsd(m.cost.input), fmtUsd(m.cost.output), fmtUsd(m.cost.cache_read));
 
+/** Fixed position for a popover under `btn` (above it when there is more room there), clamped to the viewport;
+ *  a mouse press outside both calls `close`. */
+function usePopover(open: boolean, btn: React.RefObject<HTMLElement | null>, pop: React.RefObject<HTMLElement | null>, close: () => void, maxWidth = 560) {
+  const [pos, setPos] = useState<CSSProperties>({});
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const r = btn.current!.getBoundingClientRect();
+      const m = 8;
+      const width = Math.min(maxWidth, window.innerWidth - 2 * m);
+      const left = Math.min(Math.max(m, r.left), window.innerWidth - width - m);
+      const below = window.innerHeight - r.bottom - m - 4;
+      const above = r.top - m - 4;
+      setPos(
+        below >= 280 || below >= above
+          ? { left, width, top: r.bottom + 4, maxHeight: Math.min(480, below) }
+          : { left, width, bottom: window.innerHeight - r.top + 4, maxHeight: Math.min(480, above) },
+      );
+    };
+    const outside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (!pop.current?.contains(target) && !btn.current?.contains(target)) close();
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    document.addEventListener("mousedown", outside);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      document.removeEventListener("mousedown", outside);
+    };
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  return pos;
+}
+
 /** Searchable model list in a viewport-clamped popover; ↑/↓ move, Enter picks, Esc closes.
  *  Lists chat models, or only image generation models with `kind="image"`. */
 export function ModelPicker({ value, onChange, placeholder, kind }: { value: string | null; onChange: (ref: string) => void; placeholder?: string; kind?: "image" }) {
@@ -292,7 +329,6 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
   const [providers, setProviders] = useState<string[] | null>(null);
   const [results, setResults] = useState<ModelInfo[]>([]);
   const [active, setActive] = useState(0);
-  const [pos, setPos] = useState<CSSProperties>({});
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -321,36 +357,7 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
     return () => clearTimeout(t);
   }, [open, text, provider, reasoning, image, configured]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Fixed position under the button (above it when there is more room there), clamped to the viewport.
-  useLayoutEffect(() => {
-    if (!open) return;
-    const place = () => {
-      const r = btn.current!.getBoundingClientRect();
-      const m = 8;
-      const width = Math.min(560, window.innerWidth - 2 * m);
-      const left = Math.min(Math.max(m, r.left), window.innerWidth - width - m);
-      const below = window.innerHeight - r.bottom - m - 4;
-      const above = r.top - m - 4;
-      setPos(
-        below >= 280 || below >= above
-          ? { left, width, top: r.bottom + 4, maxHeight: Math.min(480, below) }
-          : { left, width, bottom: window.innerHeight - r.top + 4, maxHeight: Math.min(480, above) },
-      );
-    };
-    const outside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (!pop.current?.contains(target) && !btn.current?.contains(target)) setOpen(false);
-    };
-    place();
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    document.addEventListener("mousedown", outside);
-    return () => {
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-      document.removeEventListener("mousedown", outside);
-    };
-  }, [open]);
+  const pos = usePopover(open, btn, pop, () => setOpen(false));
 
   useEffect(() => {
     list.current?.children[active]?.scrollIntoView({ block: "nearest" });
@@ -441,6 +448,115 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
                 </div>
               ))}
               {results.length === 0 && <div className="muted pad">{configured ? t.picker.noConfigured : t.picker.noModels}</div>}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </span>
+  );
+}
+
+// ---------- font picker ----------
+let families: Promise<FontFamily[]> | null = null;
+
+/** Searchable font list (the bundled faces, then this Mac's), each name drawn in its own face; ↑/↓ move, Enter picks,
+ *  Esc closes. `value` "" is the bundled default. `mono` lists only faces whose Latin letters share one width. */
+export function FontPicker({ value, onChange, mono, label }: { value: string; onChange: (name: string) => void; mono?: boolean; label: string }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [names, setNames] = useState<string[]>([]);
+  const [active, setActive] = useState(0);
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const ui = useUi();
+  const bundled = mono ? BUNDLED_MONO : BUNDLED_UI;
+  const current = value || bundled;
+  const face = (name: string) => ({ fontFamily: `${fontStack(name)}, var(--ui)` });
+
+  useEffect(() => {
+    if (!open) return;
+    (families ??= api.fontFamilies()).then(
+      (all) => setNames([...new Set([bundled, ...(mono ? [] : [BUNDLED_MONO]), ...all.filter((f) => !mono || f.mono).map((f) => f.name)])]),
+      (e) => { families = null; ui.error(errText(e)); },
+    );
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const q = text.trim().toLowerCase();
+  const shown = useMemo(() => names.filter((n) => n.toLowerCase().includes(q)), [names, q]);
+  useEffect(() => setActive(Math.max(0, shown.indexOf(current))), [shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    list.current?.children[active]?.scrollIntoView({ block: "nearest" });
+  }, [active, shown]);
+
+  const close = () => {
+    setOpen(false);
+    setText("");
+    btn.current?.focus();
+  };
+  const pos = usePopover(open, btn, pop, () => { setOpen(false); setText(""); }, 360);
+  const pick = (name: string | undefined) => {
+    if (name === undefined) return;
+    onChange(name === bundled ? "" : name);
+    close();
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return;
+    const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
+    if (step) setActive((a) => Math.min(Math.max(a + step, 0), shown.length - 1));
+    else if (e.key === "Enter") pick(shown[active]);
+    else if (e.key === "Escape") close();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  return (
+    <span className="picker">
+      <button
+        ref={btn}
+        type="button"
+        className="picker-btn"
+        title={current}
+        aria-label={label}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => (open ? close() : setOpen(true))}
+        onKeyDown={(e) => e.key === "ArrowDown" && !open && (e.preventDefault(), setOpen(true))}
+      >
+        <span className="ellipsis" style={face(current)}>{current}</span> <Icon name="angle-small-down" />
+      </button>
+      {open &&
+        createPortal(
+          <div ref={pop} className="picker-pop" style={pos} onKeyDown={onKey}>
+            <input
+              autoFocus
+              placeholder={t.settings.fontSearch}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              role="combobox"
+              aria-label={label}
+              aria-expanded
+              aria-controls={listId}
+              aria-activedescendant={shown[active] ? `${listId}-${active}` : undefined}
+            />
+            <div ref={list} id={listId} className="picker-list" role="listbox" aria-label={label}>
+              {shown.map((n, i) => (
+                <div
+                  key={n}
+                  id={`${listId}-${i}`}
+                  role="option"
+                  aria-selected={n === current}
+                  className={`picker-item font-item ${i === active ? "active" : ""} ${n === current ? "sel" : ""}`}
+                  title={n}
+                  onMouseMove={() => i !== active && setActive(i)}
+                  onClick={() => pick(n)}
+                >
+                  <span className="ellipsis" style={face(n)}>{n}</span>
+                  {n === bundled && <span className="tag">{t.settings.fontDefault}</span>}
+                </div>
+              ))}
+              {names.length > 0 && shown.length === 0 && <div className="muted pad">{t.settings.fontNone}</div>}
             </div>
           </div>,
           document.body,

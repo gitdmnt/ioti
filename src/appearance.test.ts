@@ -7,6 +7,8 @@ test("parseAppearance falls back to defaults and clamps", () => {
   expect(parseAppearance(JSON.stringify({ hue: 999, dim: -5, wall: "x", blur: "no", ui: 3 }))).toEqual({ ...DEFAULT_APPEARANCE, hue: 360, dim: 0 });
   expect(parseAppearance(JSON.stringify({ wall: "custom", sample: [[1, 2, 3]] })).sample).toEqual([[1, 2, 3]]);
   expect(parseAppearance(JSON.stringify({ sample: [[1, 2]] })).sample).toBeUndefined();
+  expect(parseAppearance(JSON.stringify({ scale: 1.3 })).scale).toBe(1.3);
+  expect(parseAppearance(JSON.stringify({ scale: 0.8 })).scale).toBe(1);
 });
 
 test("fontStack quotes names and drops CSS syntax", () => {

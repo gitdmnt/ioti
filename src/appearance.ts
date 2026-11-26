@@ -10,6 +10,8 @@ export interface Appearance {
   wall: WallPref;
   /** How much the wallpaper is greyed, 0 to 90 (%). */
   dim: number;
+  /** Text size factor, one of TEXT_SCALES: the type scale and the heights of the parts that hold text (App.css --fz). */
+  scale: number;
   /** Font family names put before the bundled ones; "" = bundled. */
   ui: string;
   mono: string;
@@ -18,7 +20,11 @@ export interface Appearance {
   /** A coarse sample of the custom wallpaper (sRGB triples), kept to size the veil per theme. */
   sample?: RGB[];
 }
-export const DEFAULT_APPEARANCE: Appearance = { hue: 240, accent: 80, wall: "bundled", dim: 0, ui: "", mono: "", blur: true };
+export const DEFAULT_APPEARANCE: Appearance = { hue: 240, accent: 80, wall: "bundled", dim: 0, scale: 1, ui: "", mono: "", blur: true };
+/** None below 1: the smallest step (--f-s, 11px) is the floor of readable text (docs/design-theme.md D1). */
+export const TEXT_SCALES = [1, 1.15, 1.3, 1.5];
+export const BUNDLED_UI = "Zen Maru Gothic";
+export const BUNDLED_MONO = "M PLUS 1 Code";
 
 const clamp = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 /** Reads a stored value; anything missing or malformed falls back to the default. */
@@ -37,6 +43,7 @@ export function parseAppearance(raw: string | null): Appearance {
     accent: clamp(v.accent, 0, 360, d.accent),
     wall: v.wall === "none" || v.wall === "custom" || v.wall === "bundled" ? v.wall : d.wall,
     dim: clamp(v.dim, 0, 90, d.dim),
+    scale: TEXT_SCALES.includes(v.scale as number) ? (v.scale as number) : d.scale,
     ui: typeof v.ui === "string" ? v.ui : d.ui,
     mono: typeof v.mono === "string" ? v.mono : d.mono,
     blur: typeof v.blur === "boolean" ? v.blur : d.blur,

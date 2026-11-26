@@ -2,6 +2,7 @@
 
 mod bots;
 mod discord;
+mod fonts;
 mod forget;
 mod images;
 mod projects;
@@ -35,6 +36,7 @@ pub type Res<T> = Result<T, Error>;
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     let inner: Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + Sync> =
         Box::new(tauri::generate_handler![
+            fonts::font_families,
             router::catalog_search,
             router::catalog_get,
             router::catalog_providers,

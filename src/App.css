@@ -1,7 +1,7 @@
 /* IOTI theme "halo", layer version Y: the wallpaper is height 0, the centre is a well cut into it (height -1),
    the sidebar and the tray sit directly on the wallpaper, and only selected plates and floating parts are raised.
    Every value a designer may want to change is a token in the first three blocks. docs/design-theme.md explains the rules.
-   util.ts applyAppearance() sets data-theme, data-wall and the --h / --ph / --dim / --wall / --veil-a overrides on <html>. */
+   util.ts applyAppearance() sets data-theme, data-wall and the --h / --ph / --dim / --fz / --wall / --veil-a overrides on <html>. */
 
 /* ---------- tokens 1: scales (same in both themes) ---------- */
 :root {
@@ -9,15 +9,18 @@
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   /* corners: small parts, standalone parts, containers of r2 parts (8+4), containers of r3 parts (12+8), round */
   --r1: 4px; --r2: 8px; --r3: 12px; --r4: 20px; --rc: 999px;
+  /* text size factor (Settings › appearance, 1 to 1.5): multiplies the type scale and what is sized by the text
+     (control heights, the line measure); spacing, corners and column widths stay */
+  --fz: 1;
   /* control heights */
-  --h-sm: 20px; --h-ctl: 28px; --h-in: 32px; --h-row: 48px;
+  --h-sm: calc(20px * var(--fz)); --h-ctl: calc(28px * var(--fz)); --h-in: calc(32px * var(--fz)); --h-row: calc(48px * var(--fz));
   /* type */
   --ui: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif;
   --mono: "M PLUS 1 Code", "SF Mono", Menlo, monospace;
-  --f-s: 11px; --fs: 12px; --f-b: 14px; --f-h: 17px; --f-xl: 20px;
+  --f-s: calc(11px * var(--fz)); --fs: calc(12px * var(--fz)); --f-b: calc(14px * var(--fz)); --f-h: calc(17px * var(--fz)); --f-xl: calc(20px * var(--fz));
   --w-body: 500; --w-strong: 700; --w-head: 900; --w-mono-strong: 600;
   --lh: 1.5; --lh-read: 1.7; --lh-tight: 1.3;
-  --measure: 820px;
+  --measure: calc(820px * var(--fz));
   /* layout */
   --side-w: 236px; --tray-w: 284px; --gap: var(--s2);
   /* motion */
@@ -490,6 +493,8 @@ select[multiple] { min-height: 92px; padding: var(--s1); }
 .picker-item { padding: var(--s1) var(--s2); border-radius: var(--r2); cursor: pointer; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .picker-item.active { background: var(--fill); }
 .picker-item.sel { background: var(--sel); }
+.font-item { flex-direction: row; align-items: center; gap: var(--s2); height: var(--h-in); padding-block: 0; font-size: var(--f-b); content-visibility: auto; }
+.font-item > .ellipsis { flex: 1; }
 .picker-line { display: flex; align-items: center; gap: var(--s1); min-width: 0; }
 .picker-line > b { flex: 1; }
 .picker-line .tag { flex-shrink: 0; }

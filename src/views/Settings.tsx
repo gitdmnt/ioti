@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, type Model, type NotificationKind } from "../api";
-import { Icon, ModelPicker, Table, useUi } from "../components";
+import { FontPicker, Icon, ModelPicker, Table, useUi } from "../components";
 import { LANG_KEY, LANGS, langPref, setLangPref, t, type LangPref } from "../i18n";
 import { clearFocusLog, focusLogEnabled, focusLogText, onFocusLog, readFocusLog } from "../focuslog";
 import { appearance, attempt, fmtTime, fmtUsd, setAppearance, setThemePref, setWallpaperFile, themePref, useAsync, type ThemePref } from "../util";
-import { DEFAULT_APPEARANCE, type Appearance as Look } from "../appearance";
+import { DEFAULT_APPEARANCE, TEXT_SCALES, type Appearance as Look } from "../appearance";
 import { UserMdEditor } from "./Persona";
 import { ProjectsSettings } from "./Projects";
 import { SkillsSettings } from "./Skills";
@@ -446,9 +446,16 @@ function Appearance() {
       </div>
       <div className="card form">
         <h4>{t.settings.fonts}</h4>
+        <div className="field">{t.settings.textSize}
+          <div className="tabs" role="tablist" aria-label={t.settings.textSize}>
+            {TEXT_SCALES.map((k) => (
+              <button key={k} role="tab" aria-selected={look.scale === k} onClick={() => change({ scale: k })}>{Math.round(k * 100)}%</button>
+            ))}
+          </div>
+        </div>
         <div className="grid2">
-          <label>{t.settings.fontUi}<input value={look.ui} placeholder={t.settings.fontPlaceholder} onChange={(e) => change({ ui: e.target.value })} /></label>
-          <label>{t.settings.fontMono}<input value={look.mono} placeholder={t.settings.fontPlaceholder} onChange={(e) => change({ mono: e.target.value })} /></label>
+          <label>{t.settings.fontUi}<FontPicker value={look.ui} label={t.settings.fontUi} onChange={(ui) => change({ ui })} /></label>
+          <label>{t.settings.fontMono}<FontPicker mono value={look.mono} label={t.settings.fontMono} onChange={(mono) => change({ mono })} /></label>
         </div>
         <p className="muted small">{t.settings.fontsHint}</p>
       </div>

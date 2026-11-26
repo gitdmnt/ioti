@@ -280,8 +280,12 @@ export interface PreviewItem {
   op: string; kind: string; id: number | null; path: string | null; field: string | null; reason: string; before: string; after: string | null;
 }
 
+/** A font family installed on this Mac; `mono` when its Latin letters share one width. */
+export interface FontFamily { name: string; mono: boolean }
+
 // ---------- commands ----------
 export const api = {
+  fontFamilies: () => invoke<FontFamily[]>("font_families"),
   catalogSearch: (query: ModelQuery) => invoke<ModelInfo[]>("catalog_search", { query }),
   catalogGet: (modelRef: string) => invoke<ModelInfo | null>("catalog_get", { modelRef }),
   catalogProviders: (configured = false, kind: "image" | null = null) => invoke<string[]>("catalog_providers", { configured, kind }),
