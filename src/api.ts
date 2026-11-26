@@ -291,6 +291,8 @@ export interface SkillEntry {
   pinned: boolean; archived_at: number | null; archive_reason: string | null; origin_dir: string | null;
   /** Days a task ran where the skill is seen since it was last read (design-skills 8.2); null when the clock does not run. */
   idle_days: number | null;
+  /** A project's copy of its repository's skill (design-skills 7.7): that skill's hash when copied; `repo_changed`: it changed since. */
+  repo_hash: string | null; repo_changed: boolean;
 }
 /** One skill a curation pass marked stale or put away (`core_lib::skills_curate::Change`). */
 export interface CurationChange { skill_id: number; name: string; kind: SkillKind; action: "stale" | "archived"; days: number; reason: string | null; to: string | null }
@@ -437,6 +439,8 @@ export const api = {
   skillPeek: (id: number) => invoke<{ text: string; files: string[]; aliases: string[] }>("skill_peek", { id }),
   /** Renames a skill (design-skills 7.8): its directory, its frontmatter and what other skills call it; the old name keeps leading to it. */
   skillRename: (id: number, name: string) => invoke<void>("skill_rename", { id, name }),
+  /** Puts a project's copy of its repository's skill away: the repository's own is read again. */
+  skillCopyDrop: (id: number) => invoke<void>("skill_copy_drop", { id }),
   /** Frees a name the skill had before. */
   skillAliasRemove: (id: number, alias: string) => invoke<void>("skill_alias_remove", { id, alias }),
   skillOpen: (id: number) => invoke<void>("skill_open", { id }),

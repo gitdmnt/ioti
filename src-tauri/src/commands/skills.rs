@@ -250,8 +250,15 @@ pub fn skill_project_set_autofix(state: State<'_, AppState>, project_id: i64, on
 /// Puts back what one write changed. `force` confirms that the files were changed again after that write.
 #[tauri::command]
 pub fn skill_event_revert(state: State<'_, AppState>, event_id: i64, force: bool) -> Res<()> {
-    // A repository skill's change is undone by a task (design-skills 7.7); the others at once.
-    core_lib::tasks::revert_skill_event(&state.core, event_id, force)?;
+    skills::revert(&state.core, event_id, force)?;
+    Ok(())
+}
+
+/// The user puts a project's copy of its repository's skill away, so the repository's own is read again
+/// (design-skills 7.7).
+#[tauri::command]
+pub fn skill_copy_drop(state: State<'_, AppState>, id: i64) -> Res<()> {
+    skills::drop_repo_copy(&state.core, id)?;
     Ok(())
 }
 

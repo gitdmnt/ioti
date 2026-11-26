@@ -60,9 +60,10 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
     else out.push(s.disabled ? t.skills.stateOff : t.skills.stateOn);
     if (s.pinned) out.push(t.skills.statePinned);
     if (s.locked) out.push(t.skills.stateLocked);
+    if (s.repo_hash != null) out.push(t.skills.stateRepoCopy);
     if (s.patch_count > 0 && s.updated_at != null) out.push(t.skills.statePatched(s.patch_count, fmtDate(s.updated_at)));
     for (const id of s.overridden_by) { const o = byId.get(id); if (o) out.push(t.skills.stateOverridden(where(o))); }
-    return <span className="small cell-wrap">{out.join(" / ")}{s.state === "stale" && <> / {stale(s)}</>}</span>;
+    return <span className="small cell-wrap">{out.join(" / ")}{s.repo_changed && <> / <b className="attention">{t.skills.stateRepoChanged}</b></>}{s.state === "stale" && <> / {stale(s)}</>}</span>;
   };
   // 8.4: a repository skill is only "unused"; the user's skills (external ones too) that will be or would be put away
   // stand out; the rest stay grey.
@@ -112,7 +113,10 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
       <div className="row">
         <h4 className="grow">{s.name}</h4>
         <button className="ghost small" onClick={() => attempt(() => api.skillOpen(s.id), ui.error)}><Icon name="folder" /> {t.skills.openFolder}</button>
-        {(s.kind === "bot" || s.kind === "managed") && !s.problem && s.missing_at == null && (
+        {s.repo_hash != null && s.missing_at == null && (
+          <button className="ghost small" onClick={() => act(() => api.skillCopyDrop(s.id))}>{t.skills.dropRepoCopy}</button>
+        )}
+        {(s.kind === "bot" || s.kind === "managed") && s.repo_hash == null && !s.problem && s.missing_at == null && (
           <button className="ghost small" onClick={() => toMove(s)}>{s.kind === "managed" ? t.skills.makeMine : t.skills.moveToGlobal}</button>
         )}
       </div>
@@ -122,7 +126,7 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
         <label className="check" title={t.skills.switchLockedHint}><input type="checkbox" checked={s.locked} onChange={() => act(() => api.skillSetLocked(s.id, !s.locked))} /> {t.skills.switchLocked}</label>
       </div>
       <p className="muted small mono">{s.dir}</p>
-      {s.kind !== "repo" && !s.problem && s.missing_at == null && s.state !== "archived" && (
+      {s.kind !== "repo" && s.repo_hash == null && !s.problem && s.missing_at == null && s.state !== "archived" && (
         <div className="row">
           <input className="grow mono" aria-label={t.skills.renameTo} placeholder={t.skills.renameTo} value={newName} onChange={(e) => setNewName(e.target.value)} />
           <button className="ghost small" disabled={!newName.trim() || newName.trim() === s.name} onClick={() => rename(s)}>{t.skills.rename}</button>

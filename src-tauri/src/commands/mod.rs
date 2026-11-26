@@ -129,6 +129,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             skills::skill_event_revert,
             skills::skill_group_revert,
             skills::skill_rename,
+            skills::skill_copy_drop,
             skills::skill_alias_remove,
             skills::skill_purge,
             skills::skills_review_stats,
