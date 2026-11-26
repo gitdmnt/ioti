@@ -370,6 +370,7 @@ function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles:
         const isDefault = n === "default";
         // The image role never falls back to a chat model (image_generate fails until one is picked).
         const isImage = n === "image";
+        const isJudge = n === "judge";
         const value = isDefault ? model || null : (spec.model ?? null);
         return (
           <div key={n} className="row role-row">
@@ -380,17 +381,17 @@ function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles:
             <ModelPicker
               value={value}
               kind={isImage ? "image" : undefined}
-              placeholder={isDefault ? t.bot.pickBotModel : isImage ? t.bot.pickImageModel : t.bot.defaultRoleModel}
+              placeholder={isDefault ? t.bot.pickBotModel : isImage ? t.bot.pickImageModel : isJudge ? t.bot.judgeRoleModel : t.bot.defaultRoleModel}
               onChange={(ref) => (isDefault ? onModel(ref) : update(n, { model: ref }))}
             />
-            {!isDefault && spec.model && <button type="button" className="ghost small" title={isImage ? t.bot.clearImageModel : t.bot.useDefaultModel} onClick={() => update(n, { model: null })}><Icon name="undo" /> {t.bot.reset}</button>}
+            {!isDefault && spec.model && <button type="button" className="ghost small" title={isImage ? t.bot.clearImageModel : isJudge ? t.bot.useJudgeFallback : t.bot.useDefaultModel} onClick={() => update(n, { model: null })}><Icon name="undo" /> {t.bot.reset}</button>}
             {!isImage && <label className="row">
               <Icon name="brain" />
               <EffortSelect
-                modelRef={isDefault ? model : (spec.model ?? model)}
+                modelRef={isDefault ? model : (spec.model ?? (isJudge ? roles.smol?.model : null) ?? model)}
                 value={spec.effort ?? null}
                 label={t.bot.effortLabel(n)}
-                unset={isDefault ? t.bot.effortUnset : t.bot.sameAsDefault}
+                unset={isDefault ? t.bot.effortUnset : isJudge ? t.bot.sameAsSmol : t.bot.sameAsDefault}
                 onChange={(effort) => update(n, { effort })}
               />
             </label>}

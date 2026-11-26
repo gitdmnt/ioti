@@ -203,7 +203,7 @@ export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max
 export type Effort = (typeof EFFORTS)[number];
 export interface RoleSpec { model?: string; effort?: Effort }
 export type ModelRoles = Record<string, RoleSpec>;
-export const BUILTIN_ROLES = ["default", "slow", "smol", "image"] as const;
+export const BUILTIN_ROLES = ["default", "slow", "smol", "image", "judge"] as const;
 
 // ---------- projects (docs/design-projects.md 3.3, 9.1) ----------
 /** `local`: rebase and fast-forward into the default branch; `pr`: a GitHub pull request. */
