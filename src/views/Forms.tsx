@@ -109,6 +109,11 @@ export function useOpenForms(bots: Bot[], onNew: (formId: number) => void) {
   });
 }
 
+/** The open form of a report (its decisions), or undefined when the report has none (no decisions, or already closed). */
+export function formOfReport(forms: { form: { id: number; entry_id: number | null } }[], entryId: number): number | undefined {
+  return forms.find(({ form }) => form.entry_id === entryId)?.form.id;
+}
+
 /** Whether the form the user just finished here was the last open one (then the tray goes back to the awaiting panel). */
 export function lastFormDone(openIds: number[], doneId: number): boolean {
   return openIds.every((id) => id === doneId);

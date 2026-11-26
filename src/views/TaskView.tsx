@@ -144,7 +144,7 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
               {shown.length === 0 && <div className="muted small pad">{t.task.noneNow}</div>}
             </>
           )}
-          {tab === "queue" && <QueueRows rows={entries} onOpenBot={onOpenBot} />}
+          {tab === "queue" && <QueueRows rows={entries} forms={forms} onOpenBot={onOpenBot} />}
           {tab === "forms" && <FormPanel forms={forms} focus={focus} onOpenTask={onOpen} onOpenBot={onOpenBot} onClosed={(id) => lastFormDone(forms.map(({ form }) => form.id), id) && show("queue")} />}
         </div>
       )}

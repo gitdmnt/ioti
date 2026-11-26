@@ -494,7 +494,7 @@ export const en = {
   queue: {
     waiting: "Awaiting you",
     noneWaiting: "No report awaits you.",
-    openCard: (bot: string) => `Open this report in ${bot}'s chat`,
+    openCard: (bot: string, form: boolean) => (form ? `Open this report in ${bot}'s chat and its answer form` : `Open this report in ${bot}'s chat`),
     decisions: (n: number) => `${n} decision${n === 1 ? "" : "s"}`,
   },
   forms: {

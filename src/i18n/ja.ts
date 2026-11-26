@@ -488,7 +488,7 @@ export const ja: Messages = {
   queue: {
     waiting: "判断待ち",
     noneWaiting: "判断待ちの報告はありません。",
-    openCard: (bot) => `${bot} の会話でこの報告を開く`,
+    openCard: (bot, form) => (form ? `${bot} の会話でこの報告を開き、回答フォームを開く` : `${bot} の会話でこの報告を開く`),
     decisions: (n) => `判断 ${n} 件`,
   },
   forms: {

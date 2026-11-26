@@ -84,5 +84,9 @@ describe("returning to the awaiting panel", () => {
     const { lastFormDone } = await import("./views/Forms");
     expect(lastFormDone([3], 3)).toBe(true);
     expect(lastFormDone([3, 4], 3)).toBe(false);
+    const { formOfReport } = await import("./views/Forms");
+    const forms = [{ form: { id: 7, entry_id: 2 } }, { form: { id: 8, entry_id: null } }];
+    expect(formOfReport(forms, 2)).toBe(7);
+    expect(formOfReport(forms, 3)).toBeUndefined();
   });
 });
