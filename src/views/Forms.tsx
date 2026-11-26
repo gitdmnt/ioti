@@ -6,7 +6,7 @@
 // became of it.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { api, cardText, type Bot, type FormAnswer, type QueueEntry, type UserForm } from "../api";
-import { cardClosed, enterAction, unanswered, type Draft } from "../forms";
+import { cardClosed, enterAction, focusRequests, unanswered, type Draft } from "../forms";
 import { Avatar, Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, errText, fmtCountdown, fmtTime, useAsync, useCoreEvent, useNow } from "../util";
@@ -18,11 +18,9 @@ const drafts = new Map<number, Draft>();
 type Asks = Record<string, string>;
 const asking = new Map<number, Asks>();
 
-/** The report the form panel asked to show: its card scrolls into view once the chat renders it. */
-let focusing: number | null = null;
-export const focusReport = (id: number) => {
-  focusing = id;
-};
+/** The report the form panel asked to show: its card scrolls into view now, or once the chat renders it. */
+const reportFocus = focusRequests();
+export const focusReport = (id: number) => reportFocus.request(id);
 
 /** A report card asks the task tray to show a form: the tray opens the form panel and scrolls to it. */
 const OPEN_FORM = "harness-open-form";
@@ -52,12 +50,11 @@ export function ReportCard({ entryId, botName, onOpenTask }: { entryId: number; 
   useCoreEvent((e) => {
     if ((e.type === "report_changed" && e.report_id === entryId) || (e.type === "form_changed" && e.form_id === form?.id)) load();
   });
+  const show = () => el.current?.scrollIntoView({ block: "center" });
   useEffect(() => {
-    if (entry && focusing === entryId) {
-      focusing = null;
-      el.current?.scrollIntoView({ block: "center" });
-    }
+    if (entry && reportFocus.take(entryId)) show();
   }, [entry, entryId]);
+  useEffect(() => reportFocus.subscribe((id) => id === entryId && !!el.current && (show(), true)), [entryId]);
 
   if (!entry) return <section className="report-card muted small">{t.forms.loading}</section>;
   const closed = cardClosed(entry.status, entry.note, form?.via ?? null);

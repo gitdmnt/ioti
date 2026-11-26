@@ -41,3 +41,27 @@ export function cardClosed(status: string, note: string, via: string | null): "a
   if (note.startsWith("superseded by #")) return "superseded";
   return via === "discord" ? "discord" : "answered";
 }
+
+/** Requests to bring a report card into view (`views/Forms.tsx`). A card on screen takes a request at once
+ * (`subscribe`); otherwise it waits until the card mounts and takes it (`take`). A request used to wait for a
+ * mount only, so it did nothing while the bot's chat was already open, until the user switched bots and back. */
+export function focusRequests() {
+  let pending: number | null = null;
+  const subs = new Set<(id: number) => boolean>();
+  return {
+    request(id: number) {
+      pending = id;
+      for (const s of subs) if (s(id)) pending = null;
+    },
+    take(id: number) {
+      if (pending !== id) return false;
+      pending = null;
+      return true;
+    },
+    /** `f` returns whether it showed the card. */
+    subscribe(f: (id: number) => boolean) {
+      subs.add(f);
+      return () => void subs.delete(f);
+    },
+  };
+}

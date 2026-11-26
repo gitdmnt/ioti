@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { FormQuestion } from "./api";
-import { cardClosed, enterAction, noteOf, unanswered } from "./forms";
+import { cardClosed, enterAction, focusRequests, noteOf, unanswered } from "./forms";
 
 const key = (k: Partial<Parameters<typeof enterAction>[0]>) => ({ key: "Enter", metaKey: false, ctrlKey: false, ...k });
 
@@ -45,5 +45,33 @@ describe("report cards in the chat", () => {
     expect(cardClosed("resolved", "db: pg", "discord")).toBe("discord");
     expect(cardClosed("resolved", "superseded by #9", null)).toBe("superseded");
     expect(cardClosed("dismissed", "", null)).toBe("dismissed");
+  });
+});
+
+describe("focusRequests", () => {
+  test("a card already on screen takes the request at once", () => {
+    const f = focusRequests();
+    const shown: number[] = [];
+    f.subscribe((id) => id === 3 && (shown.push(id), true));
+    f.request(3);
+    expect(shown).toEqual([3]);
+    expect(f.take(3)).toBe(false);
+  });
+  test("a request waits for its card to mount, once", () => {
+    const f = focusRequests();
+    f.subscribe(() => false);
+    f.request(5);
+    expect(f.take(4)).toBe(false);
+    expect(f.take(5)).toBe(true);
+    expect(f.take(5)).toBe(false);
+  });
+  test("an unsubscribed card no longer takes requests", () => {
+    const f = focusRequests();
+    let n = 0;
+    const off = f.subscribe(() => (n++, true));
+    off();
+    f.request(1);
+    expect(n).toBe(0);
+    expect(f.take(1)).toBe(true);
   });
 });
