@@ -239,6 +239,7 @@ export const en = {
     daily: (usd: string) => `Daily: ${usd}.`,
     tasks: "Tasks",
     maxTasks: "Max concurrent sub-agent tasks (all bots)",
+    scopeCheck: "Hold the merge when a task changes files outside its scope",
     letters: "Letters between bots",
     letterChainMax: "Letters in a row without a message from you",
     forgetAgent: "Forget agent",

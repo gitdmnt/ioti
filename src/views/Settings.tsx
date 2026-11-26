@@ -311,6 +311,7 @@ function BudgetsTasks() {
   const [daily, setDaily, saveDaily] = useSetting<number | null>("budget_daily_usd", null);
   const [monthly, setMonthly, saveMonthly] = useSetting<number | null>("budget_monthly_usd", null);
   const [maxTasks, , saveMaxTasks] = useSetting<number>("max_concurrent_tasks", 4);
+  const [scopeCheck, , saveScopeCheck] = useSetting<boolean>("scope_check", false);
   const [letters, , saveLetters] = useSetting<number>("letter_chain_max", 10);
   const [forgetModel, , saveForgetModel] = useSetting<string | null>("forget_model", null);
   const num = (v: string) => (v === "" ? null : +v);
@@ -329,6 +330,7 @@ function BudgetsTasks() {
         <div className="row">
           <label>{t.settings.maxTasks}<CountInput value={maxTasks} save={saveMaxTasks} /></label>
         </div>
+        <label className="check"><input type="checkbox" checked={scopeCheck} onChange={(e) => saveScopeCheck(e.target.checked)} /> {t.settings.scopeCheck}</label>
       </div>
       <div className="card form">
         <h4>{t.settings.letters}</h4>

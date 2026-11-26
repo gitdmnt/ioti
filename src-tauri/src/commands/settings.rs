@@ -15,6 +15,8 @@ const KEYS: &[&str] = &[
     "letter_chain_max",
     // CoreProjects where task worktrees live (unset = ~/Library/Caches/<app>/wt), see worktree::ROOT_KEY
     "worktree_root",
+    // TaskCore changes outside a task's scope hold the merge (bool, default false), see scope::CHECK_KEY
+    "scope_check",
     // CoreProjects rustc processes of all tasks' builds together (unset = cores - 2), see build_env::JOBS_KEY
     "build_jobs",
     // CoreBots memory budget (estimated tokens), see memory::BUDGET_KEYS
@@ -106,5 +108,6 @@ mod tests {
         assert!(super::KEYS.contains(&core_lib::worktree::ROOT_KEY));
         assert!(super::KEYS.contains(&core_lib::build_env::JOBS_KEY));
         assert!(super::KEYS.contains(&core_lib::discord::CONFIG_KEY));
+        assert!(super::KEYS.contains(&core_lib::scope::CHECK_KEY));
     }
 }
