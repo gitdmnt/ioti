@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IOTI デザインテーマ案　ヘイロー</title>
 <!-- 静的なモックアップ。ビルド不要。提案フォントだけ Google Fonts から読み、オフラインでは macOS のフォントで代用する。
-     URL の末尾に #dark / #light で配色、#hue160 で青の仲間の色相、#pop.80_.165_66 で差し色 (明るさ_鮮やかさ_色相)、#sidelight で薄い青のサイドバー、#nowall で壁紙なし、#dim30 のように壁紙を薄める濃さ (既定は 0)、#tasks で右のタスク一覧、#shot で左下の切り替えを隠す。 -->
+     URL の末尾に #dark / #light で配色、#hue160 で青の仲間の色相、#pop.80_.165_66 で差し色 (明るさ_鮮やかさ_色相)、#nowall で壁紙なし、#dim30 のように壁紙を薄める濃さ (既定は 0)、#tasks で右のタスク一覧、#shot で左下の切り替えを隠す。 -->
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=M+PLUS+1+Code:wght@400;600&display=swap">
 <style>
@@ -38,7 +38,7 @@ pre{margin:0;white-space:pre-wrap;word-break:break-word}
 .meter>b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;white-space:nowrap}
 .q .meter{width:100%}
 .nav{display:flex;align-items:center}
-main{flex:1;min-width:0;display:flex;flex-direction:column}
+main{flex:1;min-width:0;display:flex}
 .head{display:flex;align-items:center;flex-shrink:0}
 .tabs{display:flex;align-items:center}
 .doc{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column}
@@ -90,7 +90,7 @@ legend{padding:0}
 /* ---------- 変数: 余白、角、文字、色、影 ---------- */
 :root{
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;
-  --r1:4px;--r2:8px;--r3:16px;--rc:999px;
+  --r1:4px;--r2:8px;--r3:12px;--r4:20px;--rc:999px;
   --ui:"Zen Maru Gothic","Hiragino Maru Gothic ProN",sans-serif;--mono:"M PLUS 1 Code","SF Mono",Menlo,monospace;
   --fs:12px;--f-s:11px;--f-b:14px;--f-h:17px;--measure:820px;--isw:2.4;--icap:round;
   --h:240;--pl:.86;--pc:.165;--ph:80;--dim:0%;
@@ -99,14 +99,15 @@ legend{padding:0}
   --blue:oklch(.60 .14 calc(var(--h) + 2));--blue-ink:oklch(.48 .13 calc(var(--h) + 8));
   --ink:oklch(.30 .06 calc(var(--h) + 15));--ink2:oklch(.45 .05 calc(var(--h) + 10));--ink3:oklch(.60 .04 calc(var(--h) + 8));
   --line:oklch(.88 .025 var(--h));--line-s:oklch(.60 .06 calc(var(--h) + 5));
-  --pop:oklch(var(--pl) var(--pc) var(--ph));--pop-hi:oklch(calc(var(--pl) + .05) calc(var(--pc) - .03) calc(var(--ph) + 6));
-  --pop-soft:oklch(.955 .05 calc(var(--ph) + 8));--pop-line:oklch(.60 .13 calc(var(--ph) - 15));--pop-ink:oklch(.30 .06 calc(var(--h) + 15));
+  --pop:oklch(var(--pl) var(--pc) var(--ph));
+  --pop-soft:oklch(.935 .085 calc(var(--ph) + 8));--chip:oklch(.955 .05 calc(var(--ph) + 8));--pop-line:oklch(.60 .13 calc(var(--ph) - 15));--pop-ink:oklch(.30 .06 calc(var(--h) + 15));
   --raised:var(--paper);--float:var(--paper);--glass:oklch(.925 .046 calc(var(--h) - 4) / .9);--edge:oklch(1 0 0 / .85);--glass-w:oklch(.995 .002 var(--h) / .9);--sel:var(--sky2);--plate-edge:transparent;
+  --tint:var(--sky2);--tint-h:oklch(.895 .055 calc(var(--h) - 4));--pop-soft-h:oklch(.91 .10 calc(var(--ph) + 6));--pop-ring:var(--pop);
+  --veil:oklch(.925 .046 calc(var(--h) - 4) / .35);--base-h:oklch(1 0 0/.45);--base-track:oklch(1 0 0/.6);--base-line:oklch(var(--sc)/.14);
   --sc:.35 .07 calc(var(--h) + 10);
   --e1:0 1px 1px oklch(var(--sc)/.10),0 2px 3px oklch(var(--sc)/.08);
   --e2:0 1px 1px oklch(var(--sc)/.07),0 2px 4px oklch(var(--sc)/.07),0 4px 8px oklch(var(--sc)/.07),0 8px 16px oklch(var(--sc)/.08),0 0 0 1px oklch(var(--sc)/.10);
   --e3:0 1px 1px oklch(var(--sc)/.05),0 2px 4px oklch(var(--sc)/.05),0 4px 8px oklch(var(--sc)/.05),0 8px 16px oklch(var(--sc)/.06),0 16px 32px oklch(var(--sc)/.07),0 32px 64px oklch(var(--sc)/.08);
-  --e-pop:0 1px 1px oklch(.55 .13 calc(var(--ph) - 15)/.28),0 2px 4px oklch(.55 .13 calc(var(--ph) - 15)/.22);
   --c1:oklch(.84 .09 255);--c2:oklch(.86 .10 150);--c3:oklch(.87 .10 75);--c4:oklch(.85 .09 350);--c5:oklch(.84 .09 300);--c6:oklch(.86 .08 200);
   --add-bg:oklch(.94 .06 150);--add-fg:oklch(.36 .09 150);--del-bg:oklch(.94 .04 15);--del-fg:oklch(.42 .13 20);
   --bg:var(--sky2);--fg:var(--ink);--muted:var(--ink2);--accent-ink:var(--ink);
@@ -118,39 +119,45 @@ legend{padding:0}
   --blue:oklch(.72 .12 var(--h));--blue-ink:oklch(.80 .10 calc(var(--h) - 2));
   --ink:oklch(.94 .015 var(--h));--ink2:oklch(.78 .03 calc(var(--h) + 2));--ink3:oklch(.63 .035 calc(var(--h) + 5));
   --line:oklch(.34 .03 calc(var(--h) + 10));--line-s:oklch(.60 .05 calc(var(--h) + 5));
-  --pop-soft:oklch(.34 .06 var(--ph));--pop-line:var(--pop);
+  --pop-soft:oklch(.34 .06 var(--ph));--chip:oklch(.34 .06 var(--ph));--pop-line:var(--pop);
   --glass:oklch(.205 .025 calc(var(--h) + 12) / .9);--edge:oklch(1 0 0 / .14);--glass-w:oklch(.245 .025 calc(var(--h) + 12) / .9);--plate-edge:oklch(1 0 0 / .08);
   --e1:0 1px 1px rgb(0 0 0/.30),0 2px 3px rgb(0 0 0/.24);
   --e2:0 1px 1px rgb(0 0 0/.20),0 2px 4px rgb(0 0 0/.20),0 4px 8px rgb(0 0 0/.20),0 8px 16px rgb(0 0 0/.20);
   --e3:0 1px 1px rgb(0 0 0/.18),0 2px 4px rgb(0 0 0/.18),0 4px 8px rgb(0 0 0/.18),0 8px 16px rgb(0 0 0/.20),0 16px 32px rgb(0 0 0/.22),0 32px 64px rgb(0 0 0/.26);
-  --e-pop:0 1px 1px rgb(0 0 0/.30),0 2px 4px rgb(0 0 0/.24);
   --c1:oklch(.74 .11 255);--c2:oklch(.76 .12 150);--c3:oklch(.78 .12 75);--c4:oklch(.75 .11 350);--c5:oklch(.74 .11 300);--c6:oklch(.76 .10 200);
   --add-bg:oklch(.32 .06 150);--add-fg:oklch(.86 .10 150);--del-bg:oklch(.32 .06 15);--del-fg:oklch(.84 .08 15);
+  --tint:var(--sky2);--tint-h:oklch(.35 .045 calc(var(--h) + 10));--pop-soft-h:oklch(.39 .07 var(--ph));
+  --veil:oklch(.205 .025 calc(var(--h) + 12) / .5);--base-h:oklch(1 0 0/.08);--base-track:oklch(0 0 0/.3);--base-line:oklch(1 0 0/.12);
   --wall:url(wall-dark.webp);color-scheme:dark;
 }
 /* ---------- 地と外枠 ---------- */
+/* 段 0 は壁紙。サイドバーと右の縦の列は板を持たず、壁紙にじかに載る。板は紙 1 枚だけ */
 body{font-weight:500;font-feature-settings:"palt" 0}
-body::before{content:"";position:fixed;inset:0;z-index:-2;background:var(--bg)}
+body::before{content:"";position:fixed;inset:-40px;z-index:-2;background:var(--bg)}
 :root[data-wall] body::before{background:linear-gradient(oklch(.5 .02 var(--h)/var(--dim)),oklch(.5 .02 var(--h)/var(--dim))),var(--wall) center/cover}
-.app{padding:var(--s3);gap:var(--s3)}
-main{gap:var(--s3)}
+.app{padding:var(--s2);gap:var(--s2)}
+main{display:flex;flex-direction:row}
 /* 面: 連続曲線の角。外側の要素は影だけ、::before が縁、::after が塗り */
-.side,.sheet,.composer,.tray{position:relative;z-index:0;border-radius:var(--r3);box-shadow:var(--e2);--a:26px}
-.side::before,.sheet::before,.composer::before,.tray::before,.side::after,.sheet::after,.composer::after,.tray::after{content:"";position:absolute;z-index:-1;pointer-events:none;
+.sheet,.composer{z-index:0;border-radius:var(--r);--a:calc(var(--r)*1.625)}
+.sheet{position:relative;--r:var(--r4);box-shadow:var(--e1),0 0 0 1px var(--base-line)}
+.composer{--r:var(--r3);box-shadow:var(--e2)}
+.sheet::before,.composer::before,.sheet::after,.composer::after{content:"";position:absolute;z-index:-1;pointer-events:none;
   clip-path:shape(from 0 var(--a),curve to var(--a) 0 with 0 calc(var(--a)*.09)/calc(var(--a)*.09) 0,hline to calc(100% - var(--a)),curve to 100% var(--a) with calc(100% - var(--a)*.09) 0/100% calc(var(--a)*.09),vline to calc(100% - var(--a)),curve to calc(100% - var(--a)) 100% with 100% calc(100% - var(--a)*.09)/calc(100% - var(--a)*.09) 100%,hline to var(--a),curve to 0 calc(100% - var(--a)) with calc(var(--a)*.09) 100%/0 calc(100% - var(--a)*.09),close)}
-.side::before,.sheet::before,.composer::before,.tray::before{inset:0;background:var(--edge)}
-.side::after,.sheet::after,.composer::after,.tray::after{inset:1px;--a:25px}
-.sheet::after,.composer::after{background:var(--paper)}
-.side::before,.tray::before{-webkit-backdrop-filter:blur(24px) saturate(1.4);backdrop-filter:blur(24px) saturate(1.4)}
-.side::after{background:linear-gradient(oklch(1 0 0/.10),oklch(1 0 0/0) 40%),var(--glass)}
-.tray::after{background:var(--glass-w)}
+.sheet::before,.composer::before{inset:0;background:var(--edge)}
+.sheet::after,.composer::after{inset:1px;--a:calc(var(--r)*1.625 - 1px)}
+.sheet::after{background:var(--paper)}
+.composer::before{-webkit-backdrop-filter:blur(24px) saturate(1.4);backdrop-filter:blur(24px) saturate(1.4)}
+.composer::after{background:var(--glass-w)}
 
 /* ---------- 部品 ---------- */
-button{height:28px;padding:0 var(--s3);border:0;border-radius:var(--rc);background:var(--raised);color:var(--ink);font-weight:700;box-shadow:inset 0 0 0 1px var(--line-s),var(--e1);transition:transform .12s ease-out,box-shadow .12s ease-out}
-button:active{transform:translateY(1px);box-shadow:inset 0 0 0 1px var(--line-s)}
-button.primary{background:linear-gradient(var(--pop-hi),var(--pop) 55%);color:var(--pop-ink);box-shadow:inset 0 0 0 1px var(--pop-line),inset 0 0 0 2px oklch(1 0 0/.35),var(--e-pop);padding:0 var(--s4)}
-button.ghost{background:transparent;box-shadow:none;color:var(--ink2)}
-button.ghost:hover{background:var(--sky2)}
+/* ボタンは面と同じ高さ。影、ぼかし、艶を持たず、薄い塗りだけで示す */
+button{height:28px;padding:0 var(--s3);border:0;border-radius:var(--r2);background:var(--tint);color:var(--ink);font-weight:700;transition:transform .12s ease-out,background-color .12s ease-out}
+button:hover{background:var(--tint-h)}
+button:active{transform:scale(.97)}
+button.primary{background:var(--pop-soft);box-shadow:inset 0 0 0 1px var(--pop-ring)}
+button.primary:hover{background:var(--pop-soft-h)}
+button.ghost{background:transparent;color:var(--ink2)}
+button.ghost:hover{background:var(--tint)}
 button.icon{width:28px;padding:0}
 button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .tag,.dur,.num,.pct,.qv,.qt,.meta,code,pre{font-family:var(--mono)}
@@ -158,10 +165,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 .meter{height:8px;border-radius:var(--rc);background:var(--sky2);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
 .meter>span{background:var(--blue);border-radius:var(--rc)}
 .meter>i{top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink)}
-/* ---------- サイドバー ---------- */
-.side{padding:var(--s2);gap:var(--s1)}
+/* ---------- サイドバー (壁紙の上) ---------- */
+.side{gap:var(--s1)}
+/* 壁紙をサイドバーの下だけ和らげる。縁、角、影を持たず、窓の端まで届き、右は紙の下で消える */
+.side::before{content:"";position:fixed;z-index:-1;inset:-40px;pointer-events:none;background:var(--bg);filter:blur(20px) saturate(1.2);--w:calc(40px + 236px + var(--s2)*2);-webkit-mask-image:linear-gradient(to right,#000 var(--w),transparent calc(var(--w) + var(--r4)));mask-image:linear-gradient(to right,#000 var(--w),transparent calc(var(--w) + var(--r4)))}
+:root[data-wall] .side::before{background:linear-gradient(var(--veil),var(--veil)),linear-gradient(oklch(.5 .02 var(--h)/var(--dim)),oklch(.5 .02 var(--h)/var(--dim))),var(--wall) center/cover}
 .bot{gap:var(--s2);padding:var(--s2);border-radius:var(--r2);min-height:48px}
-.bot:hover{background:oklch(1 0 0/.4)}
+.bot:hover{background:var(--base-h)}
 .bot.on{background:var(--raised);box-shadow:var(--e1),inset 0 0 0 1px var(--plate-edge)}
 .bt b{font-size:var(--f-b);font-weight:700;line-height:1.35}
 .bot.on .bt b{font-weight:900}
@@ -175,23 +185,27 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 .av.limited{filter:grayscale(1);opacity:.6}
 .av.limited::after{border:2px dashed var(--ink3)}
 .side .add{align-self:flex-start;margin:var(--s1) var(--s2);width:32px;height:32px;color:var(--ink2)}
+.side .ghost:hover{background:var(--base-h)}
 .quota{display:grid;gap:var(--s1);padding:var(--s2);font-size:var(--f-s);color:var(--ink2)}
 .qp{font-weight:700;color:var(--ink);margin-top:var(--s2)}
 .qp:first-child{margin-top:0}
 .q{gap:var(--s2)}
+.q .meter{background:var(--base-track);box-shadow:inset 0 0 0 1px var(--base-line)}
 .q .over>span{background:var(--pop);box-shadow:inset 0 0 0 1px var(--pop-line)}
 .qv{color:var(--ink);font-weight:600}
-.navs{display:flex;gap:var(--s1);padding:var(--s1) 0 0}
-.nav{flex:1;height:28px;justify-content:center;border-radius:var(--rc);font-weight:700;color:var(--ink2)}
-.nav:hover{background:oklch(1 0 0/.35);color:var(--ink)}
-/* ---------- ドキュメント ---------- */
-.sheet{flex:1;min-height:0;display:flex;flex-direction:column}
-.head{gap:var(--s3);padding:var(--s3) var(--s5);box-shadow:0 1px 0 var(--line)}
+.navs{display:flex;gap:var(--s1)}
+.nav{flex:1;height:28px;justify-content:center;border-radius:var(--r2);font-weight:700;color:var(--ink2)}
+.nav:hover{background:var(--base-h);color:var(--ink)}
+/* ---------- 紙 ---------- */
+.sheet{flex:1;min-width:0;display:flex}
+.col{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.head{gap:var(--s3);padding:var(--s3) var(--s3) var(--s2) var(--s5)}
 .head h1{font-size:var(--f-h);font-weight:900;line-height:1.3}
-.tabs{gap:2px;padding:2px;border-radius:var(--rc);background:var(--sky2)}
-.tabs button{height:24px;background:transparent;box-shadow:none;color:var(--ink2);font-weight:700}
-.tabs button[aria-selected=true]{background:var(--paper);color:var(--ink);box-shadow:var(--e1),inset 0 0 0 1px var(--plate-edge)}
-.doc{padding:var(--s4) var(--s5) var(--s5);gap:var(--s3)}
+.tabs{gap:var(--s1)}
+.tabs button{background:transparent;color:var(--ink2)}
+.tabs button:hover{background:var(--sky1)}
+.tabs button[aria-selected=true]{background:var(--sel);color:var(--ink)}
+.doc{padding:var(--s2) var(--s5) 136px;gap:var(--s3);-webkit-mask-image:linear-gradient(transparent,#000 8px,#000 calc(100% - 144px),transparent calc(100% - 112px));mask-image:linear-gradient(transparent,#000 8px,#000 calc(100% - 144px),transparent calc(100% - 112px))}
 .you{background:var(--sky2);border-radius:var(--r2);padding:var(--s3) var(--s4);font-size:var(--f-b);line-height:1.7;font-weight:700}
 .fold{border-radius:var(--r2);overflow:hidden;--ind:calc(var(--s2)*2 + 13px)}
 .fold>summary{gap:var(--s2);height:28px;padding:0 var(--s3) 0 var(--s2);color:var(--ink2)}
@@ -200,7 +214,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 .fold.tool>summary b{font-family:var(--mono);font-weight:600;color:var(--ink)}
 .fold code{font-size:var(--fs)}
 .dur{font-size:var(--f-s);color:var(--ink3)}
-.fold.err{background:var(--pop-soft);box-shadow:inset 0 0 0 1px var(--pop-line)}
+.fold.err{background:var(--pop-soft);box-shadow:inset 0 0 0 1px var(--pop-ring)}
 .fold.err .dur{color:var(--ink);font-weight:600}
 .fold pre{font-size:var(--fs);line-height:1.65;padding:var(--s1) var(--s3) var(--s2) var(--ind);color:var(--ink)}
 .fold pre.diff{padding-inline:0;padding-bottom:var(--s2)}
@@ -215,7 +229,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 .md li::marker{color:var(--ink3)}
 .md a{color:var(--blue-ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px}
 .md :not(pre)>code{font-size:.9em;background:var(--sky1);border-radius:var(--r1);padding:1px var(--s1)}
-.md pre{background:var(--sky1);box-shadow:inset 0 0 0 1px var(--line);border-radius:var(--r2);padding:var(--s3) var(--s4);font-size:var(--fs);line-height:1.65}
+.md pre{background:var(--sky1);border-radius:var(--r2);padding:var(--s3) var(--s4);font-size:var(--fs);line-height:1.65}
 .md blockquote{margin:0;background:var(--sky1);border-radius:var(--r2);padding:var(--s2) var(--s3);font-size:var(--fs);color:var(--ink2)}
 .stats{font-size:var(--fs);line-height:1.5}
 .stats th{font-size:var(--f-s);font-weight:700;color:var(--ink);text-align:left;background:var(--sky2);padding:var(--s1) var(--s3)}
@@ -229,13 +243,15 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 .none{color:var(--ink3);font-size:var(--f-s)}
 .pct{font-size:var(--f-s);color:var(--ink2);width:auto}
 .meta{font-size:var(--f-s);color:var(--ink3)}
-/* ---------- 入力欄 ---------- */
-.composer{padding:var(--s3) var(--s4)}
-.cbox{gap:var(--s2);width:100%}
-.cbox textarea{font-size:var(--f-b);line-height:1.6;padding:0}
+/* ---------- 入力欄 (紙の上に浮く) ---------- */
+/* 紙の角 20 から 8 内側なので 12。中のボタンは 4 内側なので 8 */
+.composer{position:absolute;left:var(--s2);right:var(--s2);bottom:var(--s2);margin-inline:auto;max-width:calc(var(--measure) + var(--s4)*2)}
+.cbox{max-width:none;width:100%}
+.cbox textarea{font-size:var(--f-b);line-height:1.6;padding:var(--s3) var(--s4) var(--s1)}
+.cact{padding:var(--s1) var(--s1) var(--s1) var(--s4);gap:var(--s1)}
 textarea::placeholder,input::placeholder{color:var(--ink3)}
-/* ---------- トレイ ---------- */
-.panel{width:300px;padding:var(--s4)}
+/* ---------- トレイ (紙の右の列) ---------- */
+.panel{width:300px;padding:var(--s4);box-shadow:inset 1px 0 0 var(--line)}
 .fcard{gap:var(--s5)}
 .fcard header b{font-size:var(--f-b);font-weight:900;line-height:1.4}
 .fcard header small{font-family:var(--mono);font-size:var(--f-s);color:var(--ink2)}
@@ -248,11 +264,11 @@ legend{font-weight:700;margin-bottom:var(--s2)}
 .opt small{font-size:var(--f-s);font-weight:500;color:var(--ink2)}
 .opt input{appearance:none;-webkit-appearance:none;width:16px;height:16px;margin:0;border-radius:50%;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line-s)}
 .opt input:checked{box-shadow:inset 0 0 0 5px var(--blue)}
-.opt.rec::after{content:"おすすめ";font-size:var(--f-s);font-weight:700;line-height:16px;padding:0 var(--s2);border-radius:var(--rc);background:var(--pop-soft);color:var(--ink);box-shadow:inset 0 0 0 1px var(--pop-line)}
+.opt.rec::after{content:"おすすめ";font-size:var(--f-s);font-weight:700;line-height:16px;padding:0 var(--s1);border-radius:var(--r1);background:var(--chip);color:var(--ink)}
 input[type=text]{height:32px;margin-top:var(--s1);padding:0 var(--s3);border:0;border-radius:var(--r2);background:var(--paper);box-shadow:inset 0 0 0 1px var(--line-s);outline-offset:1px}
-.fcard footer{gap:var(--s2)}
+.fcard footer{gap:var(--s1)}
 .fcard footer .ghost{padding:0 var(--s2)}
-#p-tasks:not([hidden]){display:flex;flex-direction:column;gap:var(--s1);padding:var(--s2)}
+#p-tasks:not([hidden]){display:flex;flex-direction:column;gap:var(--s1);padding:var(--s3)}
 .task{padding:var(--s2);border-radius:var(--r2)}
 .task:hover{background:var(--sky1)}
 .task.on{background:var(--sel)}
@@ -261,13 +277,15 @@ input[type=text]{height:32px;margin-top:var(--s1);padding:0 var(--s3);border:0;b
 .tt .meter{margin-top:var(--s1);height:4px}
 .task.fin b{font-weight:500;color:var(--ink2)}.task.fin small{color:var(--ink3)}
 .task.err small::after{content:"";display:inline-block;width:8px;height:8px;margin-left:var(--s1);border-radius:50%;background:var(--pop);box-shadow:0 0 0 1px var(--pop-line)}
-.abar{padding:var(--s2);gap:var(--s1);box-shadow:-1px 0 0 var(--line)}
-.abar button{width:32px;height:32px;padding:0;border-radius:var(--r2);background:transparent;box-shadow:none;color:var(--ink2);font-size:var(--f-b)}
-.abar button[aria-selected=true]{background:var(--sel);color:var(--ink)}
+/* 右の縦の列も壁紙の上 */
+.abar{gap:var(--s1)}
+.abar button{width:32px;height:32px;padding:0;background:transparent;color:var(--ink2);font-size:var(--f-b)}
+.abar button:hover{background:var(--base-h)}
+.abar button[aria-selected=true]{background:var(--raised);color:var(--ink);box-shadow:var(--e1),inset 0 0 0 1px var(--plate-edge)}
 .abar em{top:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:var(--rc);background:var(--pop);color:var(--pop-ink);box-shadow:0 0 0 1px var(--pop-line);font:700 var(--f-s)/16px var(--mono)}
 /* ---------- モックアップの切り替え ---------- */
-.mock{border:0;border-radius:var(--rc);background:var(--raised);box-shadow:var(--e3);padding:var(--s1) var(--s2);left:50%;transform:translateX(-50%)}
-.mock button{height:20px;box-shadow:none}
+.mock{border:0;border-radius:var(--r3);background:var(--float);box-shadow:var(--e3);padding:var(--s1) var(--s2);left:50%;transform:translateX(-50%)}
+.mock button{height:20px;border-radius:var(--r2)}
 .hues.pops button{background:oklch(var(--bp))}
 </style>
 </head>
@@ -302,6 +320,7 @@ input[type=text]{height:32px;margin-top:var(--s1);padding:0 var(--s3);border:0;b
 
 <main>
   <div class="sheet">
+  <div class="col">
   <header class="head">
     <h1>Selfupgrade</h1>
     <span class="tag">claude-opus-4　high</span>
@@ -360,14 +379,11 @@ PUT 412.=412:
     <details class="fold sys"><summary><svg class="i mk"><use href="#i-chev"/></svg><span class="el">タスク #92 の報告</span><span class="dur">14:35</span></summary></details>
   </div>
 
-  </div>
   <div class="composer"><div class="cbox">
     <textarea rows="2" placeholder="Ctrl+Enter で送信"></textarea>
     <div class="cact"><span class="tag">文脈 31%</span><div class="grow"></div><button class="ghost">止める</button><button class="primary">送信</button></div>
   </div></div>
-</main>
-
-<aside class="tray">
+  </div>
   <div class="panel" id="p-forms">
     <form class="fcard" onsubmit="return false">
       <header><b>デザインテーマの方向</b><small>タスク #92</small></header>
@@ -391,6 +407,10 @@ PUT 412.=412:
     <a class="task fin"><span class="tt"><b>#89　統計のプロジェクト別の表</b><small>Selfupgrade　完了　$1.82</small></span></a>
     <a class="task fin"><span class="tt"><b>#88　用語集の見直し</b><small>翻訳　完了　$0.36</small></span></a>
   </div>
+  </div>
+</main>
+
+<aside class="tray">
   <div class="abar" role="tablist" aria-orientation="vertical">
     <button role="tab" aria-selected="false" data-p="p-tasks" title="タスク"><svg class="i"><use href="#i-list"/></svg></button>
     <button role="tab" aria-selected="true" data-p="p-forms" title="回答フォーム"><svg class="i"><use href="#i-form"/></svg><em>1</em></button>
@@ -418,7 +438,6 @@ W.onclick=()=>setW(!R.dataset.wall);
 function setP(v){const [l,c,p]=v.split(/[ _]/);R.style.setProperty('--pl',l);R.style.setProperty('--pc',c);R.style.setProperty('--ph',p);}
 const pm=h.match(/pop([\d.]+_[\d.]+_\d+)/);if(pm)setP(pm[1]);
 document.querySelectorAll('.mock [data-p]').forEach(b=>b.onclick=()=>setP(b.dataset.p));
-if(h.includes('sidelight'))R.dataset.side='light';
 const hm=h.match(/hue(\d+)/);if(hm)R.style.setProperty('--h',hm[1]);
 const dm=h.match(/dim(\d+)/);if(dm)R.style.setProperty('--dim',dm[1]+'%');
 document.querySelector('.mock [data-d]').oninput=e=>R.style.setProperty('--dim',e.target.value+'%');
