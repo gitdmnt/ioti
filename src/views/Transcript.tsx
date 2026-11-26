@@ -119,6 +119,20 @@ export function ThreadLog({ threadId }: { threadId: number }) {
     return () => void un.then((u) => u());
   }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Tool groups span messages and the live turn, which render apart, so they are marked on the DOM after each change
+  // (the joined rows shrink the log, so follow the bottom again).
+  useEffect(() => {
+    const el = log.current!;
+    const mark = () => {
+      markToolGroups(el);
+      toBottom();
+    };
+    mark();
+    const mo = new MutationObserver(mark);
+    mo.observe(el, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const loadOlder = () =>
     attempt(async () => {
       const r = await api.threadEvents(threadId, rows[0]?.id ?? null, 200);
@@ -178,6 +192,27 @@ export function ThreadLog({ threadId }: { threadId: number }) {
       {live && <LiveTurn buf={liveBuf} tick={liveTick} onGrow={toBottom} />}
     </div>
   );
+}
+
+/** Marks each run of tool and thinking blocks that holds a tool as one group: `data-group` first, middle or last on its
+ *  rows (App.css joins them). Blocks are the children of `.chat-log` and of its `.turn`s; anything else ends a run. */
+function markToolGroups(log: HTMLElement) {
+  const runs: HTMLElement[][] = [[]];
+  for (const child of log.children) {
+    for (const el of child.classList.contains("turn") ? child.children : [child]) {
+      if (el.matches(".block.tool, .block.thinking")) runs[runs.length - 1].push(el as HTMLElement);
+      else if (runs[runs.length - 1].length) runs.push([]);
+    }
+  }
+  for (const run of runs) {
+    const grouped = run.length > 1 && run.some((e) => e.classList.contains("tool"));
+    run.forEach((e, i) => {
+      const g = !grouped ? undefined : i === 0 ? "first" : i === run.length - 1 ? "last" : "middle";
+      if (e.dataset.group === g) return;
+      if (g) e.dataset.group = g;
+      else delete e.dataset.group;
+    });
+  }
 }
 
 /** The in-flight model turn. ThreadLog collects the deltas into `buf` (so none are lost before this mounts);
