@@ -202,7 +202,7 @@ function LiveTurn({ buf, tick, onGrow }: { buf: { current: LivePart[] }; tick: {
   useLayoutEffect(onGrow, [parts]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="turn live">
-      {parts.filter(Boolean).map((p, i) =>
+      {parts.filter((p) => p && (p.kind !== "text" || p.text.trim())).map((p, i) =>
         p.kind === "text" ? <Md key={i} text={closeStreamingMd(p.text)} />
           : p.kind === "thinking" ? <Thinking key={i} text={p.text} label={t.transcript.thinkingLive} />
           : <ToolBlock key={i} name={p.name ?? "tool"} rawArgs={p.text} running />,
@@ -263,7 +263,8 @@ function AssistantView({ msg, results }: { msg: Assistant; results: Map<string, 
 function ContentView({ c }: { c: Content }) {
   switch (c.type) {
     case "text":
-      return <Md text={c.text} />;
+      // A blank text part would sit between two tool blocks as an empty row and split their group.
+      return c.text.trim() ? <Md text={c.text} /> : null;
     case "thinking":
       return <Thinking text={c.thinking} label={c.redacted ? t.transcript.thinkingRedacted : t.transcript.thinking} />;
     case "image":
