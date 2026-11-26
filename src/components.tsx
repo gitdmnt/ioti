@@ -131,13 +131,15 @@ function nameHue(name: string) {
   return h;
 }
 
+/** `size`: px at the default text size; it follows the text size (App.css --fz) down to 16px. */
 export function Avatar({ avatar, name, status, size = 32 }: { avatar: string; name: string; status?: BotStatus; size?: number }) {
   const badge = status && STATUS_ICON[status];
   const img = isImageAvatar(avatar);
+  const side = `max(16px, calc(${size}px * var(--fz)))`;
   return (
     <span
       className={`avatar ${status ?? ""}`}
-      style={{ width: size, height: size, fontSize: size * 0.4, background: img ? undefined : `oklch(var(--av-l) var(--av-c) ${nameHue(name)})` }}
+      style={{ width: side, height: side, fontSize: `calc(${side} * 0.4)`, background: img ? undefined : `oklch(var(--av-l) var(--av-c) ${nameHue(name)})` }}
       title={status ? `${name}${t.common.sep}${t.botStatus[status]}` : name}
     >
       {img ? <img src={avatar} alt="" draggable={false} /> : initials(name)}

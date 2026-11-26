@@ -7,8 +7,16 @@ test("parseAppearance falls back to defaults and clamps", () => {
   expect(parseAppearance(JSON.stringify({ hue: 999, dim: -5, wall: "x", blur: "no", ui: 3 }))).toEqual({ ...DEFAULT_APPEARANCE, hue: 360, dim: 0 });
   expect(parseAppearance(JSON.stringify({ wall: "custom", sample: [[1, 2, 3]] })).sample).toEqual([[1, 2, 3]]);
   expect(parseAppearance(JSON.stringify({ sample: [[1, 2]] })).sample).toBeUndefined();
-  expect(parseAppearance(JSON.stringify({ scale: 1.3 })).scale).toBe(1.3);
-  expect(parseAppearance(JSON.stringify({ scale: 0.8 })).scale).toBe(1);
+  expect(parseAppearance(JSON.stringify({ size: 8.3 })).size).toBe(8.5);
+  expect(parseAppearance(JSON.stringify({ size: 2 })).size).toBe(4);
+  expect(parseAppearance(JSON.stringify({ size: 40 })).size).toBe(32);
+  expect(parseAppearance(JSON.stringify({ size: "9" })).size).toBe(14);
+});
+
+test("parseAppearance turns the old size factor into pt", () => {
+  expect([1, 1.15, 1.3, 1.5].map((scale) => parseAppearance(JSON.stringify({ scale })).size)).toEqual([14, 16, 18, 21]);
+  expect(parseAppearance(JSON.stringify({ scale: 1.3, size: 10 })).size).toBe(10);
+  expect(parseAppearance(JSON.stringify({ scale: 1.3 }))).not.toHaveProperty("scale");
 });
 
 test("fontStack quotes names and drops CSS syntax", () => {

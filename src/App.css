@@ -9,11 +9,11 @@
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   /* corners: small parts, standalone parts, containers of r2 parts (8+4), containers of r3 parts (12+8), round */
   --r1: 4px; --r2: 8px; --r3: 12px; --r4: 20px; --rc: 999px;
-  /* text size factor (Settings › appearance, 1 to 1.5): multiplies the type scale and what is sized by the text
-     (control heights, the line measure); spacing, corners and column widths stay */
+  /* text size factor (Settings › appearance: the chosen body size / 14px, 4/14 to 32/14): multiplies the type scale and
+     what is sized by the text (control heights, the line measure); spacing, corners and column widths stay */
   --fz: 1;
-  /* control heights */
-  --h-sm: calc(20px * var(--fz)); --h-ctl: calc(28px * var(--fz)); --h-in: calc(32px * var(--fz)); --h-row: calc(48px * var(--fz));
+  /* control heights; the floors keep small text clickable */
+  --h-sm: max(16px, calc(20px * var(--fz))); --h-ctl: max(20px, calc(28px * var(--fz))); --h-in: max(22px, calc(32px * var(--fz))); --h-row: max(28px, calc(48px * var(--fz)));
   /* type */
   --ui: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif;
   --mono: "M PLUS 1 Code", "SF Mono", Menlo, monospace;
@@ -207,6 +207,12 @@ input[type="checkbox"]:checked::after { content: ""; display: block; width: 8px;
 input[type="range"] { appearance: auto; min-height: 0; padding: 0; box-shadow: none; background: transparent; accent-color: var(--data); }
 input[type="color"] { padding: 2px; width: var(--h-in); }
 input[type="file"] { box-shadow: none; background: transparent; padding: 0; }
+/* a number with its unit inside one field */
+.unit-field { display: inline-flex; align-items: center; height: var(--h-in); padding-right: var(--s3); border-radius: var(--r2); background: var(--field); box-shadow: inset 0 0 0 1px var(--field-line); color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.unit-field:focus-within { outline: 2px solid var(--focus); outline-offset: -1px; }
+.unit-field > input { width: 7ch; min-height: 0; height: 100%; padding: 0 var(--s1) 0 var(--s3); background: transparent; box-shadow: none; color: var(--fg); text-align: right; font: inherit; appearance: textfield; }
+.unit-field > input:focus { outline: none; }
+.unit-field > input::-webkit-inner-spin-button { display: none; }
 :is(input, textarea, select, button, a, [tabindex]):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 :is(input, textarea, select):focus { outline: 2px solid var(--focus); outline-offset: -1px; }
 button { cursor: pointer; height: var(--h-ctl); padding: 0 var(--s3); background: var(--tint); font-weight: var(--w-strong); display: inline-flex; align-items: center; justify-content: center; gap: var(--s1); white-space: nowrap; flex-shrink: 0; transition: transform var(--t-fast), background-color var(--t-fast); }
@@ -412,7 +418,7 @@ select[multiple] { min-height: 92px; padding: var(--s1); }
 .activity-bar [role="tab"] { position: relative; width: var(--h-in); height: var(--h-in); padding: 0; background: transparent; color: var(--muted); font-size: var(--f-b); }
 .activity-bar [role="tab"]:hover { background: var(--fill); color: var(--fg); }
 .activity-bar [role="tab"][aria-selected="true"] { background: var(--sel); color: var(--fg); box-shadow: var(--e1), inset 0 0 0 1px var(--plate-edge); }
-.tab-badge { display: inline-block; min-width: 16px; height: 16px; padding: 0 4px; margin-left: var(--s1); border-radius: var(--rc); background: var(--now); color: var(--pop-ink); box-shadow: 0 0 0 1px var(--pop-line); font: var(--w-strong) var(--f-s) / 16px var(--mono); text-align: center; font-variant-numeric: tabular-nums; }
+.tab-badge { --bh: max(16px, calc(16px * var(--fz))); display: inline-block; min-width: var(--bh); height: var(--bh); padding: 0 4px; margin-left: var(--s1); border-radius: var(--rc); background: var(--now); color: var(--pop-ink); box-shadow: 0 0 0 1px var(--pop-line); font: var(--w-strong) var(--f-s) / var(--bh) var(--mono); text-align: center; font-variant-numeric: tabular-nums; }
 .activity-bar .tab-badge { position: absolute; top: -4px; right: -4px; margin: 0; }
 .tab-badge.quiet { background: var(--paper); color: var(--muted); box-shadow: 0 0 0 1px var(--base-line); }
 /* Answer forms: flat in the tray (a hairline between forms, no box in a box). Questions stand apart by space;
@@ -440,7 +446,7 @@ select[multiple] { min-height: 92px; padding: var(--s1); }
 .form-card .option { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--s2); align-items: center; padding: var(--s2); border-radius: var(--r2); color: var(--fg); font-weight: var(--w-strong); cursor: pointer; }
 .form-card .option:hover { background: var(--fill); }
 .form-card .option:has(input:checked) { background: var(--sel); box-shadow: var(--e1), inset 0 0 0 1px var(--plate-edge); }
-.form-card .option.recommended::after { content: attr(title); grid-row: 1; grid-column: 3; font-size: var(--f-s); line-height: 16px; padding: 0 var(--s1); border-radius: var(--r1); background: var(--chip); }
+.form-card .option.recommended::after { content: attr(title); grid-row: 1; grid-column: 3; font-size: var(--f-s); line-height: calc(16px * var(--fz)); padding: 0 var(--s1); border-radius: var(--r1); background: var(--chip); }
 .form-card .option small { grid-column: 2 / -1; color: var(--muted); }
 .task-row { display: flex; gap: var(--s2); align-items: flex-start; padding: var(--s2); border-radius: var(--r2); cursor: pointer; }
 .task-row:hover { background: var(--fill); }

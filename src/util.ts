@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onCoreEvent, type CoreEvent } from "./api";
-import { DEFAULT_APPEARANCE, fontStack, parseAppearance, veilAlpha, type Appearance, type RGB } from "./appearance";
+import { BODY_PT, DEFAULT_APPEARANCE, fontStack, parseAppearance, veilAlpha, type Appearance, type RGB } from "./appearance";
 import { locale, t } from "./i18n";
 
 // Number and date formats follow the UI language (`locale` is a live binding, read at call time).
@@ -93,7 +93,7 @@ function applyTheme() {
   set("--h", a.hue === DEFAULT_APPEARANCE.hue ? null : String(a.hue));
   set("--ph", a.accent === DEFAULT_APPEARANCE.accent ? null : String(a.accent));
   set("--dim", a.dim ? `${a.dim}%` : null);
-  set("--fz", a.scale === DEFAULT_APPEARANCE.scale ? null : String(a.scale));
+  set("--fz", a.size === BODY_PT ? null : String(a.size / BODY_PT));
   set("--ui", fontStack(a.ui) ? `${fontStack(a.ui)}, "Zen Maru Gothic", "Hiragino Maru Gothic ProN", sans-serif` : null);
   set("--mono", fontStack(a.mono) ? `${fontStack(a.mono)}, "M PLUS 1 Code", Menlo, monospace` : null);
   if (a.blur) delete root.dataset.blur;

@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { api, type Model, type NotificationKind } from "../api";
 import { FontPicker, Icon, ModelPicker, Table, useUi } from "../components";
 import { LANG_KEY, LANGS, langPref, setLangPref, t, type LangPref } from "../i18n";
 import { clearFocusLog, focusLogEnabled, focusLogText, onFocusLog, readFocusLog } from "../focuslog";
 import { appearance, attempt, fmtTime, fmtUsd, setAppearance, setThemePref, setWallpaperFile, themePref, useAsync, type ThemePref } from "../util";
-import { DEFAULT_APPEARANCE, TEXT_SCALES, type Appearance as Look } from "../appearance";
+import { DEFAULT_APPEARANCE, TEXT_MAX, TEXT_MIN, textSize, type Appearance as Look } from "../appearance";
 import { UserMdEditor } from "./Persona";
 import { ProjectsSettings } from "./Projects";
 import { SkillsSettings } from "./Skills";
@@ -388,6 +388,42 @@ function Telemetry() {
 }
 
 // ---------- appearance ----------
+/** The body text size: a slider and a pt field that follow each other. Both take half points (dragging, typing);
+ *  the arrow keys step by whole points. The field commits each value in range as it is typed, the rest on Enter or blur. */
+function TextSize({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  /** What is typed in the field while it differs from the value; null = the field shows the value. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const keys = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") return settle();
+    const up = e.key === "ArrowUp" || e.key === "ArrowRight";
+    if (!up && e.key !== "ArrowDown" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    setDraft(null);
+    onChange(textSize(up ? Math.floor(value) + 1 : Math.ceil(value) - 1)!);
+  };
+  const type = (s: string) => {
+    setDraft(s);
+    const n = Number(s);
+    if (s.trim() && n >= TEXT_MIN && n <= TEXT_MAX) onChange(textSize(n)!);
+  };
+  /** Out of range or half typed: the nearest size in range, or the current one back. */
+  const settle = () => {
+    const n = Number(draft);
+    if (draft?.trim() && Number.isFinite(n)) onChange(textSize(n)!);
+    setDraft(null);
+  };
+  return (
+    <label>{t.settings.textSize}
+      <div className="row">
+        <input type="range" className="grow" min={TEXT_MIN} max={TEXT_MAX} step={0.5} value={value} onKeyDown={keys} onChange={(e) => onChange(+e.target.value)} />
+        <span className="unit-field">
+          <input type="number" min={TEXT_MIN} max={TEXT_MAX} step={0.5} value={draft ?? value} aria-label={t.settings.textSize} onKeyDown={keys} onChange={(e) => type(e.target.value)} onBlur={settle} />pt
+        </span>
+      </div>
+    </label>
+  );
+}
+
 const HUES = [240, 200, 160, 110, 45, 5, 320, 280];
 const ACCENTS = [80, 45, 20, 350, 150, 190];
 function Appearance() {
@@ -446,13 +482,7 @@ function Appearance() {
       </div>
       <div className="card form">
         <h4>{t.settings.fonts}</h4>
-        <div className="field">{t.settings.textSize}
-          <div className="tabs" role="tablist" aria-label={t.settings.textSize}>
-            {TEXT_SCALES.map((k) => (
-              <button key={k} role="tab" aria-selected={look.scale === k} onClick={() => change({ scale: k })}>{Math.round(k * 100)}%</button>
-            ))}
-          </div>
-        </div>
+        <TextSize value={look.size} onChange={(size) => change({ size })} />
         <div className="grid2">
           <label>{t.settings.fontUi}<FontPicker value={look.ui} label={t.settings.fontUi} onChange={(ui) => change({ ui })} /></label>
           <label>{t.settings.fontMono}<FontPicker mono value={look.mono} label={t.settings.fontMono} onChange={(mono) => change({ mono })} /></label>
