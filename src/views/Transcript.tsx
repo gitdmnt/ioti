@@ -6,7 +6,7 @@ import { acceptSlash, rankSlash, slashQuery, splitSkillInvocation } from "../sla
 import { composerKey } from "../sendKey";
 import { Avatar, Icon, useUi } from "../components";
 import { t } from "../i18n";
-import { localImagePath } from "../images";
+import { imageUrlTransform, localImagePath } from "../images";
 import { remarkEmbeds } from "../embeds";
 import { noteOf } from "../forms";
 import { ReportCard } from "./Forms";
@@ -23,7 +23,7 @@ interface LivePart { kind: "text" | "thinking" | "tool"; text: string; name?: st
 export const Md = memo(function Md({ text, embeds = false }: { text: string; embeds?: boolean }) {
   return (
     <div className="md">
-      <Markdown remarkPlugins={embeds ? WITH_EMBEDS : PLAIN} components={embeds ? EMBED_COMPONENTS : COMPONENTS}>
+      <Markdown remarkPlugins={embeds ? WITH_EMBEDS : PLAIN} components={embeds ? EMBED_COMPONENTS : COMPONENTS} urlTransform={imageUrlTransform}>
         {text}
       </Markdown>
     </div>
