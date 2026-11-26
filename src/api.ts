@@ -282,6 +282,7 @@ export interface SkillProjectSwitch { id: number; name: string; repo_autofix: bo
 export interface SkillEntry {
   id: number; kind: SkillKind; scope_kind: "project" | "bot" | "all"; scope_id: number | null; name: string; dir: string; description: string;
   hide: boolean; problem: string | null; missing_at: number | null; state: "active" | "stale" | "archived"; disabled: boolean; locked: boolean;
+  patch_count: number; updated_at: number | null; created_task: number | null;
   read_count: number; last_read_at: number | null; shadowed_by: number | null; overridden_by: number[];
   pinned: boolean; archived_at: number | null; archive_reason: string | null; origin_dir: string | null;
   /** Days a task ran where the skill is seen since it was last read (design-skills 8.2); null when the clock does not run. */
@@ -294,6 +295,12 @@ export interface CurationReport { at: number; dry_run: boolean; group_id: string
 export interface Curation {
   stale_days: number; archive_days: number;
   status: { first_at: number | null; last_at: number | null; last: CurationReport | null };
+}
+/** An external skill directory offered in the skills tab (`core_lib::skills::ExternalDir`). */
+export interface SkillExternalDir { path: string; on: boolean; exists: boolean }
+/** What the skills tab shows besides the rows: external directories, and each bot's list size in its prompt. */
+export interface SkillsSettings {
+  external: SkillExternalDir[]; lock_new_external: boolean; sizes: { bot_id: number; chars: number }[]; list_budget: number;
 }
 
 // ---------- forget ----------
@@ -417,10 +424,17 @@ export const api = {
 
   skillsList: () => invoke<SkillEntry[]>("skills_list"),
   skillSetDisabled: (id: number, disabled: boolean) => invoke<void>("skill_set_disabled", { id, disabled }),
+  skillSetPinned: (id: number, pinned: boolean) => invoke<void>("skill_set_pinned", { id, pinned }),
+  /** The lock (design-skills 7.4): no automatic write and no bot's skill_manage. Only set here. */
+  skillSetLocked: (id: number, locked: boolean) => invoke<void>("skill_set_locked", { id, locked }),
+  /** SKILL.md as it is and the other files; not counted as a read. */
+  skillPeek: (id: number) => invoke<{ text: string; files: string[] }>("skill_peek", { id }),
+  skillOpen: (id: number) => invoke<void>("skill_open", { id }),
+  skillsSettings: () => invoke<SkillsSettings>("skills_settings"),
+  skillsSetExternal: (path: string, on: boolean) => invoke<void>("skills_set_external", { path, on }),
+  skillsSetLockNewExternal: (on: boolean) => invoke<void>("skills_set_lock_new_external", { on }),
   /** `botId` null = a global skill, every bot sees it; otherwise that bot's own. */
   skillCreate: (botId: number | null, name: string, description: string, body: string) => invoke<void>("skill_create", { botId, name, description, body }),
-  skillSetPinned: (id: number, pinned: boolean) => invoke<void>("skill_set_pinned", { id, pinned }),
-  skillSetLocked: (id: number, locked: boolean) => invoke<void>("skill_set_locked", { id, locked }),
   /** The history, newest first: every skill's, or one skill's. */
   skillsHistory: (skillId: number | null) => invoke<SkillEvent[]>("skills_history", { skillId }),
   skillEventOpen: (eventId: number) => invoke<void>("skill_event_open", { eventId }),

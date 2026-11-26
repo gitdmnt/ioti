@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type CurationReport, type SkillEntry } from "../api";
 import { Icon, Table, useUi } from "../components";
 import { t } from "../i18n";
-import { attempt, fmtTime, fmtUsd, useAsync } from "../util";
+import { attempt, fmtDate, fmtInt, fmtTime, fmtUsd, useAsync } from "../util";
 import { SkillsHistory } from "./SkillsHistory";
 
 const TABS = ["list", "history", "settings"] as const;
@@ -27,13 +27,18 @@ export function SkillsSettings({ onOpenTask }: { onOpenTask?: (taskId: number) =
 /** The user's own skills (global, a bot's, external): the ones 8.4 makes stand out before they are put away. */
 const isUsers = (s: SkillEntry) => s.kind === "shared" || s.kind === "bot" || s.kind === "external";
 
-/** What every bot can use (global) and what one bot has of its own. */
+/** Every skill under who sees it (global, each bot with its managed skills, each project, external). An opened row
+ * has the user's switches (on, pinned, locked), Finder, moving to the global folder ("make it mine" for a managed
+ * one), its SKILL.md and files, and its history. */
 function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
   const ui = useUi();
   const skills = useAsync(api.skillsList, []);
   const bots = useAsync(api.botsList, []);
+  const projects = useAsync(api.projectsList, []);
+  const settings = useAsync(api.skillsSettings, []);
   const curation = useAsync(api.skillsCuration, []);
   const [open, setOpen] = useState<number | null>(null);
+  const peek = useAsync(() => (open == null ? Promise.resolve(null) : api.skillPeek(open).catch(() => null)), [open]);
   const [shown, setShown] = useState<string | null>(null);
   const [form, setForm] = useState({ bot: "", name: "", description: "", body: "" });
   const all = skills.data ?? [];
@@ -42,6 +47,7 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
   const soon = rows.filter((s) => s.state === "stale" && isUsers(s) && !s.pinned && !s.locked && !s.disabled);
   const byId = new Map(all.map((s) => [s.id, s]));
   const botName = (id: number | null) => bots.data?.find((b) => b.id === id)?.name ?? `#${id}`;
+  const projectName = (id: number | null) => projects.data?.find((p) => p.id === id)?.name ?? `#${id}`;
   const where = (s: SkillEntry) =>
     s.kind === "shared" ? t.skills.scopeGlobal : s.kind === "external" ? t.skills.scopeExternal : s.kind === "managed" ? t.skills.scopeManaged
     : s.scope_kind === "bot" ? t.skills.scopeBot(botName(s.scope_id)) : s.scope_kind === "project" ? t.skills.scopeRepo(s.scope_id) : t.skills.scopeGlobal;
@@ -53,8 +59,9 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
     else out.push(s.disabled ? t.skills.stateOff : t.skills.stateOn);
     if (s.pinned) out.push(t.skills.statePinned);
     if (s.locked) out.push(t.skills.stateLocked);
+    if (s.patch_count > 0 && s.updated_at != null) out.push(t.skills.statePatched(s.patch_count, fmtDate(s.updated_at)));
     for (const id of s.overridden_by) { const o = byId.get(id); if (o) out.push(t.skills.stateOverridden(where(o))); }
-    return <>{out.join(" / ")}{s.state === "stale" && <> / {stale(s)}</>}</>;
+    return <span className="small cell-wrap">{out.join(" / ")}{s.state === "stale" && <> / {stale(s)}</>}</span>;
   };
   // 8.4: a repository skill is only "unused"; the user's skills (external ones too) that will be or would be put away
   // stand out; the rest stay grey.
@@ -66,15 +73,57 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
     if (s.kind === "managed") return <span className="muted">{t.skills.staleLeft(left(s))}</span>;
     return <b className="attention">{t.skills.staleLeft(left(s))}</b>;
   };
-  const act = (f: () => Promise<unknown>) => attempt(async () => { await f(); skills.reload(); }, ui.error);
+  // Headings by who sees the skill (10.1): global, each bot (its own and its managed ones), each project, external.
+  const groups: { key: string; title: string; rows: SkillEntry[] }[] = [];
+  const group = (key: string, title: string, s: SkillEntry) => {
+    const g = groups.find((x) => x.key === key) ?? groups[groups.push({ key, title, rows: [] }) - 1];
+    g.rows.push(s);
+  };
+  const order = (s: SkillEntry) => (s.kind === "shared" ? 0 : s.kind === "external" ? 3 : s.scope_kind === "bot" ? 1 : 2);
+  for (const s of [...rows].sort((a, b) => order(a) - order(b) || (a.scope_id ?? 0) - (b.scope_id ?? 0))) {
+    if (s.kind === "shared") group("shared", t.skills.scopeGlobal, s);
+    else if (s.kind === "external") group("external", t.skills.scopeExternal, s);
+    else if (s.scope_kind === "bot") group(`bot-${s.scope_id}`, t.skills.groupBot(botName(s.scope_id)), s);
+    else group(`project-${s.scope_id}`, t.skills.groupProject(projectName(s.scope_id)), s);
+  }
+  const reload = () => { skills.reload(); settings.reload(); peek.reload(); };
+  const act = (f: () => Promise<unknown>) => attempt(async () => { await f(); reload(); }, ui.error);
   const purge = (s: SkillEntry) => attempt(async () => {
     if (await ui.ask(t.skills.confirmPurge(s.name))) act(() => api.skillPurge(s.id));
   }, ui.error);
   const create = () => attempt(async () => {
     await api.skillCreate(form.bot === "" ? null : Number(form.bot), form.name, form.description, form.body);
     setForm({ ...form, name: "", description: "", body: "" });
-    skills.reload();
+    reload();
   }, ui.error);
+  const toMove = async (s: SkillEntry) => {
+    if (await ui.ask(s.kind === "managed" ? t.skills.confirmMakeMine(s.name) : t.skills.confirmMove(s.name))) act(() => api.skillMoveToShared(s.id));
+  };
+  const cfg = settings.data;
+
+  const panel = (s: SkillEntry) => (
+    <div className="card">
+      <div className="row">
+        <h4 className="grow">{s.name}</h4>
+        <button className="ghost small" onClick={() => attempt(() => api.skillOpen(s.id), ui.error)}><Icon name="folder" /> {t.skills.openFolder}</button>
+        {(s.kind === "bot" || s.kind === "managed") && !s.problem && s.missing_at == null && (
+          <button className="ghost small" onClick={() => toMove(s)}>{s.kind === "managed" ? t.skills.makeMine : t.skills.moveToGlobal}</button>
+        )}
+      </div>
+      <div className="row">
+        {!s.problem && <label className="check"><input type="checkbox" checked={!s.disabled} onChange={() => act(() => api.skillSetDisabled(s.id, !s.disabled))} /> {t.skills.switchOn}</label>}
+        <label className="check" title={t.skills.switchPinnedHint}><input type="checkbox" checked={s.pinned} onChange={() => act(() => api.skillSetPinned(s.id, !s.pinned))} /> {t.skills.switchPinned}</label>
+        <label className="check" title={t.skills.switchLockedHint}><input type="checkbox" checked={s.locked} onChange={() => act(() => api.skillSetLocked(s.id, !s.locked))} /> {t.skills.switchLocked}</label>
+      </div>
+      <p className="muted small mono">{s.dir}</p>
+      {peek.data && <div className="md"><pre className="small">{peek.data.text}</pre></div>}
+      {peek.data && peek.data.files.length > 0 && (
+        <p className="small"><b>{t.skills.files}</b> <span className="mono">{peek.data.files.join(", ")}</span></p>
+      )}
+      <h4>{t.skills.history}</h4>
+      <SkillsHistory key={s.id} skillId={s.id} onChanged={reload} onOpenTask={onOpenTask} />
+    </div>
+  );
 
   return (
     <>
@@ -96,53 +145,32 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
         <div className="row">
           <b className="grow">{t.skills.globalFolder}{shown && <span className="muted small"> {shown}</span>}</b>
           <button onClick={() => attempt(async () => setShown(await api.skillsOpenGlobal()), ui.error)}><Icon name="folder" /> {t.skills.openFolder}</button>
-          <button className="ghost" onClick={() => skills.reload()}><Icon name="refresh" /> {t.skills.rescan}</button>
+          <button className="ghost" onClick={reload}><Icon name="refresh" /> {t.skills.rescan}</button>
         </div>
         <p className="muted small">{t.skills.rescanHint}</p>
+        {cfg && cfg.sizes.length > 0 && (
+          <p className="small"><b>{t.skills.promptSizes}</b>{" "}
+            {cfg.sizes.map((z) => t.skills.promptSize(botName(z.bot_id), fmtInt(z.chars), Math.round((z.chars / cfg.list_budget) * 100))).join(t.skills.listSep)}
+          </p>
+        )}
       </div>
-      <div className="card form">
-        <h4>{t.skills.newSkill}</h4>
-        <div className="row">
-          <label>{t.skills.where}
-            <select value={form.bot} onChange={(e) => setForm({ ...form, bot: e.target.value })}>
-              <option value="">{t.skills.whereGlobal}</option>
-              {bots.data?.map((b) => <option key={b.id} value={b.id}>{t.skills.whereBot(b.name)}</option>)}
-            </select>
-          </label>
-          <label>{t.skills.name}<input placeholder={t.skills.namePlaceholder} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+      {skills.error && <div className="error">{skills.error}</div>}
+      {groups.length === 0 && <div className="card"><p className="muted">{t.skills.empty}</p></div>}
+      {groups.map((g) => (
+        <div key={g.key}>
+          <div className="card">
+            <h4>{g.title}</h4>
+            <Table rows={g.rows} onRow={(s) => setOpen(open === s.id ? null : s.id)} rowClass={(s) => (s.id === open ? "selected" : "")} cols={[
+              { h: t.skills.colName, mono: true, f: (s) => <><b>{s.name}</b>{s.kind === "managed" && <span className="muted small"> {t.skills.managedTag}</span>}</> },
+              { h: t.skills.colDescription, f: (s) => <span className="small cell-wrap">{s.description}</span> },
+              { h: t.skills.colReads, num: true, f: (s) => s.read_count },
+              { h: t.skills.colLast, mono: true, f: (s) => (s.last_read_at ? fmtDate(s.last_read_at) : "") },
+              { h: t.skills.colState, f: state },
+            ]} />
+          </div>
+          {g.rows.some((s) => s.id === open) && panel(byId.get(open!)!)}
         </div>
-        <label>{t.skills.description}<input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
-        <label>{t.skills.body}<textarea rows={6} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} /></label>
-        <div className="row"><button disabled={!form.name || !form.description || !form.body.trim()} onClick={create}><Icon name="plus" /> {t.skills.create}</button></div>
-      </div>
-      <div className="card">
-        {skills.error && <div className="error">{skills.error}</div>}
-        <Table rows={rows} empty={t.skills.empty} cols={[
-          { h: t.skills.colName, f: (s) => <b>{s.name}</b> },
-          { h: t.skills.colDescription, f: (s) => <span className="small">{s.description}</span> },
-          { h: t.skills.colWhere, f: where },
-          { h: t.skills.colReads, num: true, f: (s) => s.read_count },
-          { h: t.skills.colLast, f: (s) => (s.last_read_at ? fmtTime(s.last_read_at) : "") },
-          { h: t.skills.colState, f: state },
-          { h: "", f: (s) => (
-            <span className="row">
-              {(s.kind === "shared" || s.kind === "bot") && !s.problem && (
-                <button className="ghost small" onClick={() => act(() => api.skillSetDisabled(s.id, !s.disabled))}>{s.disabled ? t.skills.turnOn : t.skills.turnOff}</button>
-              )}
-              <button className="ghost small" onClick={() => setOpen(open === s.id ? null : s.id)}>{t.skills.history}</button>
-              {s.kind === "bot" && !s.problem && s.missing_at == null && (
-                <button className="ghost small" onClick={async () => { if (await ui.ask(t.skills.confirmMove(s.name))) act(() => api.skillMoveToShared(s.id)); }}>{t.skills.moveToGlobal}</button>
-              )}
-            </span>
-          ) },
-        ]} />
-      </div>
-      {open != null && (
-        <>
-          <h4>{t.skills.history}: {byId.get(open)?.name}</h4>
-          <SkillsHistory key={open} skillId={open} onChanged={skills.reload} onOpenTask={onOpenTask} />
-        </>
-      )}
+      ))}
       {archived.length > 0 && (
         <details className="card">
           <summary><b>{t.skills.archivedTitle(archived.length)}</b></summary>
@@ -160,7 +188,47 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
           ]} />
         </details>
       )}
+      <div className="card form">
+        <h4>{t.skills.newSkill}</h4>
+        <div className="row">
+          <label>{t.skills.where}
+            <select value={form.bot} onChange={(e) => setForm({ ...form, bot: e.target.value })}>
+              <option value="">{t.skills.whereGlobal}</option>
+              {bots.data?.map((b) => <option key={b.id} value={b.id}>{t.skills.whereBot(b.name)}</option>)}
+            </select>
+          </label>
+          <label>{t.skills.name}<input placeholder={t.skills.namePlaceholder} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+        </div>
+        <label>{t.skills.description}<input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
+        <label>{t.skills.body}<textarea rows={6} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} /></label>
+        <div className="row"><button disabled={!form.name || !form.description || !form.body.trim()} onClick={create}><Icon name="plus" /> {t.skills.create}</button></div>
+      </div>
     </>
+  );
+}
+
+/** The external folders read (10.1), each on or off, and whether a newly found external skill starts locked. */
+function ExternalDirs() {
+  const ui = useUi();
+  const settings = useAsync(api.skillsSettings, []);
+  const cfg = settings.data;
+  const act = (f: () => Promise<unknown>) => attempt(async () => { await f(); settings.reload(); }, ui.error);
+  return (
+    <div className="card">
+      <h4>{t.skills.externalDirs}</h4>
+      {settings.error && <div className="error">{settings.error}</div>}
+      {cfg?.external.map((d) => (
+        <label key={d.path} className="check">
+          <input type="checkbox" checked={d.on} onChange={() => act(() => api.skillsSetExternal(d.path, !d.on))} />
+          <span className="mono">{d.path}</span>{!d.exists && <span className="muted small">{t.skills.externalMissing}</span>}
+        </label>
+      ))}
+      {cfg && (
+        <label className="check">
+          <input type="checkbox" checked={cfg.lock_new_external} onChange={() => act(() => api.skillsSetLockNewExternal(!cfg.lock_new_external))} /> {t.skills.lockNewExternal}
+        </label>
+      )}
+    </div>
   );
 }
 
@@ -176,6 +244,7 @@ function SkillsOptions() {
 
   return (
     <>
+      <ExternalDirs />
       <Curation />
       <div className="card form">
         <h4>{t.skills.reviewTitle}</h4>

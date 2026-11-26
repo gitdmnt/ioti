@@ -257,6 +257,7 @@ button.small { height: var(--h-sm); padding: 0 var(--s2); border-radius: var(--r
 .narrow { width: 72px; }
 .narrow-ish { width: 132px; }
 .nowrap { white-space: nowrap; }
+td .cell-wrap { white-space: normal; }
 .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .num, .mono, td.num, th.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
@@ -658,6 +659,7 @@ th:last-child { border-radius: 0 var(--r2) var(--r2) 0; }
 td.num, th.num { text-align: right; }
 tr.clickable { cursor: pointer; }
 tr.clickable:hover { background: var(--fill); }
+tr.selected { background: var(--sel); }
 /* The detail drawer floats over the window (height 3), 8 from its edges. */
 .drawer > * { flex-shrink: 0; }
 .drawer { position: fixed; right: var(--gap); top: var(--gap); bottom: var(--gap); width: 460px; background: var(--float); border-radius: var(--r4); padding: var(--s4); overflow-y: auto; z-index: 35; box-shadow: var(--e3), inset 0 0 0 1px var(--edge); display: flex; flex-direction: column; gap: var(--s2); }
