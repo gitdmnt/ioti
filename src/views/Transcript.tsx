@@ -7,6 +7,7 @@ import { Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { localImagePath } from "../images";
 import { attempt, errText, fmtTime, fmtUsd, useCoreEvent } from "../util";
+import { headEdge, tailEdge, toolGroups, type Group, type Kind } from "../toolGroups";
 
 type Assistant = Extract<Message, { role: "assistant" }>;
 type ToolResult = Extract<Message, { role: "tool_result" }>;
@@ -64,6 +65,8 @@ export function ThreadLog({ threadId }: { threadId: number }) {
   const [live, setLive] = useState(false);
   const liveBuf = useRef<LivePart[]>([]);
   const liveTick = useRef<(() => void) | null>(null);
+  // How the live turn's first run joins the stored rows above it (see toolGroups.ts).
+  const [liveHead, setLiveHead] = useState<Kind>(null);
   const [more, setMore] = useState(true);
   const ui = useUi();
   const log = useRef<HTMLDivElement>(null);
@@ -119,20 +122,6 @@ export function ThreadLog({ threadId }: { threadId: number }) {
     return () => void un.then((u) => u());
   }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Tool groups span messages and the live turn, which render apart, so they are marked on the DOM after each change
-  // (the joined rows shrink the log, so follow the bottom again).
-  useEffect(() => {
-    const el = log.current!;
-    const mark = () => {
-      markToolGroups(el);
-      toBottom();
-    };
-    mark();
-    const mo = new MutationObserver(mark);
-    mo.observe(el, { childList: true, subtree: true });
-    return () => mo.disconnect();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   const loadOlder = () =>
     attempt(async () => {
       const r = await api.threadEvents(threadId, rows[0]?.id ?? null, 200);
@@ -148,6 +137,25 @@ export function ThreadLog({ threadId }: { threadId: number }) {
     if (r.message.role === "tool_result") results.set(r.message.tool_call_id, r.message);
     if (r.message.role === "assistant") for (const c of r.message.content) if (c.type === "tool_call") calls.add(c.id);
   }
+
+  // The rows as tool grouping sees them, in render order; `at` is where each tool or thinking block sits in it.
+  const kinds: Kind[] = [];
+  const at = new Map<object, number>();
+  for (const r of rows) {
+    if (r.kind === "summary" || r.message.role === "user") kinds.push(null);
+    else if (r.message.role === "assistant") {
+      for (const c of r.message.content) {
+        at.set(c, kinds.length);
+        kinds.push(...contentKinds(c, results));
+      }
+      if (r.message.error) kinds.push(null);
+    } else if (!calls.has(r.message.tool_call_id)) {
+      at.set(r.message, kinds.length);
+      kinds.push(...toolKinds(r.message.tool_name, r.message));
+    }
+  }
+  const groups = toolGroups([...kinds, live ? liveHead : null]);
+  const group = (o: object) => groups[at.get(o) ?? -1];
 
   // A turn = the assistant/tool rows after an input; its usage line goes at its end.
   const out: ReactNode[] = [];
@@ -170,9 +178,9 @@ export function ThreadLog({ threadId }: { threadId: number }) {
       out.push(<UserBlock key={r.id} msg={r.message} origin={r.origin ?? "human"} />);
     } else if (r.message.role === "assistant") {
       turn.push(r.message);
-      out.push(<AssistantView key={r.id} msg={r.message} results={results} />);
+      out.push(<AssistantView key={r.id} msg={r.message} results={results} group={group} />);
     } else if (!calls.has(r.message.tool_call_id)) {
-      out.push(<ToolBlock key={r.id} name={r.message.tool_name} result={r.message} />);
+      out.push(<ToolBlock key={r.id} name={r.message.tool_name} result={r.message} group={group(r.message)} />);
     }
   }
   if (!live) endTurn("m-end");
@@ -189,35 +197,17 @@ export function ThreadLog({ threadId }: { threadId: number }) {
       {more && rows.length >= 200 && <button className="ghost small" onClick={loadOlder}>{t.transcript.loadOlder}</button>}
       {out}
       {rows.length === 0 && !live && <div className="muted pad">{t.transcript.noMessages}</div>}
-      {live && <LiveTurn buf={liveBuf} tick={liveTick} onGrow={toBottom} />}
+      {live && <LiveTurn buf={liveBuf} tick={liveTick} onGrow={toBottom} tail={tailEdge(kinds)} onHead={setLiveHead} />}
     </div>
   );
 }
 
-/** Marks each run of tool and thinking blocks that holds a tool as one group: `data-group` first, middle or last on its
- *  rows (App.css joins them). Blocks are the children of `.chat-log` and of its `.turn`s; anything else ends a run. */
-function markToolGroups(log: HTMLElement) {
-  const runs: HTMLElement[][] = [[]];
-  for (const child of log.children) {
-    for (const el of child.classList.contains("turn") ? child.children : [child]) {
-      if (el.matches(".block.tool, .block.thinking")) runs[runs.length - 1].push(el as HTMLElement);
-      else if (runs[runs.length - 1].length) runs.push([]);
-    }
-  }
-  for (const run of runs) {
-    const grouped = run.length > 1 && run.some((e) => e.classList.contains("tool"));
-    run.forEach((e, i) => {
-      const g = !grouped ? undefined : i === 0 ? "first" : i === run.length - 1 ? "last" : "middle";
-      if (e.dataset.group === g) return;
-      if (g) e.dataset.group = g;
-      else delete e.dataset.group;
-    });
-  }
-}
-
 /** The in-flight model turn. ThreadLog collects the deltas into `buf` (so none are lost before this mounts);
- *  this re-renders from it at most once per frame, and only this subtree re-renders while streaming. */
-function LiveTurn({ buf, tick, onGrow }: { buf: { current: LivePart[] }; tick: { current: (() => void) | null }; onGrow: () => void }) {
+ *  this re-renders from it at most once per frame, and only this subtree re-renders while streaming.
+ *  `tail` is how the stored rows above end, `onHead` tells ThreadLog how this turn starts, for tool grouping. */
+function LiveTurn({ buf, tick, onGrow, tail, onHead }: {
+  buf: { current: LivePart[] }; tick: { current: (() => void) | null }; onGrow: () => void; tail: Kind; onHead: (k: Kind) => void;
+}) {
   const snapshot = () => buf.current.map((p) => p && { ...p });
   const [parts, setParts] = useState<LivePart[]>(snapshot);
   useEffect(() => {
@@ -234,13 +224,18 @@ function LiveTurn({ buf, tick, onGrow }: { buf: { current: LivePart[] }; tick: {
       cancelAnimationFrame(frame);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = parts.filter((p) => p && (p.kind !== "text" || p.text.trim()));
+  const kinds = shown.map((p) => (p.kind === "text" ? null : p.kind));
+  const groups = toolGroups([tail, ...kinds]).slice(1);
+  const head = headEdge(kinds);
+  useLayoutEffect(() => onHead(head), [head]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(onGrow, [parts]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="turn live">
-      {parts.filter((p) => p && (p.kind !== "text" || p.text.trim())).map((p, i) =>
+      {shown.map((p, i) =>
         p.kind === "text" ? <Md key={i} text={closeStreamingMd(p.text)} />
-          : p.kind === "thinking" ? <Thinking key={i} text={p.text} label={t.transcript.thinkingLive} />
-          : <ToolBlock key={i} name={p.name ?? "tool"} rawArgs={p.text} running />,
+          : p.kind === "thinking" ? <Thinking key={i} text={p.text} label={t.transcript.thinkingLive} group={groups[i]} />
+          : <ToolBlock key={i} name={p.name ?? "tool"} rawArgs={p.text} running group={groups[i]} />,
       )}
       <span className="cursor">▍</span>
     </div>
@@ -284,33 +279,45 @@ function UserBlock({ msg, origin }: { msg: Message; origin: Origin }) {
   );
 }
 
-function AssistantView({ msg, results }: { msg: Assistant; results: Map<string, ToolResult> }) {
+/** How a content part renders for tool grouping (a blank text part renders nothing). */
+function contentKinds(c: Content, results: Map<string, ToolResult>): Kind[] {
+  if (c.type === "tool_call") return toolKinds(c.name, results.get(c.id));
+  if (c.type === "thinking") return ["thinking"];
+  return c.type === "text" && !c.text.trim() ? [] : [null];
+}
+
+/** A tool block, and the images it generated under it, which end its run. */
+function toolKinds(name: string, result?: ToolResult): Kind[] {
+  return generatedPaths(name, result).length ? ["tool", null] : ["tool"];
+}
+
+function AssistantView({ msg, results, group }: { msg: Assistant; results: Map<string, ToolResult>; group: (c: Content) => Group | undefined }) {
   return (
     <div className="turn">
       {msg.content.map((c, i) =>
-        c.type === "tool_call" ? <ToolBlock key={i} name={c.name} args={c.arguments} result={results.get(c.id)} /> : <ContentView key={i} c={c} />,
+        c.type === "tool_call" ? <ToolBlock key={i} name={c.name} args={c.arguments} result={results.get(c.id)} group={group(c)} /> : <ContentView key={i} c={c} group={group(c)} />,
       )}
       {msg.error && <div className="error pre">{msg.error}</div>}
     </div>
   );
 }
 
-function ContentView({ c }: { c: Content }) {
+function ContentView({ c, group }: { c: Content; group?: Group }) {
   switch (c.type) {
     case "text":
       // A blank text part would sit between two tool blocks as an empty row and split their group.
       return c.text.trim() ? <Md text={c.text} /> : null;
     case "thinking":
-      return <Thinking text={c.thinking} label={c.redacted ? t.transcript.thinkingRedacted : t.transcript.thinking} />;
+      return <Thinking text={c.thinking} label={c.redacted ? t.transcript.thinkingRedacted : t.transcript.thinking} group={group} />;
     case "image":
       return <img className="msg-img" src={`data:${c.mime_type};base64,${c.data}`} />;
     case "tool_call":
-      return <ToolBlock name={c.name} args={c.arguments} />;
+      return <ToolBlock name={c.name} args={c.arguments} group={group} />;
   }
 }
 
-function Thinking({ text, label }: { text: string; label: string }) {
-  return <details className="block thinking"><summary><Icon name="bulb" /> {label}</summary><div className="pre">{text}</div></details>;
+function Thinking({ text, label, group }: { text: string; label: string; group?: Group }) {
+  return <details className="block thinking" data-group={group}><summary><Icon name="bulb" /> {label}</summary><div className="pre">{text}</div></details>;
 }
 
 /** Usage of a whole turn, summed over its requests. */
@@ -336,14 +343,14 @@ function preview(args: unknown): string {
 }
 
 /** A tool call and its result, collapsed to a one-line summary. */
-function ToolBlock({ name, args, rawArgs, result, running }: { name: string; args?: unknown; rawArgs?: string; result?: ToolResult; running?: boolean }) {
+function ToolBlock({ name, args, rawArgs, result, running, group }: { name: string; args?: unknown; rawArgs?: string; result?: ToolResult; running?: boolean; group?: Group }) {
   const a = args as { command?: unknown } | undefined;
   const shown = typeof a?.command === "string" ? a.command : rawArgs ?? (args === undefined ? null : JSON.stringify(args, null, 2));
   const out = result?.content.map((c) => (c.type === "text" ? c.text : `[${c.type}]`)).join("\n");
   const icon = name === "bash" ? "terminal" : name === "image_generate" ? "picture" : "tools";
   return (
     <>
-      <details className={`block tool ${result?.is_error ? "err" : ""}`}>
+      <details className={`block tool ${result?.is_error ? "err" : ""}`} data-group={group}>
         <summary>
           <Icon name={icon} /> <b>{name}</b> <code className="ellipsis">{preview(args)}</code>
           {result?.is_error && <span className="tag bad">{t.transcript.toolError}</span>}
@@ -352,7 +359,7 @@ function ToolBlock({ name, args, rawArgs, result, running }: { name: string; arg
         {shown != null && <pre className="tool-args">{shown}</pre>}
         {out != null && <pre className="tool-out">{out || t.transcript.empty}</pre>}
       </details>
-      {name === "image_generate" && result && !result.is_error && <GeneratedImages result={result} />}
+      <GeneratedImages paths={generatedPaths(name, result)} />
     </>
   );
 }
@@ -361,12 +368,16 @@ function ToolBlock({ name, args, rawArgs, result, running }: { name: string; arg
 const GENERATED = /^\/.*\/tool-outputs\/.+\.(png|jpe?g|webp|gif)$/i;
 const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
 
-/** The images an `image_generate` call saved, shown under its tool block. */
-function GeneratedImages({ result }: { result: ToolResult }) {
-  const paths = result.content
+function generatedPaths(name: string, result?: ToolResult): string[] {
+  if (name !== "image_generate" || !result || result.is_error) return [];
+  return result.content
     .flatMap((c) => (c.type === "text" ? c.text.split("\n") : []))
     .map((l) => l.trim())
     .filter((l) => GENERATED.test(l));
+}
+
+/** The images an `image_generate` call saved, shown under its tool block. */
+function GeneratedImages({ paths }: { paths: string[] }) {
   if (paths.length === 0) return null;
   return <div className="gen-images">{paths.map((p) => <GeneratedImage key={p} path={p} />)}</div>;
 }
