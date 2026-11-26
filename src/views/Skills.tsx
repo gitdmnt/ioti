@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, type SkillEntry } from "../api";
+import { api, type SkillEntry, type SkillEvent } from "../api";
 import { Icon, Table, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, fmtTime, useAsync } from "../util";
@@ -9,6 +9,8 @@ export function SkillsSettings() {
   const ui = useUi();
   const skills = useAsync(api.skillsList, []);
   const bots = useAsync(api.botsList, []);
+  const [open, setOpen] = useState<number | null>(null);
+  const events = useAsync(() => (open == null ? Promise.resolve([] as SkillEvent[]) : api.skillEvents(open)), [open]);
   const [shown, setShown] = useState<string | null>(null);
   const [form, setForm] = useState({ bot: "", name: "", description: "", body: "" });
   const rows = skills.data ?? [];
@@ -29,6 +31,13 @@ export function SkillsSettings() {
     return out.join(" / ");
   };
   const act = (f: () => Promise<unknown>) => attempt(async () => { await f(); skills.reload(); }, ui.error);
+  const undo = (e: SkillEvent) => attempt(async () => {
+    const what = `${t.skills.actions[e.action] ?? e.action} ${e.files.join(", ")}`.trim();
+    if (!(await ui.ask(e.changed_since ? t.skills.confirmUndoForce(what) : t.skills.confirmUndo(what)))) return;
+    await api.skillEventRevert(e.id, e.changed_since);
+    skills.reload();
+    events.reload();
+  }, ui.error);
   const create = () => attempt(async () => {
     await api.skillCreate(form.bot === "" ? null : Number(form.bot), form.name, form.description, form.body);
     setForm({ ...form, name: "", description: "", body: "" });
@@ -75,6 +84,9 @@ export function SkillsSettings() {
               {(s.kind === "shared" || s.kind === "bot") && !s.problem && (
                 <button className="ghost small" onClick={() => act(() => api.skillSetDisabled(s.id, !s.disabled))}>{s.disabled ? t.skills.turnOn : t.skills.turnOff}</button>
               )}
+              {(s.kind === "shared" || s.kind === "bot") && (
+                <button className="ghost small" onClick={() => setOpen(open === s.id ? null : s.id)}>{t.skills.history}</button>
+              )}
               {s.kind === "bot" && !s.problem && s.missing_at == null && (
                 <button className="ghost small" onClick={async () => { if (await ui.ask(t.skills.confirmMove(s.name))) act(() => api.skillMoveToShared(s.id)); }}>{t.skills.moveToGlobal}</button>
               )}
@@ -82,6 +94,19 @@ export function SkillsSettings() {
           ) },
         ]} />
       </div>
+      {open != null && (
+        <div className="card">
+          <h4>{t.skills.history}: {byId.get(open)?.name}</h4>
+          <Table rows={events.data ?? []} empty={t.skills.historyEmpty} cols={[
+            { h: "", f: (e) => fmtTime(e.ts) },
+            { h: "", f: (e) => `${t.skills.actions[e.action] ?? e.action} (${t.skills.actors[e.actor] ?? e.actor})` },
+            { h: "", f: (e) => <span className="small">{e.summary}</span> },
+            { h: "", f: (e) => (e.action === "created" || e.action === "patched" || e.action === "reverted")
+              ? (e.revertable ? <button className="ghost small" onClick={() => undo(e)}>{t.skills.undo}</button> : <span className="muted small">{t.skills.notKept}</span>)
+              : null },
+          ]} />
+        </div>
+      )}
     </>
   );
 }

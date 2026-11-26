@@ -110,6 +110,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             skills::skill_set_disabled,
             skills::skill_create,
             skills::skill_move_to_shared,
+            skills::skill_events,
+            skills::skill_event_revert,
             skills::skills_open_global,
             settings::settings_get,
             settings::settings_set,

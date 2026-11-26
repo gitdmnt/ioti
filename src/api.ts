@@ -248,6 +248,11 @@ export function toCreated(r: Record<string, unknown>): ProjectCreated {
 export type SkillKind = "repo" | "bot" | "shared" | "external" | "managed";
 /** One `skills` row (`core_lib::skills::Entry`). `shadowed_by`: a stronger skill of the same name hides it from everyone;
  * `overridden_by`: stronger ones hide it only from the bots or projects they belong to. */
+/** One line of a skill's history (`core_lib::skills::Event`). */
+export interface SkillEvent {
+  id: number; ts: number; skill_id: number; name: string; action: string; actor: "bot" | "user"; summary: string;
+  files: string[]; revertable: boolean; changed_since: boolean;
+}
 export interface SkillEntry {
   id: number; kind: SkillKind; scope_kind: "project" | "bot" | "all"; scope_id: number | null; name: string; dir: string; description: string;
   hide: boolean; problem: string | null; missing_at: number | null; state: "active" | "stale" | "archived"; disabled: boolean; locked: boolean;
@@ -367,6 +372,9 @@ export const api = {
   skillSetDisabled: (id: number, disabled: boolean) => invoke<void>("skill_set_disabled", { id, disabled }),
   /** `botId` null = a global skill, every bot sees it; otherwise that bot's own. */
   skillCreate: (botId: number | null, name: string, description: string, body: string) => invoke<void>("skill_create", { botId, name, description, body }),
+  skillEvents: (skillId: number) => invoke<SkillEvent[]>("skill_events", { skillId }),
+  /** Puts back what one write changed; `force` confirms the files were changed again after that write. */
+  skillEventRevert: (eventId: number, force: boolean) => invoke<void>("skill_event_revert", { eventId, force }),
   skillMoveToShared: (id: number) => invoke<void>("skill_move_to_shared", { id }),
   /** Opens the global skills directory in Finder (made if missing) and returns its path. */
   skillsOpenGlobal: () => invoke<string>("skills_open_global"),

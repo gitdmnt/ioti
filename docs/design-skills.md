@@ -862,7 +862,8 @@ project のあるタスクは worktree で動くので、同じファイルを�
 
 SK-S1 (発見) のあと、全ボット共通のスキルを使える状態にするために、SK-S2 と SK-S3 と SK-M1 の一部を先に入れた。
 - 入れたもの: 起動時の共通ディレクトリ `skills/` の作成と再スキャン、プロンプトの節 `skills` (ボットとサブエージェント。予算つき)、`skill` ツールと `skill_reads` による読まれた回数、`skill_manage` ツール (create、patch、write_file、remove_file。`create` は `scope` で `bot` か `global` を選ぶ)、設定の「スキル」のタブ (一覧、無効、新規作成、共通へ移す、Finder で開く、再スキャン)。書けるのは共通とボットのスキルだけである。
-- まだのもの: `skill_events` と `skill_versions` (前の版の保存と戻し)、`skill_aliases`、ロックの操作画面、外部とリポジトリのスキルへの書き込み、worktree 内のリポジトリのスキル、自動作成、整理 (SK-R、SK-C、SK-P、SK-U2)。
+- 前の版の保存と戻し (7.5): 書き込みの関数の中で、書く前に前の版を `skill-versions/<skill id>/<event id>/` に保存し、`skill_events` と `skill_versions` に残す。保存に失敗したら書かない。新しい方から 10 版と最初の版を残す。SKILL.md が手で変えられていたら `external_changed` を残す。設定の「履歴」から「この変更を戻す」で戻せる (ロック中でも可)。戻したあとに変更されていたら確認を挟み、戻す前の内容も保存する。作成を戻すと、スキルは `skills-stash/<skill id>/` へ移る。共通へ移したことは `promoted` として残るが、戻しの対象ではない。履歴の `action` は created、patched、promoted、reverted、external_changed だけを使い、`task_id` と `merged` などは自動の仕組みが入るときに足す。
+- まだのもの: 版の保存先の忘却への連携 (SK-F1)、`skill_aliases`、ロックの操作画面、外部とリポジトリのスキルへの書き込み、worktree 内のリポジトリのスキル、自動作成、整理 (SK-R、SK-C、SK-P、SK-U2)。
 
 ## 12. 未確認の点とリスク
 
