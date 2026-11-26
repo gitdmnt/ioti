@@ -400,7 +400,7 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => e.key === "ArrowDown" && !open && (e.preventDefault(), setOpen(true))}
       >
-        <span className="ellipsis">{value || placeholder || t.picker.select}</span> <Icon name="angle-small-down" />
+        <span className={value ? "ellipsis mono" : "ellipsis"}>{value || placeholder || t.picker.select}</span> <Icon name="angle-small-down" />
       </button>
       {open &&
         createPortal(
@@ -448,7 +448,7 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
                     {m.reasoning && <span className="tag">{t.picker.reasoning}</span>}
                     {m.input.includes("image") && <span className="tag">{t.picker.image}</span>}
                   </div>
-                  <div className="ellipsis muted small">{m.ref}</div>
+                  <div className="ellipsis muted small mono">{m.ref}</div>
                   <div className="ellipsis muted small">{modelMeta(m)}</div>
                 </div>
               ))}
@@ -804,13 +804,14 @@ export interface BarPart { name: string; value: number; color?: string }
 /** One ranked row: `parts` split the bar (they sum to `value`), `display` replaces the formatted value. */
 export interface BarDatum { label: string; value: number; title?: string; parts?: BarPart[]; display?: string }
 /** Horizontal bars, longest = `max` (default the largest value). */
-export function Bars({ data, fmt = fmtNum, max }: { data: BarDatum[]; fmt?: (v: number) => string; max?: number }) {
+/** `mono`: the labels are names set in the monospace face (models, tools). */
+export function Bars({ data, fmt = fmtNum, max, mono }: { data: BarDatum[]; fmt?: (v: number) => string; max?: number; mono?: boolean }) {
   const top = Math.max(1e-12, max ?? Math.max(0, ...data.map((d) => d.value)));
   return (
     <div className="bars">
       {data.map((d) => (
         <div key={d.label} className="bar-row" title={d.title ?? `${d.label}: ${d.display ?? fmt(d.value)}${d.parts ? `\n${d.parts.map((p) => `${p.name}: ${fmt(p.value)}`).join("\n")}` : ""}`}>
-          <span className="bar-label">{d.label}</span>
+          <span className={mono ? "bar-label mono" : "bar-label"}>{d.label}</span>
           <span className="bar-track">
             {d.parts ? (
               d.parts.map((p, i) => <span key={p.name} className="bar-fill" style={{ width: `${(p.value / top) * 100}%`, background: p.color ?? SHADES[i % SHADES.length] }} />)
@@ -1011,7 +1012,8 @@ export function TimeChart({ buckets, bucketMs, ...rest }: Omit<Parameters<typeof
 
 export function Table<T>({ rows, cols, onRow, rowClass, empty }: {
   rows: T[];
-  cols: { h: string; f: (r: T) => ReactNode; num?: boolean; hint?: string }[];
+  /** `mono`: a column of names or times set in the monospace face (model, tool, timestamp). */
+  cols: { h: string; f: (r: T) => ReactNode; num?: boolean; mono?: boolean; hint?: string }[];
   onRow?: (r: T) => void;
   rowClass?: (r: T) => string;
   /** Shown instead of the rows when there are none (default: "No rows."). */
@@ -1026,7 +1028,7 @@ export function Table<T>({ rows, cols, onRow, rowClass, empty }: {
         <tbody>
           {rows.map((r, i) => (
             <tr key={i} onClick={onRow && (() => onRow(r))} className={[onRow ? "clickable" : "", rowClass?.(r) ?? ""].join(" ").trim()}>
-              {cols.map((c) => <td key={c.h} className={c.num ? "num" : ""}>{c.f(r)}</td>)}
+              {cols.map((c) => <td key={c.h} className={c.num ? "num" : c.mono ? "mono" : ""}>{c.f(r)}</td>)}
             </tr>
           ))}
         </tbody>

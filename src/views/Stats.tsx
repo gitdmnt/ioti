@@ -311,7 +311,7 @@ function Breakdown({ filter, fkey, from, bucket }: P) {
       <Err e={rows.error ?? pts.error} />
       <TimeChart buckets={chart.buckets} bucketMs={bucket} series={chart.series} fmt={fmt} fmtAxis={metric === "cost" ? usdAxis : undefined} height={180} />
       <Table<BreakdownRow> rows={ranked} cols={[
-        { h: t.stats.breakdown[by], f: (r) => <span className="swatch-label"><i style={{ background: color(r.key) }} />{keyLabel(by, r)}</span> },
+        { h: t.stats.breakdown[by], mono: by === "model", f: (r) => <span className="swatch-label"><i style={{ background: color(r.key) }} />{keyLabel(by, r)}</span> },
         { h: t.stats.metric[metric], f: (r) => <CellBar fraction={total > 0 ? m(r) / total : 0}>{fmt(m(r))}</CellBar>, num: true },
         { h: t.stats.share, f: (r) => fmtPct(total > 0 ? m(r) / total : 0), num: true },
         ...(metric === "requests" ? [] : [{ h: t.stats.colRequests, f: (r: BreakdownRow) => fmtInt(r.requests), num: true }]),
@@ -390,7 +390,7 @@ function Models({ filter, fkey }: P) {
           <div className="legend">{OUTCOME.map((o) => <span key={o.key}><i style={{ background: o.color }} />{m[o.key]}</span>)}</div>
         </Head>
         <Table rows={d.data ?? []} cols={[
-          { h: m.model, f: (r) => r.model },
+          { h: m.model, mono: true, f: (r) => r.model },
           { h: m.effort, f: (r) => r.effort ?? <span className="muted">{m.noEffort}</span> },
           { h: m.outcome, f: (r) => <CellStack parts={OUTCOME.map((o) => ({ name: m[o.key], value: r[o.key], color: o.color }))} /> },
           { h: m.tasks, f: (r) => fmtInt(r.tasks), num: true },
@@ -404,9 +404,9 @@ function Models({ filter, fkey }: P) {
         ]} />
       </div>
       <div className="grid3">
-        <div className="card"><Head title={m.ttft} /><Bars fmt={fmtMs} data={ttft.map((r) => ({ label: r.key, value: r.avg_ttft_ms! }))} /></div>
-        <div className="card"><Head title={m.speed} /><Bars data={speed.map((r) => ({ label: r.key, value: r.output_tokens_per_s, display: t.stats.tokPerS(fmtNum(Math.round(r.output_tokens_per_s))) }))} /></div>
-        <div className="card"><Head title={m.costPerRequest} /><Bars fmt={fmtUsd} data={perReq.map(({ r, v }) => ({ label: r.key, value: v }))} /></div>
+        <div className="card"><Head title={m.ttft} /><Bars mono fmt={fmtMs} data={ttft.map((r) => ({ label: r.key, value: r.avg_ttft_ms! }))} /></div>
+        <div className="card"><Head title={m.speed} /><Bars mono data={speed.map((r) => ({ label: r.key, value: r.output_tokens_per_s, display: t.stats.tokPerS(fmtNum(Math.round(r.output_tokens_per_s))) }))} /></div>
+        <div className="card"><Head title={m.costPerRequest} /><Bars mono fmt={fmtUsd} data={perReq.map(({ r, v }) => ({ label: r.key, value: v }))} /></div>
       </div>
     </>
   );
@@ -581,7 +581,7 @@ function CacheContext({ filter, fkey, from, bucket, bots }: P) {
               { key: "cold", label: s.cold, value: c.compactions.length - warm, color: SHADES[3] },
             ]} />
             <Table rows={[...c.compactions].reverse().slice(0, 20)} cols={[
-              { h: s.colWhen, f: (r) => fmtTime(r.ts) },
+              { h: s.colWhen, mono: true, f: (r) => fmtTime(r.ts) },
               { h: s.colThread, f: (r) => r.thread_id },
               { h: s.colGap, f: (r) => opt(r.gap_ms, fmtMs), num: true },
               { h: s.colWarm, f: (r) => (r.warm ? <b><Icon name="check" /> {s.warm}</b> : <span className="muted"><Icon name="cross-small" /> {s.cold}</span>) },
@@ -664,7 +664,7 @@ function Tools({ filter, fkey }: P) {
             <div className="spacer" />
             <div className="legend"><span><i style={{ background: SHADES[1] }} />{s.succeeded}</span><span><i style={{ background: SHADES[0] }} />{s.failedSeries}</span></div>
           </Head>
-          <Bars fmt={fmtInt} data={rows.map((r) => ({
+          <Bars mono fmt={fmtInt} data={rows.map((r) => ({
             label: r.tool, value: r.calls,
             display: r.errors ? `${fmtInt(r.calls)} (${fmtPct(r.error_rate)})` : fmtInt(r.calls),
             parts: [{ name: s.succeeded, value: r.calls - r.errors, color: SHADES[1] }, { name: s.failedSeries, value: r.errors, color: SHADES[0] }],
@@ -675,14 +675,14 @@ function Tools({ filter, fkey }: P) {
             <div className="spacer" />
             <div className="legend"><span><i style={{ background: SHADES[0] }} />p50</span><span><i style={{ background: SHADES[2] }} />p95</span></div>
           </Head>
-          <Bars fmt={fmtMs} data={bySlow.map((r) => ({
+          <Bars mono fmt={fmtMs} data={bySlow.map((r) => ({
             label: r.tool, value: r.p95_ms!, display: `${fmtMs(r.p50_ms)} / ${fmtMs(r.p95_ms)}`,
             parts: [{ name: "p50", value: r.p50_ms ?? 0, color: SHADES[0] }, { name: "p95", value: r.p95_ms! - (r.p50_ms ?? 0), color: SHADES[2] }],
           }))} />
         </div>
         <div className="card">
           <Head title={s.resultSize} />
-          <Bars fmt={fmtChars} data={bySize.map((r) => ({ label: r.tool, value: r.avg_result_chars }))} />
+          <Bars mono fmt={fmtChars} data={bySize.map((r) => ({ label: r.tool, value: r.avg_result_chars }))} />
         </div>
       </div>
       <div className="card">
@@ -691,7 +691,7 @@ function Tools({ filter, fkey }: P) {
           <ExportButton table="tool_calls" filter={filter} ui={ui} />
         </Head>
         <Table rows={rows} cols={[
-          { h: s.colTool, f: (r) => r.tool },
+          { h: s.colTool, mono: true, f: (r) => r.tool },
           { h: s.colCalls, f: (r) => fmtInt(r.calls), num: true },
           { h: s.colErrors, f: (r) => `${fmtInt(r.errors)} (${fmtPct(r.error_rate)})`, num: true },
           { h: "p50", f: (r) => opt(r.p50_ms, fmtMs), num: true },
@@ -763,9 +763,9 @@ function Requests({ filter, fkey, bots, projects }: P) {
           <button className="ghost" disabled={(rows.data?.length ?? 0) < PAGE} onClick={() => setOffset(offset + PAGE)}>{s.older} <Icon name="arrow-right" /></button>
         </Head>
         <Table rows={rows.data ?? []} onRow={setOpen} cols={[
-          { h: s.colWhen, f: (r) => fmtTime(r.ts) },
+          { h: s.colWhen, mono: true, f: (r) => fmtTime(r.ts) },
           { h: s.colKind, f: (r) => s.threadKind[r.thread_kind] ?? r.thread_kind },
-          { h: s.colModel, f: (r) => `${r.provider}/${r.model}` },
+          { h: s.colModel, mono: true, f: (r) => `${r.provider}/${r.model}` },
           { h: s.colStop, f: (r) => (r.error_kind ? <span className="tag bad"><Icon name="exclamation" /> {s.errorKind[r.error_kind] ?? r.error_kind}</span> : r.stop_reason) },
           { h: s.colIn, f: (r) => fmtNum(r.input_tokens), num: true },
           { h: s.colOut, f: (r) => fmtNum(r.output_tokens), num: true },
@@ -820,7 +820,7 @@ function Requests({ filter, fkey, bots, projects }: P) {
           <Bars data={Object.entries(open.sections).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, value: v }))} />
           <h4>{s.toolCalls}</h4>
           <Table rows={detail.data?.[1] ?? []} cols={[
-            { h: s.colTool, f: (r) => r.tool },
+            { h: s.colTool, mono: true, f: (r) => r.tool },
             { h: s.colDur, f: (r) => fmtMs(r.duration_ms), num: true },
             { h: s.colArgs, f: (r) => fmtChars(r.args_chars), num: true },
             { h: s.colResult, f: (r) => fmtChars(r.result_chars), num: true },
