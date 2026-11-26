@@ -429,9 +429,9 @@ select[multiple] { min-height: 92px; padding: var(--s1); }
 .tab-badge.quiet { background: var(--paper); color: var(--muted); box-shadow: 0 0 0 1px var(--base-line); }
 /* Report cards in the chat: one plate with a full thin edge (the explanation, then the form flat inside it, no
    box in a box). A closed card folds to its heading line, quiet. */
-.report-card { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3) var(--s4) var(--s4); border-radius: var(--r3); background: var(--paper); box-shadow: var(--e1), inset 0 0 0 1px var(--plate-edge); font-size: var(--f-b); line-height: var(--lh-read); }
+.report-card { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3) var(--s4) var(--s4); border-radius: var(--r3); background: var(--paper); box-shadow: var(--e1), inset 0 0 0 1px var(--base-line); font-size: var(--f-b); line-height: var(--lh-read); }
 .report-card > header b { font-weight: var(--w-head); }
-.report-card > header .link { color: inherit; }
+.report-card header .link { color: inherit; }
 .report-card.closed { padding: var(--s1) var(--s3); background: transparent; box-shadow: inset 0 0 0 1px var(--base-line); }
 .report-card.closed summary { list-style: none; cursor: pointer; }
 .report-card.closed summary::-webkit-details-marker { display: none; }
