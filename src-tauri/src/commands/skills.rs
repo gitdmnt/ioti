@@ -1,9 +1,14 @@
-//! Skills: the list with a rescan, the user's switches, new skills (global or one bot's), moving a bot's skill to
-//! the global directory; curation (stale and put away skills, restoring them); the history with its diffs and undo,
-//! deleting a put away skill for good, and the settings tab's review numbers and per-project switch.
+//! Skills: the list with a rescan, the user's switches (disable, pin, lock), new skills (global or one bot's),
+//! moving a bot's or a managed skill to the global directory, the external directories; curation (stale and put
+//! away skills, restoring them); the history with its diffs and undo, deleting a put away skill for good, and the
+//! settings tab's review numbers and per-project switch.
 
-use core_lib::skills::{self, Entry, Event, FileDiff, ProjectSwitch, ReviewStats, Target};
+use core_lib::skills::{
+    self, Actor, Entry, Event, ExternalDir, FileDiff, ListSize, Peek, ProjectSwitch, ReviewStats,
+    Target,
+};
 use core_lib::skills_curate;
+use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -105,6 +110,69 @@ pub fn skill_set_disabled(state: State<'_, AppState>, id: i64, disabled: bool) -
     Ok(skills::set_disabled(&state.core, id, disabled)?)
 }
 
+#[tauri::command]
+pub fn skill_set_pinned(state: State<'_, AppState>, id: i64, pinned: bool) -> Res<()> {
+    Ok(skills::set_pinned(&state.core, id, pinned)?)
+}
+
+/// The lock (design-skills 7.4) is set only here: no tool and no automatic process changes it.
+#[tauri::command]
+pub fn skill_set_locked(state: State<'_, AppState>, id: i64, locked: bool) -> Res<()> {
+    Ok(skills::set_locked(&state.core, id, locked)?)
+}
+
+/// `SKILL.md` and the other files of one skill, for the opened row (not counted as a read).
+#[tauri::command]
+pub fn skill_peek(state: State<'_, AppState>, id: i64) -> Res<Peek> {
+    Ok(skills::peek(&state.core, id)?)
+}
+
+/// Opens one skill's directory in Finder.
+#[tauri::command]
+pub fn skill_open(app: AppHandle, state: State<'_, AppState>, id: i64) -> Res<()> {
+    let s = state
+        .core
+        .db
+        .with(|c| skills::get(c, id))?
+        .ok_or_else(|| anyhow::anyhow!("no skill #{id}"))?;
+    app.opener().open_path(&s.dir, None::<&str>)?;
+    Ok(())
+}
+
+/// What the skills tab shows besides the rows.
+#[derive(Serialize)]
+pub struct SkillsSettings {
+    external: Vec<ExternalDir>,
+    lock_new_external: bool,
+    /// Each bot's list in its prompt, against `list_budget` characters.
+    sizes: Vec<ListSize>,
+    list_budget: usize,
+}
+
+#[tauri::command]
+pub fn skills_settings(state: State<'_, AppState>) -> Res<SkillsSettings> {
+    let core = &state.core;
+    Ok(SkillsSettings {
+        external: skills::external_dir_choices(core)?,
+        lock_new_external: skills::lock_new_external(core)?,
+        sizes: skills::list_sizes(core)?,
+        list_budget: skills::LIST_BUDGET_CHARS,
+    })
+}
+
+#[tauri::command]
+pub fn skills_set_external(state: State<'_, AppState>, path: String, on: bool) -> Res<()> {
+    Ok(skills::set_external_dir(&state.core, &path, on)?)
+}
+
+#[tauri::command]
+pub fn skills_set_lock_new_external(state: State<'_, AppState>, on: bool) -> Res<()> {
+    Ok(state
+        .core
+        .db
+        .set_setting(skills::LOCK_NEW_EXTERNAL_KEY, &on)?)
+}
+
 /// `bot_id` None = a global skill (every bot), Some = that bot's own.
 #[tauri::command]
 pub fn skill_create(
@@ -115,7 +183,15 @@ pub fn skill_create(
     body: String,
 ) -> Res<()> {
     let target = bot_id.map_or(Target::Shared, Target::Bot);
-    skills::create(&state.core, target, None, &name, &description, &body)?;
+    skills::create(
+        &state.core,
+        target,
+        Actor::User,
+        &name,
+        &description,
+        &body,
+        None,
+    )?;
     Ok(())
 }
 
@@ -123,16 +199,6 @@ pub fn skill_create(
 pub fn skill_move_to_shared(state: State<'_, AppState>, id: i64) -> Res<()> {
     skills::move_to_shared(&state.core, id)?;
     Ok(())
-}
-
-#[tauri::command]
-pub fn skill_set_pinned(state: State<'_, AppState>, id: i64, pinned: bool) -> Res<()> {
-    Ok(skills::set_pinned(&state.core, id, pinned)?)
-}
-
-#[tauri::command]
-pub fn skill_set_locked(state: State<'_, AppState>, id: i64, locked: bool) -> Res<()> {
-    Ok(skills::set_locked(&state.core, id, locked)?)
 }
 
 /// The history, newest first: every skill's, or one skill's (`skill_id`).
