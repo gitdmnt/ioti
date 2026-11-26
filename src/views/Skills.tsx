@@ -251,10 +251,7 @@ function SkillsOptions() {
         {stats.error && <div className="error">{stats.error}</div>}
         {s && (s.reviews == null || s.cost_usd == null
           ? <p className="muted">{t.skills.reviewNone}</p>
-          : <>
-              <p>{t.skills.reviewLine(s.tasks_done, s.reviews, share)}<br />{t.skills.reviewCost(fmtUsd(s.cost_usd))}</p>
-              <p className="muted small">{t.skills.reviewCounts}</p>
-            </>)}
+          : <p>{t.skills.reviewLine(s.tasks_done, s.reviews, share)}<br />{t.skills.reviewCost(fmtUsd(s.cost_usd))}</p>)}
         <Thresholds />
       </div>
       <div className="card">

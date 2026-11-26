@@ -719,7 +719,6 @@ export const ja: Messages = {
     reviewLine: (done, reviews, share) => `直近 30 日: 終わったタスク ${done} 件に対して、見直し ${reviews} 件${share}。`,
     reviewShare: (pct) => ` (${pct})`,
     reviewCost: (usd) => `見直しと整理の費用: ${usd}`,
-    reviewCounts: "モデルを呼んだ整理の回も、ここでは見直しに数えます。",
     repoTitle: "リポジトリのスキル",
     repoIntro: "プロジェクトのリポジトリの中のスキル (.claude/skills など) を、見直しが自動で直してよいか。直しはタスクのブランチにコミットされ、タスクと一緒に取り込まれます。",
     repoFix: "自動で直す",

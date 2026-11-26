@@ -722,7 +722,6 @@ export const en = {
     reviewLine: (done: number, reviews: number, share: string) => `Last 30 days: ${reviews} reviews for ${done} finished tasks${share}.`,
     reviewShare: (pct: string) => ` (${pct})`,
     reviewCost: (usd: string) => `Cost of reviews and curator passes: ${usd}.`,
-    reviewCounts: "A curator pass that asked the model counts as a review here.",
     repoTitle: "Repository skills",
     repoIntro: "Whether a review may fix the skills inside a project's repository (.claude/skills and the like). The fix is committed on the task's branch and integrated with it.",
     repoFix: "Fix automatically",
