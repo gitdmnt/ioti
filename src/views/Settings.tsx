@@ -6,14 +6,16 @@ import { clearFocusLog, focusLogEnabled, focusLogText, onFocusLog, readFocusLog 
 import { attempt, fmtTime, fmtUsd, setThemePref, themePref, useAsync, type ThemePref } from "../util";
 import { UserMdEditor } from "./Persona";
 import { ProjectsSettings } from "./Projects";
+import { SkillsSettings } from "./Skills";
 
-const TABS = ["providers", "custom models", "user", "notifications", "projects", "budgets & tasks", "telemetry", "appearance", "about"] as const;
+const TABS = ["providers", "custom models", "user", "notifications", "projects", "skills", "budgets & tasks", "telemetry", "appearance", "about"] as const;
 const TAB_ICON: Record<(typeof TABS)[number], string> = {
   providers: "key",
   user: "user",
   "custom models": "cube",
   notifications: "bell",
   projects: "folder",
+  skills: "bulb",
   "budgets & tasks": "coins",
   telemetry: "chart-line-up",
   appearance: "palette",
@@ -36,6 +38,7 @@ export function SettingsView({ onProjectsChanged }: { onProjectsChanged?: () => 
         {tab === "user" && <UserProfile />}
         {tab === "notifications" && <Notifications />}
         {tab === "projects" && <ProjectsSettings onChanged={onProjectsChanged} />}
+        {tab === "skills" && <SkillsSettings />}
         {tab === "budgets & tasks" && <BudgetsTasks />}
         {tab === "telemetry" && <Telemetry />}
         {tab === "appearance" && <Appearance />}

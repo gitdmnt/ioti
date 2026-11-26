@@ -8,6 +8,7 @@ mod projects;
 mod reports;
 mod router;
 mod settings;
+mod skills;
 pub mod stats;
 mod tasks;
 
@@ -105,6 +106,11 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             forget::forget_preview,
             forget::forget_apply,
             forget::forget_discard,
+            skills::skills_list,
+            skills::skill_set_disabled,
+            skills::skill_create,
+            skills::skill_move_to_shared,
+            skills::skills_open_global,
             settings::settings_get,
             settings::settings_set,
             settings::open_link,

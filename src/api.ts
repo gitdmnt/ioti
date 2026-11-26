@@ -244,6 +244,16 @@ export function toCreated(r: Record<string, unknown>): ProjectCreated {
   return { project: toProjectRow(p), initialized: Boolean(r.initialized ?? p.initialized), existed: r.existed === true };
 }
 
+// ---------- skills ----------
+export type SkillKind = "repo" | "bot" | "shared" | "external" | "managed";
+/** One `skills` row (`core_lib::skills::Entry`). `shadowed_by`: a stronger skill of the same name hides it from everyone;
+ * `overridden_by`: stronger ones hide it only from the bots or projects they belong to. */
+export interface SkillEntry {
+  id: number; kind: SkillKind; scope_kind: "project" | "bot" | "all"; scope_id: number | null; name: string; dir: string; description: string;
+  hide: boolean; problem: string | null; missing_at: number | null; state: "active" | "stale" | "archived"; disabled: boolean; locked: boolean;
+  read_count: number; last_read_at: number | null; shadowed_by: number | null; overridden_by: number[];
+}
+
 // ---------- forget ----------
 export type ForgetState = "searching" | "ready" | "applying" | "verifying" | "done" | "failed" | "discarded";
 export interface Residual { kind: string; id: number | null; path: string | null }
@@ -352,6 +362,14 @@ export const api = {
   /** Slow (walks the worktrees). null while the core lacks the command (S1 adds it). */
   worktreeSizes: (projectId: number) =>
     invoke<WorktreeSizes>("worktree_sizes", { projectId }).catch((e) => (isMissingCommand(e) ? null : Promise.reject(e))),
+
+  skillsList: () => invoke<SkillEntry[]>("skills_list"),
+  skillSetDisabled: (id: number, disabled: boolean) => invoke<void>("skill_set_disabled", { id, disabled }),
+  /** `botId` null = a global skill, every bot sees it; otherwise that bot's own. */
+  skillCreate: (botId: number | null, name: string, description: string, body: string) => invoke<void>("skill_create", { botId, name, description, body }),
+  skillMoveToShared: (id: number) => invoke<void>("skill_move_to_shared", { id }),
+  /** Opens the global skills directory in Finder (made if missing) and returns its path. */
+  skillsOpenGlobal: () => invoke<string>("skills_open_global"),
 
   forgetStart: (botId: number | null, target: string) => invoke<number>("forget_start", { botId, target }),
   forgetList: () => invoke<ForgetJob[]>("forget_list"),
