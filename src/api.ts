@@ -159,11 +159,12 @@ export interface LimitWait {
   thread_id: number; provider: string; window: string; resets_at: number | null; until: number; since: number; error: string;
 }
 
-/** Reports (`reports.rs`): everything the user must answer or act on, from a task or a bot, shown as a report
- * card (explanation + answer form) in the bot's chat. `queued` = open. */
+/** Reports (`reports.rs`): what a task or a bot needs the user to decide, shown as a report card (the
+ * explanation) in the bot's chat; its answer form waits in the form panel of the task tray. `queued` = open. */
 export type QueueStatus = "queued" | "resolved" | "dismissed";
-export interface QueueDecision { id: string; question: string; options: string[]; recommended: string | null; reason: string; multi?: boolean }
-/** `explanation`: for the user, shown above the form (empty: `outcome`). */
+/** `by_bot`: the owner bot added it to a task's report. */
+export interface QueueDecision { id: string; question: string; options: string[]; recommended: string | null; reason: string; multi?: boolean; by_bot?: boolean }
+/** `explanation`: for the user, shown in the report card (empty: `outcome`). */
 export interface QueueBody { explanation?: string; outcome: string; commits: string[]; files: string[]; checks: string[]; risks: string[]; decisions: QueueDecision[] }
 /** `kind`: report (end of a task turn, or a bot's own) or ask (while the task works). `raw`: the task's final message. `task_id` null = the bot's own report. `note`: the answers, or why it closed. */
 export interface QueueEntry {
@@ -172,7 +173,8 @@ export interface QueueEntry {
 }
 export const cardText = (b: QueueBody) => b.explanation || b.outcome;
 
-/** A report's answer form (`forms.rs`): its decisions as the user answers them. */
+/** An answer form (`forms.rs`): a report's decisions as the user answers them (`entry_id`), or a bot's quick
+ * form of `ask_user` (`entry_id` null: questions only, under `title`). */
 export interface FormQuestion { id: string; question: string; options: string[]; recommended: string | null; reason: string; multi: boolean }
 export interface FormAnswer { id: string; selected: string[]; other: string }
 export interface UserForm {
@@ -387,6 +389,10 @@ export const api = {
   formExplain: (id: number, asks: { id: string; text: string }[]) => invoke<void>("form_explain", { id, asks }),
   /** One form, any status. */
   formGet: (id: number) => invoke<UserForm>("form_get", { id }),
+  /** Open forms of the bot (null = every bot), oldest first: the form panel. */
+  formsList: (botId: number | null) => invoke<UserForm[]>("forms_list", { botId }),
+  /** 「破棄」 on a quick form: closes it unanswered; the bot is not told. */
+  formDismiss: (id: number) => invoke<UserForm>("form_dismiss", { id }),
 
   /** Empty while the core has no `projects_list` (U1 can land before R1). */
   projectsList: () =>

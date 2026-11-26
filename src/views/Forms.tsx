@@ -1,13 +1,15 @@
-// Report cards (`reports.rs`): what a task or a bot needs the user to answer or act on, shown in the bot's chat
-// where its harness note sits: the author's explanation, then the answer form. The answer goes on by itself (to
-// the task, or to the bot for its own report); 「質問を送る」 asks the bot in the user's own words. A closed card
-// keeps its explanation folded and says what became of it.
+// Report cards and answer forms (`reports.rs`, `forms.rs`). A report card sits in the bot's chat where its
+// harness note is: who it is from and the author's explanation, with a button that opens its form in the form
+// panel of the task tray. The panel holds every open form: a report's (its answer goes on by itself, to the
+// task or to the bot) and a bot's quick form of `ask_user` (questions only; the answer goes to the bot).
+// 「質問を送る」 asks the bot in the user's own words. A closed card keeps its explanation folded and says what
+// became of it.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, cardText, type FormAnswer, type QueueEntry, type UserForm } from "../api";
+import { api, cardText, type Bot, type FormAnswer, type QueueEntry, type UserForm } from "../api";
 import { cardClosed, enterAction, unanswered, type Draft } from "../forms";
-import { Icon, useUi } from "../components";
+import { Avatar, Icon, useUi } from "../components";
 import { t } from "../i18n";
-import { attempt, errText, fmtTime, useCoreEvent } from "../util";
+import { attempt, errText, fmtCountdown, fmtTime, useAsync, useCoreEvent, useNow } from "../util";
 import { Md } from "./Transcript";
 
 // ponytail: drafts live in memory, so switching views keeps them and a webview reload drops them.
@@ -16,11 +18,24 @@ const drafts = new Map<number, Draft>();
 type Asks = Record<string, string>;
 const asking = new Map<number, Asks>();
 
-/** The report the tray asked to show: its card scrolls into view once the chat renders it. */
+/** The report the form panel asked to show: its card scrolls into view once the chat renders it. */
 let focusing: number | null = null;
 export const focusReport = (id: number) => {
   focusing = id;
 };
+
+/** A report card asks the task tray to show a form: the tray opens the form panel and scrolls to it. */
+const OPEN_FORM = "harness-open-form";
+export const openForm = (id: number) => window.dispatchEvent(new CustomEvent<number>(OPEN_FORM, { detail: id }));
+export function useOpenFormRequest(onOpen: (formId: number) => void) {
+  const cb = useRef(onOpen);
+  cb.current = onOpen;
+  useEffect(() => {
+    const on = (e: Event) => cb.current((e as CustomEvent<number>).detail);
+    window.addEventListener(OPEN_FORM, on);
+    return () => window.removeEventListener(OPEN_FORM, on);
+  }, []);
+}
 
 /** One report card, live: it re-reads its report and form when either changes. */
 export function ReportCard({ entryId, botName, onOpenTask }: { entryId: number; botName: string; onOpenTask?: (taskId: number) => void }) {
@@ -72,8 +87,73 @@ export function ReportCard({ entryId, botName, onOpenTask }: { entryId: number; 
     <section ref={el} className="report-card">
       {head}
       <Md text={cardText(entry.body)} />
-      {form && <FormBody form={form} botName={botName} onDismiss={() =>
-        ui.ask(t.forms.confirmDiscard).then((ok) => ok && attempt(() => api.reportDismiss(entry.id), ui.error))} />}
+      {form && (
+        <footer className="row">
+          <button type="button" className="primary small" onClick={() => openForm(form.id)}>
+            <Icon name="pen-field" /> {t.forms.openForm(form.questions.length)}
+          </button>
+        </footer>
+      )}
+    </section>
+  );
+}
+
+/** Every bot's open forms, live. `onNew` fires when a form opens. Forms of deleted bots are left out. */
+export function useOpenForms(bots: Bot[], onNew: (formId: number) => void) {
+  const list = useAsync(() => api.formsList(null), []);
+  useCoreEvent((e) => {
+    if (e.type !== "form_changed") return;
+    list.reload();
+    if (e.status === "open") onNew(e.form_id);
+  });
+  return (list.data ?? []).flatMap((form) => {
+    const bot = bots.find((b) => b.id === form.bot_id);
+    return bot ? [{ form, bot }] : [];
+  });
+}
+
+/** The form panel of the task tray: every open form, oldest first. `focus` scrolls one into view. */
+export function FormPanel({ forms, focus, onOpenTask, onOpenBot }: { forms: ReturnType<typeof useOpenForms>; focus: { id: number; n: number } | null; onOpenTask: (taskId: number) => void; onOpenBot: (botId: number) => void }) {
+  const now = useNow(30_000);
+  return (
+    <>
+      {forms.map(({ form, bot }) => <PanelForm key={form.id} form={form} bot={bot} now={now} focused={focus?.id === form.id ? focus.n : 0} onOpenTask={onOpenTask} onOpenBot={onOpenBot} />)}
+      {forms.length === 0 && <div className="muted small pad">{t.forms.none}</div>}
+    </>
+  );
+}
+
+/** One open form in the panel: where it comes from (a report's form links back to its card in the chat), then
+ * the questions. */
+function PanelForm({ form, bot, now, focused, onOpenTask, onOpenBot }: { form: UserForm; bot: Bot; now: number; focused: number; onOpenTask: (taskId: number) => void; onOpenBot: (botId: number) => void }) {
+  const ui = useUi();
+  const el = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (focused) el.current?.scrollIntoView({ block: "start" });
+  }, [focused]);
+  const entry = form.entry_id;
+  const toCard = () => {
+    if (entry == null) return;
+    focusReport(entry);
+    onOpenBot(bot.id);
+  };
+  const title = entry == null
+    ? form.title || t.forms.quick(bot.name)
+    : form.task_id != null ? t.forms.fromTask(form.task_id, form.task_title ?? "") : t.forms.fromBot(bot.name);
+  const dismiss = () =>
+    ui.ask(entry == null ? t.forms.confirmDiscardQuick : t.forms.confirmDiscard).then((ok) =>
+      ok && attempt(() => (entry == null ? api.formDismiss(form.id) : api.reportDismiss(entry)), ui.error));
+  return (
+    <section ref={el} className={focused ? "panel-form focused" : "panel-form"} key={focused}>
+      <header className="row task-line">
+        <Avatar avatar={bot.avatar} name={bot.name} size={22} />
+        <b className="ellipsis grow">
+          {form.task_id != null && entry != null ? <a className="link" onClick={() => onOpenTask(form.task_id!)}>{title}</a> : title}
+        </b>
+        <span className="muted small nowrap">{fmtCountdown(now - form.created_at, true)}</span>
+      </header>
+      {entry != null && <a className="link small" onClick={toCard}>{t.forms.readCard(bot.name)}</a>}
+      <FormBody form={form} botName={bot.name} onDismiss={dismiss} />
     </section>
   );
 }
@@ -192,11 +272,15 @@ function FormBody({ form, botName, onDismiss }: { form: UserForm; botName: strin
             onChange={(ev) => setDraft({ ...draft, [q.id]: { ...of(q.id), other: ev.target.value } })} />
         </fieldset>
       ))}
+      {/* Two rows to fit the tray: asking and discarding, then answering. */}
       <footer className="row">
         <button type="button" className="ghost small" title={t.forms.askSendHint(botName)} disabled={busy || asked.length === 0} onClick={sendAsks}><Icon name="comment-question" /> {t.forms.askSend}</button>
         <span className="spacer" />
         <button type="button" className="ghost small" title={t.forms.discardHint} disabled={busy} onClick={onDismiss}><Icon name="trash" /> {t.forms.discard}</button>
+      </footer>
+      <footer className="row">
         {allRecommended && <button type="button" className="small" disabled={busy} onClick={sendRecommended}>{t.forms.answerRecommended}</button>}
+        <span className="spacer" />
         {left.length > 0 && <span className="muted small">{t.forms.left(left.length)}</span>}
         <button type="submit" className="primary small" title={t.forms.submitHint} disabled={busy || left.length > 0}><Icon name="paper-plane" /> {t.forms.submit}</button>
       </footer>

@@ -1,5 +1,5 @@
 //! The report queue (`core_lib::reports`) and the answer forms (`core_lib::forms`): report cards in the chat
-//! and the task tray.
+//! and the form panel of the task tray.
 
 use core_lib::forms::{self, Answer, Ask, Form};
 use core_lib::reports::{self, Entry};
@@ -47,4 +47,16 @@ pub async fn form_explain(state: State<'_, AppState>, id: i64, asks: Vec<Ask>) -
 #[tauri::command]
 pub fn form_get(state: State<'_, AppState>, id: i64) -> Res<Form> {
     Ok(forms::get(&state.core, id)?)
+}
+
+/// Every bot's open forms (`None` = every bot), oldest first: the form panel.
+#[tauri::command]
+pub fn forms_list(state: State<'_, AppState>, bot_id: Option<i64>) -> Res<Vec<Form>> {
+    Ok(forms::list(&state.core, bot_id)?)
+}
+
+/// The user's 「破棄」 on a quick form (`ask_user`): closes it without an answer; the bot is not told.
+#[tauri::command]
+pub fn form_dismiss(state: State<'_, AppState>, id: i64) -> Res<Form> {
+    Ok(forms::withdraw(&state.core, None, id)?)
 }
