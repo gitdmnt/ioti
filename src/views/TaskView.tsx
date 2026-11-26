@@ -4,7 +4,7 @@ import { api, isTaskActive, type Bot, type LimitWait, type Project, type Task, t
 import { Avatar, Icon, providerLabel, useUi } from "../components";
 import { locale, t } from "../i18n";
 import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
-import { FormPanel, useOpenFormRequest, useOpenForms } from "./Forms";
+import { FormPanel, lastFormDone, useOpenFormRequest, useOpenForms } from "./Forms";
 import { QueueRows, useOpenEntries } from "./Queue";
 import { Composer, ThreadLog } from "./Transcript";
 
@@ -145,7 +145,7 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
             </>
           )}
           {tab === "queue" && <QueueRows rows={entries} onOpenBot={onOpenBot} />}
-          {tab === "forms" && <FormPanel forms={forms} focus={focus} onOpenTask={onOpen} onOpenBot={onOpenBot} />}
+          {tab === "forms" && <FormPanel forms={forms} focus={focus} onOpenTask={onOpen} onOpenBot={onOpenBot} onClosed={(id) => lastFormDone(forms.map(({ form }) => form.id), id) && show("queue")} />}
         </div>
       )}
       <div className="activity-bar" role="tablist" aria-orientation="vertical">

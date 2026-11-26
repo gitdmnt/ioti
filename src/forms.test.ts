@@ -75,3 +75,14 @@ describe("focusRequests", () => {
     expect(f.take(1)).toBe(true);
   });
 });
+
+describe("returning to the awaiting panel", () => {
+  test("only when the form the user finished was the last open one", async () => {
+    // The view module reads browser globals when imported; bun has none.
+    const media = { matches: false, addEventListener: () => {}, removeEventListener: () => {} };
+    Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => {} }, window: { matchMedia: () => media, addEventListener: () => {} } });
+    const { lastFormDone } = await import("./views/Forms");
+    expect(lastFormDone([3], 3)).toBe(true);
+    expect(lastFormDone([3, 4], 3)).toBe(false);
+  });
+});

@@ -109,12 +109,18 @@ export function useOpenForms(bots: Bot[], onNew: (formId: number) => void) {
   });
 }
 
-/** The form panel of the task tray: every open form, oldest first. `focus` scrolls one into view. */
-export function FormPanel({ forms, focus, onOpenTask, onOpenBot }: { forms: ReturnType<typeof useOpenForms>; focus: { id: number; n: number } | null; onOpenTask: (taskId: number) => void; onOpenBot: (botId: number) => void }) {
+/** Whether the form the user just finished here was the last open one (then the tray goes back to the awaiting panel). */
+export function lastFormDone(openIds: number[], doneId: number): boolean {
+  return openIds.every((id) => id === doneId);
+}
+
+/** The form panel of the task tray: every open form, oldest first. `focus` scrolls one into view. `onClosed(id)` fires
+ * after the user submitted or closed a form here, not when it closed elsewhere (Discord, a report resolved). */
+export function FormPanel({ forms, focus, onOpenTask, onOpenBot, onClosed }: { forms: ReturnType<typeof useOpenForms>; focus: { id: number; n: number } | null; onOpenTask: (taskId: number) => void; onOpenBot: (botId: number) => void; onClosed: (formId: number) => void }) {
   const now = useNow(30_000);
   return (
     <>
-      {forms.map(({ form, bot }) => <PanelForm key={form.id} form={form} bot={bot} now={now} focused={focus?.id === form.id ? focus.n : 0} onOpenTask={onOpenTask} onOpenBot={onOpenBot} />)}
+      {forms.map(({ form, bot }) => <PanelForm key={form.id} form={form} bot={bot} now={now} focused={focus?.id === form.id ? focus.n : 0} onOpenTask={onOpenTask} onOpenBot={onOpenBot} onClosed={() => onClosed(form.id)} />)}
       {forms.length === 0 && <div className="muted small pad">{t.forms.none}</div>}
     </>
   );
@@ -122,7 +128,7 @@ export function FormPanel({ forms, focus, onOpenTask, onOpenBot }: { forms: Retu
 
 /** One open form in the panel: where it comes from (a report's form links back to its card in the chat), then
  * the questions. */
-function PanelForm({ form, bot, now, focused, onOpenTask, onOpenBot }: { form: UserForm; bot: Bot; now: number; focused: number; onOpenTask: (taskId: number) => void; onOpenBot: (botId: number) => void }) {
+function PanelForm({ form, bot, now, focused, onOpenTask, onOpenBot, onClosed }: { form: UserForm; bot: Bot; now: number; focused: number; onOpenTask: (taskId: number) => void; onOpenBot: (botId: number) => void; onClosed: () => void }) {
   const ui = useUi();
   const el = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -138,8 +144,9 @@ function PanelForm({ form, bot, now, focused, onOpenTask, onOpenBot }: { form: U
     ? form.title || t.forms.quick(bot.name)
     : form.task_id != null ? t.forms.fromTask(form.task_id, form.task_title ?? "") : t.forms.fromBot(bot.name);
   const dismiss = () =>
-    ui.ask(entry == null ? t.forms.confirmDiscardQuick : t.forms.confirmDiscard).then((ok) =>
-      ok && attempt(() => (entry == null ? api.formDismiss(form.id) : api.reportDismiss(entry)), ui.error));
+    ui.ask(entry == null ? t.forms.confirmDiscardQuick : t.forms.confirmDiscard).then(async (ok) => {
+      if (ok && await attempt(() => (entry == null ? api.formDismiss(form.id) : api.reportDismiss(entry)), ui.error)) onClosed();
+    });
   return (
     <section ref={el} className={focused ? "panel-form focused" : "panel-form"} key={focused}>
       <header className="row task-line">
@@ -150,7 +157,7 @@ function PanelForm({ form, bot, now, focused, onOpenTask, onOpenBot }: { form: U
         <span className="muted small nowrap">{fmtCountdown(now - form.created_at, true)}</span>
       </header>
       {entry != null && <a className="link small" onClick={toCard}>{t.forms.readCard(bot.name)}</a>}
-      <FormBody form={form} botName={bot.name} onDismiss={dismiss} />
+      <FormBody form={form} botName={bot.name} onDismiss={dismiss} onSent={onClosed} />
     </section>
   );
 }
@@ -172,7 +179,7 @@ function Answers({ form }: { form: UserForm }) {
   );
 }
 
-function FormBody({ form, botName, onDismiss }: { form: UserForm; botName: string; onDismiss: () => void }) {
+function FormBody({ form, botName, onDismiss, onSent }: { form: UserForm; botName: string; onDismiss: () => void; onSent: () => void }) {
   const ui = useUi();
   const [draft, setDraftState] = useState<Draft>(() => drafts.get(form.id) ?? {});
   const [asks, setAsksState] = useState<Asks>(() => asking.get(form.id) ?? {});
@@ -197,6 +204,7 @@ function FormBody({ form, botName, onDismiss }: { form: UserForm; botName: strin
     if (ok) {
       drafts.delete(form.id);
       asking.delete(form.id);
+      onSent();
     }
   };
   const submit = (ev: FormEvent) => {
