@@ -447,6 +447,12 @@ export const en = {
     embedTooLarge: "Too large to show",
     embedNotText: "Not a text file",
     sendHint: "Ctrl+Enter to send",
+    /** While the bot works: Ctrl+Enter waits for the turn, Ctrl+Shift+Enter interrupts it. */
+    queueHint: "Ctrl+Enter to queue, Ctrl+Shift+Enter to interrupt",
+    /** A message waiting for the running turn. */
+    queued: "Queued",
+    /** Takes a queued message back into the box. */
+    unqueue: "Take back",
     skillLoaded: (name: string) => `Skill ${name} loaded`,
     stop: "Stop",
     send: "Send",

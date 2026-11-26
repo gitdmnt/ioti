@@ -77,7 +77,8 @@ export type CoreEvent =
   | { type: "task_changed"; task_id: number; bot_id: number; status: TaskStatus }
   | { type: "report_changed"; report_id: number; bot_id: number; status: QueueStatus }
   | { type: "form_changed"; form_id: number; bot_id: number; status: UserForm["status"] }
-  | { type: "discord_changed"; bot_id: number };
+  | { type: "discord_changed"; bot_id: number }
+  | { type: "queue_changed"; bot_id: number };
 
 export type LoginUiEvent =
   | { type: "open_url"; provider: string; url: string }
@@ -262,6 +263,12 @@ export function toCreated(r: Record<string, unknown>): ProjectCreated {
 export type SlashBuiltin = "compact" | "memory_sync" | "settings" | "stats" | "usage";
 /** A slash command candidate: `name` follows the `/` (`skill:<name>` for a skill). */
 export interface SlashEntry { name: string; builtin: SlashBuiltin | null; description: string; takes_args: boolean }
+/** How a typed message reaches a busy bot: `interrupt` (Cmd+Shift+Enter) stops the running turn, `queue`
+ *  (Cmd+Enter) waits for it (omp's steer and follow-up). */
+export type SendMode = "interrupt" | "queue";
+/** A message queued for a busy bot (`bots::Queued`). */
+export interface Queued { id: number; text: string; created_at: number }
+
 export type SlashDone =
   | { kind: "compacted" }
   | { kind: "nothing_to_compact" }
@@ -352,11 +359,17 @@ export const api = {
   /** Draws the icon again with the bot's image model: the same creature, or `newSubject` another one. */
   botIconRedraw: (id: number, newSubject: boolean) => invoke<Bot>("bot_icon_redraw", { id, newSubject }),
   botDelete: (id: number) => invoke<void>("bot_delete", { id }),
-  /** A message, or a built-in slash command: then resolves when it is done, with what it did. */
-  botSend: (id: number, text: string) => invoke<SlashDone | null>("bot_send", { id, text }),
+  /** A message, or a built-in slash command: then resolves when it is done, with what it did. `mode`: whether a
+   *  message interrupts the running turn or waits for it (an idle bot gets either at once). */
+  botSend: (id: number, text: string, mode: SendMode) => invoke<SlashDone | null>("bot_send", { id, text, mode }),
+  /** Messages queued for the bot (Cmd+Enter while it works), oldest first, until each starts its turn. */
+  botQueued: (id: number) => invoke<Queued[]>("bot_queued", { id }),
+  /** Takes a queued message back before its turn: its text, or null when its turn already started. */
+  botUnqueue: (id: number, queuedId: number) => invoke<string | null>("bot_unqueue", { id, queuedId }),
   /** Slash command candidates of a bot's conversation, or of a task's (`taskId`: skills only). */
   slashCommands: (botId: number, taskId: number | null) => invoke<SlashEntry[]>("slash_commands", { botId, taskId }),
-  botCancel: (id: number) => invoke<void>("bot_cancel", { id }),
+  /** Stops the turn and takes back the queued messages (omp's Esc): their texts, oldest first, for the box. */
+  botCancel: (id: number) => invoke<string[]>("bot_cancel", { id }),
   botPrewarm: (id: number) => invoke<void>("bot_prewarm", { id }),
   toolNames: () => invoke<string[]>("tool_names"),
   /** Bytes of a local image: `image_generate` outputs (tool-outputs) and images in bot folders (bots), nothing else. */

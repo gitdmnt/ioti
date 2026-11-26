@@ -1,8 +1,9 @@
-import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, onResync, type Bot, type Content, type Embed, type EventRow, type Message, type Origin, type SlashEntry, type Usage } from "../api";
+import { api, onResync, type Bot, type Content, type Embed, type EventRow, type Message, type Origin, type Queued, type SendMode, type SlashEntry, type Usage } from "../api";
 import { acceptSlash, rankSlash, slashQuery, splitSkillInvocation } from "../slash";
+import { composerKey } from "../sendKey";
 import { Avatar, Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { localImagePath } from "../images";
@@ -84,8 +85,10 @@ export function closeStreamingMd(text: string): string {
 
 /** A thread transcript rendered as a document, with live streaming of the in-flight model turn. */
 /** `bots`: to show who wrote a letter from another bot. `botName` and `onOpenTask` are for the report cards of a
- * bot's thread. */
-export function ThreadLog({ threadId, bots = [], botName = "", onOpenTask }: { threadId: number; bots?: Bot[]; botName?: string; onOpenTask?: (taskId: number) => void }) {
+ * bot's thread. `queued`: the messages waiting for the running turn, shown after it; `onUnqueue` takes one back. */
+export function ThreadLog({ threadId, bots = [], botName = "", onOpenTask, queued = [], onUnqueue }: {
+  threadId: number; bots?: Bot[]; botName?: string; onOpenTask?: (taskId: number) => void; queued?: Queued[]; onUnqueue?: (q: Queued) => void;
+}) {
   const [rows, setRows] = useState<EventRow[]>([]);
   // Only whether a turn is streaming; the deltas live in <LiveTurn> so they don't re-render the whole transcript.
   const [live, setLive] = useState(false);
@@ -119,7 +122,7 @@ export function ThreadLog({ threadId, bots = [], botName = "", onOpenTask }: { t
   }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Follow new output only while the reader is at the bottom; scrolling up to read stops the auto-scroll.
-  useLayoutEffect(toBottom, [rows.length, live]);
+  useLayoutEffect(toBottom, [rows.length, live, queued.length]);
 
   useCoreEvent((e) => {
     if (e.type === "thread_changed" && e.thread_id === threadId) loadLatest();
@@ -235,6 +238,7 @@ export function ThreadLog({ threadId, bots = [], botName = "", onOpenTask }: { t
       {out}
       {rows.length === 0 && !live && <div className="muted pad">{t.transcript.noMessages}</div>}
       {live && <LiveTurn buf={liveBuf} tick={liveTick} onGrow={toBottom} tail={tailEdge(kinds)} onHead={setLiveHead} />}
+      {queued.map((q) => <QueuedBlock key={`q${q.id}`} q={q} onUnqueue={onUnqueue} />)}
     </div>
   );
 }
@@ -275,6 +279,19 @@ function LiveTurn({ buf, tick, onGrow, tail, onHead }: {
           : <ToolBlock key={i} name={p.name ?? "tool"} rawArgs={p.text} running group={groups[i]} />,
       )}
       <span className="cursor">▍</span>
+    </div>
+  );
+}
+
+/** A message queued for the running turn: the user's callout, outlined instead of filled until its turn starts. */
+function QueuedBlock({ q, onUnqueue }: { q: Queued; onUnqueue?: (q: Queued) => void }) {
+  return (
+    <div className="block you queued">
+      <Md text={q.text} />
+      <div className="queued-foot">
+        <span>{t.transcript.queued}</span>
+        {onUnqueue && <button type="button" className="ghost small" onClick={() => onUnqueue(q)}>{t.transcript.unqueue}</button>}
+      </div>
     </div>
   );
 }
@@ -483,25 +500,29 @@ export function clearDraft(key: string) {
 }
 
 /**
- * Message box: plain Enter is a newline, Ctrl/Cmd+Enter sends. Grows with its text up to 40vh. `onStop` shows a Stop button.
+ * Message box: plain Enter is a newline, Ctrl/Cmd+Enter sends as `queue`, Ctrl/Cmd+Shift+Enter as `interrupt`, and the
+ * Send button as `queue` (`composerKey`; what the mode does is the caller's). Grows with its text up to 40vh. `onStop` shows a Stop button.
  * With `draftKey` the text and caret persist in localStorage (saved ~300ms after typing, flushed on unmount), so it survives
  * navigation and restarts. Callers must remount (React `key`) when draftKey changes. `onSend` may resolve to false on
  * failure: the draft is then put back (unless the user already typed something new); a string is shown under the box
- * (what a built-in command did).
+ * (what a built-in command did). `put` receives a function that puts texts back in the box, before what is typed
+ * (queued messages taken back, as omp does). `hint` replaces the key hint under the box.
  *
  * With `slash`, a `/` at the start opens the command list (omp): typing narrows it, Up/Down pick, Enter or Tab take
- * the command into the box, Ctrl/Cmd+Enter takes it and sends, Esc closes it; a click takes one too. Keys typed
+ * the command into the box, Ctrl/Cmd(+Shift)+Enter takes it and sends, Esc closes it; a click takes one too. Keys typed
  * while an IME composes are left to the IME.
  */
-export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onType, slash }: {
+export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onType, slash, put, hint }: {
   placeholder: string;
   draftKey?: string;
-  onSend: (text: string) => void | boolean | string | Promise<unknown>;
+  onSend: (text: string, mode: SendMode) => void | boolean | string | Promise<unknown>;
   onStop?: () => void;
   onFocus?: () => void;
   onType?: () => void;
   /** Loads the candidates; called each time the list opens, so a skill added meanwhile is in it. */
   slash?: () => Promise<SlashEntry[]>;
+  put?: MutableRefObject<((texts: string[]) => void) | null>;
+  hint?: string;
 }) {
   const initial = useRef<Draft>(null as unknown as Draft);
   if (initial.current === null) initial.current = loadDraft(draftKey);
@@ -565,7 +586,7 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
 
   const builtinOf = (text: string) =>
     entries?.find((e) => e.builtin && (text === `/${e.name}` || text.startsWith(`/${e.name} `)));
-  const send = (raw = input) => {
+  const send = (raw = input, mode: SendMode = "queue") => {
     const text = raw.trim();
     if (!text) return;
     const cmd = builtinOf(text);
@@ -574,7 +595,7 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
     change("", 0);
     flush();
     setStatus(cmd ? t.slash.running(cmd.name) : null);
-    Promise.resolve(onSend(text)).then(
+    Promise.resolve(onSend(text, mode)).then(
       (r) => {
         setStatus(typeof r === "string" ? r : null);
         if (r === false) restore(text);
@@ -605,27 +626,30 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
     ta.current?.focus();
     return next.text;
   };
+  if (put) {
+    put.current = (texts) => {
+      const text = [...texts, latest.current.text].filter((x) => x.trim()).join("\n\n");
+      pendingCaret.current = text.length;
+      edit(text, text.length);
+      ta.current?.focus();
+    };
+  }
   const onKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     // installImeEnterGuard drops IME commit Enters before they reach here; arrows and Tab still belong to the IME.
-    if (open && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-      const mod = e.ctrlKey || e.metaKey;
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        const n = shown.length;
-        setActive((a) => (a + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
-      } else if ((e.key === "Enter" && !e.shiftKey && !e.altKey) || (e.key === "Tab" && !e.shiftKey && !mod)) {
-        const text = take(shown[Math.min(active, shown.length - 1)]);
-        if (e.key === "Enter" && mod) send(text);
-      } else if (e.key === "Escape") {
-        setDismissed(input);
-      } else return;
-      e.preventDefault();
-      e.stopPropagation();
-      return;
-    }
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      send();
-    }
+    const listing = open && !e.nativeEvent.isComposing && e.keyCode !== 229;
+    const k = composerKey(e, listing);
+    if (!k) return;
+    if (k.do === "move") {
+      const n = shown.length;
+      setActive((a) => (a + (k.by === 1 ? 1 : n - 1)) % n);
+    } else if (k.do === "take") {
+      const text = take(shown[Math.min(active, shown.length - 1)]);
+      if (k.send) send(text, k.send);
+    } else if (k.do === "close") {
+      setDismissed(input);
+    } else send(input, k.mode);
+    e.preventDefault();
+    if (listing) e.stopPropagation();
   };
   const describe = (e: SlashEntry) => (e.builtin ? t.slash.builtin[e.builtin] : [e.description, ""]);
   // The composer floats over the transcript; the log reads --composer-h to keep its last lines clear of it (App.css).
@@ -683,7 +707,7 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
         onKeyDown={onKey}
       />
       <div className="composer-actions">
-        <span className="muted small">{status ?? t.transcript.sendHint}</span>
+        <span className="muted small">{status ?? hint ?? t.transcript.sendHint}</span>
         <span className="spacer" />
         {onStop && <button type="button" className="ghost small" onClick={onStop}><Icon name="stop-circle" /> {t.transcript.stop}</button>}
         <button type="submit" className="primary small" disabled={!input.trim()}><Icon name="paper-plane" /> {t.transcript.send}</button>

@@ -52,18 +52,41 @@ pub fn bot_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
 }
 
 /// A message, or a built-in slash command (`/compact`): then resolves when it is done, with what it did.
+/// `mode`: whether a message interrupts the running turn or waits for it (`bots::SendMode`); a built-in command
+/// runs at once either way.
 #[tauri::command]
 pub async fn bot_send(
     state: State<'_, AppState>,
     id: i64,
     text: String,
+    mode: bots::SendMode,
 ) -> Res<Option<core_lib::slash::Done>> {
+    if mode == bots::SendMode::Queue && core_lib::slash::builtin(&text).is_none() {
+        bots::queue_user_message(&state.core, id, text)?;
+        return Ok(None);
+    }
     Ok(core_lib::slash::submit(&state.core, id, text).await?)
 }
 
+/// Stops the running turn and takes back the queued messages, as omp's Esc does: their typed texts, oldest
+/// first, go back in the box.
 #[tauri::command]
-pub fn bot_cancel(state: State<'_, AppState>, id: i64) {
-    bots::cancel(&state.core, id)
+pub fn bot_cancel(state: State<'_, AppState>, id: i64) -> Res<Vec<String>> {
+    let texts = bots::unqueue(&state.core, id, None)?;
+    bots::cancel(&state.core, id);
+    Ok(texts)
+}
+
+/// The messages queued for the bot (Cmd+Enter while it works), oldest first.
+#[tauri::command]
+pub fn bot_queued(state: State<'_, AppState>, id: i64) -> Res<Vec<bots::Queued>> {
+    Ok(bots::queued(&state.core, id)?)
+}
+
+/// Takes one queued message back before its turn: its typed text, or `None` when its turn already started.
+#[tauri::command]
+pub fn bot_unqueue(state: State<'_, AppState>, id: i64, queued_id: i64) -> Res<Option<String>> {
+    Ok(bots::unqueue(&state.core, id, Some(queued_id))?.pop())
 }
 
 /// The UI shows this bot's conversation (`None`: another view); it is read while the window is focused.

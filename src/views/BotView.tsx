@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, BUILTIN_ROLES, EFFORTS, type Bot, type BotInput, type Effort, type ModelRoles, type Routine, type RoutineInput, type Scope, type SlashBuiltin, type SlashDone } from "../api";
+import { api, BUILTIN_ROLES, EFFORTS, type Bot, type BotInput, type Effort, type ModelRoles, type Queued, type Routine, type RoutineInput, type Scope, type SlashBuiltin, type SlashDone } from "../api";
 import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, errText, fmtTime, useAsync, useCoreEvent } from "../util";
@@ -137,16 +137,39 @@ function Chat({ bot, bots, onOpenScreen, onOpenTask }: { bot: Bot; bots: Bot[]; 
     return () => window.removeEventListener("focus", prewarmOnAttention);
   }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Messages sent with Ctrl/Cmd+Enter while the bot works wait here for their turn.
+  const [queued, setQueued] = useState<Queued[]>([]);
+  const loadQueued = () => api.botQueued(bot.id).then(setQueued, (e) => ui.error(errText(e)));
+  useEffect(() => {
+    setQueued([]);
+    loadQueued();
+  }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useCoreEvent((e) => {
+    if (e.type === "queue_changed" && e.bot_id === bot.id) loadQueued();
+  });
+  // Taken back, a queued message goes into the box (omp).
+  const put = useRef<((texts: string[]) => void) | null>(null);
+  const unqueue = (q: Queued) =>
+    attempt(async () => {
+      const text = await api.botUnqueue(bot.id, q.id);
+      if (text != null) put.current?.([text]);
+    }, ui.error);
+  const stop = () =>
+    attempt(async () => {
+      const texts = await api.botCancel(bot.id);
+      if (texts.length) put.current?.(texts);
+    }, ui.error);
+
   return (
     <div className="chat">
-      <ThreadLog threadId={bot.thread_id} bots={bots} botName={bot.name} onOpenTask={onOpenTask} />
+      <ThreadLog threadId={bot.thread_id} bots={bots} botName={bot.name} onOpenTask={onOpenTask} queued={queued} onUnqueue={unqueue} />
       <Composer
         key={bot.id}
         draftKey={`bot:${bot.id}`}
         placeholder={t.bot.message(bot.name)}
-        onSend={async (text) => {
+        onSend={async (text, mode) => {
           try {
-            const done = await api.botSend(bot.id, text);
+            const done = await api.botSend(bot.id, text, mode);
             return done ? slashDoneText(done, onOpenScreen) : true;
           } catch (e) {
             ui.error(errText(e));
@@ -154,7 +177,9 @@ function Chat({ bot, bots, onOpenScreen, onOpenTask }: { bot: Bot; bots: Bot[]; 
           }
         }}
         slash={() => api.slashCommands(bot.id, null)}
-        onStop={busy ? () => api.botCancel(bot.id) : undefined}
+        onStop={busy ? stop : undefined}
+        put={put}
+        hint={busy ? t.transcript.queueHint : undefined}
         onFocus={prewarmOnAttention}
         // Typing: at most once per 4 min per bot, so the cache stays warm within its 5 min TTL.
         onType={() => prewarm(240_000)}
