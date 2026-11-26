@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onCoreEvent, type CoreEvent } from "./api";
+import { DEFAULT_APPEARANCE, fontStack, parseAppearance, veilAlpha, type Appearance, type RGB } from "./appearance";
 import { locale, t } from "./i18n";
 
 // Number and date formats follow the UI language (`locale` is a live binding, read at call time).
@@ -59,19 +60,83 @@ export const fmtCountdown = (ms: number, minutes = false) => {
   return t.time.seconds(sec);
 };
 
-// ---------- theme ----------
+// ---------- theme and appearance ----------
 export type ThemePref = "system" | "light" | "dark";
 const THEME_KEY = "theme";
+const APPEARANCE_KEY = "appearance";
+const WALLPAPER_KEY = "wallpaper";
 const prefersLight = window.matchMedia("(prefers-color-scheme: light)");
 export const themePref = (): ThemePref => (localStorage.getItem(THEME_KEY) as ThemePref | null) ?? "system";
-/** Resolves the preference to `data-theme` on <html>; App.css keys the palette off it. */
+export const appearance = (): Appearance => parseAppearance(localStorage.getItem(APPEARANCE_KEY));
+
+/** A CSS colour (a token such as `var(--ink2)`) as sRGB, resolved against the current theme. */
+function cssRgb(color: string): RGB {
+  const probe = document.createElement("i");
+  probe.style.color = color;
+  document.documentElement.append(probe);
+  const resolved = getComputedStyle(probe).color;
+  probe.remove();
+  const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+  ctx.fillStyle = resolved;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  return [r, g, b];
+}
+
+/** Resolves the preferences to attributes and token overrides on <html>; App.css keys everything off them. */
 function applyTheme() {
   const p = themePref();
-  document.documentElement.dataset.theme = p === "system" ? (prefersLight.matches ? "light" : "dark") : p;
+  const root = document.documentElement;
+  const a = appearance();
+  root.dataset.theme = p === "system" ? (prefersLight.matches ? "light" : "dark") : p;
+  const set = (k: string, v: string | null) => (v == null ? root.style.removeProperty(k) : root.style.setProperty(k, v));
+  set("--h", a.hue === DEFAULT_APPEARANCE.hue ? null : String(a.hue));
+  set("--ph", a.accent === DEFAULT_APPEARANCE.accent ? null : String(a.accent));
+  set("--dim", a.dim ? `${a.dim}%` : null);
+  set("--ui", fontStack(a.ui) ? `${fontStack(a.ui)}, "Zen Maru Gothic", "Hiragino Maru Gothic ProN", sans-serif` : null);
+  set("--mono", fontStack(a.mono) ? `${fontStack(a.mono)}, "M PLUS 1 Code", Menlo, monospace` : null);
+  if (a.blur) delete root.dataset.blur;
+  else root.dataset.blur = "off";
+  const custom = a.wall === "custom" ? localStorage.getItem(WALLPAPER_KEY) : null;
+  if (a.wall === "none" || (a.wall === "custom" && !custom)) delete root.dataset.wall;
+  else root.dataset.wall = a.wall;
+  set("--wall", custom ? `url("${custom}")` : null);
+  // A custom picture can be anything: size the veil so the text on the wallpaper stays readable in this theme.
+  set("--veil-a", null);
+  if (custom && a.sample?.length) {
+    // The veil token carries its own alpha; the opaque colour is what gets mixed.
+    const veilRgb = cssRgb("oklch(from var(--veil) l c h / 1)");
+    const min = parseFloat(getComputedStyle(root).getPropertyValue("--veil-a")) || 0.35;
+    const alpha = veilAlpha(a.sample, veilRgb, cssRgb("var(--ink2)"), min);
+    if (alpha > min) set("--veil-a", String(alpha));
+  }
 }
 export function setThemePref(p: ThemePref) {
   localStorage.setItem(THEME_KEY, p);
   applyTheme();
+}
+export function setAppearance(a: Appearance) {
+  localStorage.setItem(APPEARANCE_KEY, JSON.stringify(a));
+  applyTheme();
+}
+/** Stores a picture as the custom wallpaper (scaled down to fit localStorage) and returns its coarse sample. */
+export async function setWallpaperFile(file: File): Promise<RGB[]> {
+  const img = await createImageBitmap(file);
+  const scale = Math.min(1, 2560 / Math.max(img.width, img.height));
+  const big = document.createElement("canvas");
+  big.width = Math.round(img.width * scale);
+  big.height = Math.round(img.height * scale);
+  big.getContext("2d")!.drawImage(img, 0, 0, big.width, big.height);
+  localStorage.setItem(WALLPAPER_KEY, big.toDataURL("image/jpeg", 0.85));
+  const small = document.createElement("canvas");
+  small.width = 32;
+  small.height = 20;
+  const ctx = small.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(img, 0, 0, 32, 20);
+  const d = ctx.getImageData(0, 0, 32, 20).data;
+  const sample: RGB[] = [];
+  for (let i = 0; i < d.length; i += 4) sample.push([d[i], d[i + 1], d[i + 2]]);
+  return sample;
 }
 /** Call once before the first render; follows OS changes while the preference is "system". */
 export function initTheme() {

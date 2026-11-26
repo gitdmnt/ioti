@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, type Model, type NotificationKind } from "../api";
 import { Icon, ModelPicker, Table, useUi } from "../components";
 import { LANG_KEY, LANGS, langPref, setLangPref, t, type LangPref } from "../i18n";
 import { clearFocusLog, focusLogEnabled, focusLogText, onFocusLog, readFocusLog } from "../focuslog";
-import { attempt, fmtTime, fmtUsd, setThemePref, themePref, useAsync, type ThemePref } from "../util";
+import { appearance, attempt, fmtTime, fmtUsd, setAppearance, setThemePref, setWallpaperFile, themePref, useAsync, type ThemePref } from "../util";
+import { DEFAULT_APPEARANCE, type Appearance as Look } from "../appearance";
 import { UserMdEditor } from "./Persona";
 import { ProjectsSettings } from "./Projects";
 import { SkillsSettings } from "./Skills";
@@ -331,7 +332,7 @@ function BudgetsTasks() {
         <h4>{t.settings.forgetAgent}</h4>
         <div className="row">
           <label>{t.settings.model} <ModelPicker value={forgetModel} placeholder={t.settings.botsOwnModel} onChange={(ref) => saveForgetModel(ref)} /></label>
-          {forgetModel && <button className="ghost small" onClick={() => saveForgetModel(null)}><Icon name="undo" /> {t.settings.reset}</button>}
+          {forgetModel && <button className="ghost small" onClick={() => saveForgetModel(null)}><Icon name="undo" /> {t.settings.resetLook}</button>}
         </div>
         <p className="muted small">{t.settings.forgetHint}</p>
       </div>
@@ -387,10 +388,16 @@ function Telemetry() {
 }
 
 // ---------- appearance ----------
+const HUES = [240, 200, 160, 110, 45, 5, 320, 280];
+const ACCENTS = [80, 45, 20, 350, 150, 190];
 function Appearance() {
   const [theme, setTheme] = useState<ThemePref>(themePref);
   const [language, setLanguage] = useState<LangPref>(langPref);
+  const [look, setLook] = useState<Look>(appearance);
+  const file = useRef<HTMLInputElement>(null);
   const ui = useUi();
+  const change = (patch: Partial<Look>) => { const next = { ...look, ...patch }; setLook(next); setAppearance(next); };
+  const pickWall = (f: File) => setWallpaperFile(f).then((sample) => change({ wall: "custom", sample }), () => ui.error(t.settings.wallTooBig));
   const pickLanguage = (p: LangPref) => {
     setLanguage(p);
     setLangPref(p);
@@ -408,6 +415,48 @@ function Appearance() {
           ))}
         </div>
         <p className="muted small">{t.settings.themeHint}</p>
+      </div>
+      <div className="card form">
+        <h4>{t.settings.colors}</h4>
+        <label>{t.settings.hue}
+          <div className="row"><input type="range" className="grow" min={0} max={360} step={5} value={look.hue} onChange={(e) => change({ hue: +e.target.value })} /><span className="num narrow">{look.hue}</span></div>
+        </label>
+        <div className="swatches">{HUES.map((h) => <button key={h} type="button" aria-label={`${t.settings.hue} ${h}`} aria-pressed={look.hue === h} style={{ "--c": `oklch(0.65 0.15 ${h})` } as CSSProperties} onClick={() => change({ hue: h })} />)}</div>
+        <label>{t.settings.accentHue}
+          <div className="row"><input type="range" className="grow" min={0} max={360} step={5} value={look.accent} onChange={(e) => change({ accent: +e.target.value })} /><span className="num narrow">{look.accent}</span></div>
+        </label>
+        <div className="swatches">{ACCENTS.map((h) => <button key={h} type="button" aria-label={`${t.settings.accentHue} ${h}`} aria-pressed={look.accent === h} style={{ "--c": `oklch(0.86 0.165 ${h})` } as CSSProperties} onClick={() => change({ accent: h })} />)}</div>
+        <p className="muted small">{t.settings.colorsHint}</p>
+      </div>
+      <div className="card form">
+        <h4>{t.settings.wallpaper}</h4>
+        <div className="row wrap">
+          <div className="tabs" role="tablist" aria-label={t.settings.wallpaper}>
+            {(["bundled", "none", "custom"] as const).map((k) => (
+              <button key={k} role="tab" aria-selected={look.wall === k} onClick={() => (k === "custom" && !look.sample ? file.current?.click() : change({ wall: k }))}>{t.settings.walls[k]}</button>
+            ))}
+          </div>
+          {look.wall === "custom" && <button type="button" onClick={() => file.current?.click()}><Icon name="picture" /> {t.settings.wallChoose}</button>}
+          <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) pickWall(f); }} />
+        </div>
+        <label>{t.settings.wallDim}
+          <div className="row"><input type="range" className="grow" min={0} max={90} step={5} value={look.dim} disabled={look.wall === "none"} onChange={(e) => change({ dim: +e.target.value })} /><span className="num narrow">{look.dim}%</span></div>
+        </label>
+        <p className="muted small">{t.settings.wallHint}</p>
+      </div>
+      <div className="card form">
+        <h4>{t.settings.fonts}</h4>
+        <div className="grid2">
+          <label>{t.settings.fontUi}<input value={look.ui} placeholder={t.settings.fontPlaceholder} onChange={(e) => change({ ui: e.target.value })} /></label>
+          <label>{t.settings.fontMono}<input value={look.mono} placeholder={t.settings.fontPlaceholder} onChange={(e) => change({ mono: e.target.value })} /></label>
+        </div>
+        <p className="muted small">{t.settings.fontsHint}</p>
+      </div>
+      <div className="card form">
+        <h4>{t.settings.effects}</h4>
+        <label className="check"><input type="checkbox" checked={look.blur} onChange={(e) => change({ blur: e.target.checked })} /> {t.settings.blur}</label>
+        <p className="muted small">{t.settings.blurHint}</p>
+        <div className="row"><button type="button" className="ghost" onClick={() => change(DEFAULT_APPEARANCE)}><Icon name="undo" /> {t.settings.resetLook}</button></div>
       </div>
       <div className="card form">
         <h4>{t.settings.language}</h4>
