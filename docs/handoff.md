@@ -143,7 +143,7 @@ UI は日本語と英語に対応している。仕組みは `src/i18n/` にあ�
 
 M0 から M7 と M9 は実装済みである。
 M10 (記憶 v2) は P1 (可視性、トリガー、予算)、P2 (統合、`consolidate.rs`)、P3 (`invalidate_note` の判定、`invalidate.rs`、記憶ビューの拡充) を実装した。
-加えて、ユーザーの発言ごとにアプリが記憶を検索し、当たった記憶の題 (`#id`、日付、題) を `<harness-note kind="recall">` の注記として発言の後ろに添える (`recall.rs`、呼び出しは `bots.rs` の `run_turn`)。注記はスレッドに保存し、作り直さない (作り直すとその後ろのキャッシュが崩れる)。pinned、凍結プレフィックスの記憶の区分に出ている記憶、今の会話で添えた記憶は添えない。system input には付けない。詳しくは `docs/roadmap.md` の M10「想起」にある。
+加えて、ユーザーの発言ごとにアプリが記憶を検索し、当たった記憶の題 (`#id`、日付、題) を `<harness-note kind="recall">` の注記として発言の後ろに添える (`recall.rs`、呼び出しは `bots.rs` の `run_turn`)。注記はスレッドに保存し、作り直さない (作り直すとその後ろのキャッシュが崩れる)。pinned、凍結プレフィックスの記憶の区分に出ている記憶、今の会話で添えた記憶は添えない。関連度 (`memory::search_scored` の bm25) が `recall::MIN_SCORE` 未満の記憶も添えず、内容語 (`memory::content_words`) が `recall::MIN_CONTENT_CHARS` 文字に満たない発言 (「作業して」「OK」など) は検索しない。system input には付けない。詳しくは `docs/roadmap.md` の M10「想起」にある。
 M11 (モデルのロール、`roles.rs`) は実装済みで、タスクは `role` でモデルと reasoning effort を選ぶ。
 ロールは Bot ごとに持ち (`bots.model_roles`、Bot の編集画面で設定する)、`default` ロールのモデルは Bot のモデルそのものである。Bot 自身のターンは `default`、裏で走る記憶の呼び出しは `smol` のモデルと effort を使う。
 判定は `judge` ロールで行い、入口は `crates/core/src/judge.rs` の `ask` 1つである (状態と型つきの問いを渡し、型つきの答えを受け取る)。`judge` には判定専用モデル (TypeSafe の Jev、`Llm::judge`) もチャットモデル (問いを指示文にして JSON で答えさせる、確率なし) も入れられ、ターン終わりの行動点検 (`bots.rs` の `action_check`) もこの入口を通る。
