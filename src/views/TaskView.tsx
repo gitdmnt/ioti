@@ -1,10 +1,11 @@
-// Sub-agent tasks: the always-visible tray (tasks, open answer forms), a bot's task list, and the task screen.
+// Sub-agent tasks: the always-visible tray (tasks, open reports, open answer forms), a bot's task list, and the task screen.
 import { useState } from "react";
 import { api, isTaskActive, type Bot, type LimitWait, type Project, type Task, type TaskStatus } from "../api";
 import { Avatar, Icon, providerLabel, useUi } from "../components";
 import { locale, t } from "../i18n";
 import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
 import { FormPanel, useOpenFormRequest, useOpenForms } from "./Forms";
+import { QueueRows, useOpenEntries } from "./Queue";
 import { Composer, ThreadLog } from "./Transcript";
 
 const STATUS_ICON: Record<TaskStatus, string> = {
@@ -18,9 +19,9 @@ const STATUS_ICON: Record<TaskStatus, string> = {
 const RECENT_MS = 10 * 60_000;
 const COLLAPSED_KEY = "taskTrayCollapsed";
 const TAB_KEY = "taskTrayTab";
-const TRAY_TABS = ["tasks", "forms"] as const;
+const TRAY_TABS = ["tasks", "queue", "forms"] as const;
 type TrayTab = (typeof TRAY_TABS)[number];
-const TRAY_ICON: Record<TrayTab, string> = { tasks: "list-check", forms: "interrogation" };
+const TRAY_ICON: Record<TrayTab, string> = { tasks: "list-check", queue: "interrogation", forms: "form" };
 
 /** `limited`: the turn waits for a usage limit (no spinner, nothing runs). */
 function StatusIcon({ status, limited }: { status: TaskStatus; limited?: boolean }) {
@@ -97,7 +98,8 @@ function TaskRow({ task, bot, now, selected, onOpen }: { task: Task; bot?: Bot; 
 }
 
 /** Right tray, VS Code activity bar style: a vertical icon bar on the outer edge picks the panel (every bot's
- * active tasks plus those finished in the last 10 minutes, every open answer form). A new form, or a report
+ * active tasks plus those finished in the last 10 minutes, the open reports waiting for the user, every open
+ * answer form). A new form, or a report
  * card's 「回答フォームを開く」, opens the form panel at that form. Pressing the selected icon collapses the panel;
  * the bar and its badges stay. */
 export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[]; openTaskId: number | null; onOpen: (taskId: number) => void; onOpenBot: (botId: number) => void }) {
@@ -116,6 +118,7 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
     show("forms");
   };
   const tasks = useTasks(null);
+  const entries = useOpenEntries(bots);
   const forms = useOpenForms(bots, showForm);
   useOpenFormRequest(showForm);
   const now = useNow();
@@ -124,9 +127,10 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
   const shown = (tasks.data ?? []).filter((tk) => botOf(tk) && (isTaskActive(tk.status) || now - (tk.finished_at ?? tk.updated_at) < RECENT_MS));
   const count: Record<TrayTab, number> = {
     tasks: shown.filter((tk) => isTaskActive(tk.status)).length,
+    queue: entries.length,
     forms: forms.length,
   };
-  const label: Record<TrayTab, string> = { tasks: t.task.tasks, forms: t.forms.title };
+  const label: Record<TrayTab, string> = { tasks: t.task.tasks, queue: t.queue.waiting, forms: t.forms.title };
 
   return (
     <aside className="task-tray">
@@ -140,6 +144,7 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
               {shown.length === 0 && <div className="muted small pad">{t.task.noneNow}</div>}
             </>
           )}
+          {tab === "queue" && <QueueRows rows={entries} onOpenBot={onOpenBot} />}
           {tab === "forms" && <FormPanel forms={forms} focus={focus} onOpenTask={onOpen} onOpenBot={onOpenBot} />}
         </div>
       )}
@@ -149,7 +154,7 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
           return (
             <button key={k} role="tab" aria-selected={selected} aria-label={label[k]} title={label[k]} onClick={() => show(k, selected)}>
               <Icon name={TRAY_ICON[k]} />
-              {/* Running tasks are information; open forms wait for the user. */}
+              {/* Running tasks are information; open reports and forms wait for the user. */}
               {count[k] > 0 && <span className={`tab-badge ${k === "tasks" ? "quiet" : ""}`}>{count[k]}</span>}
             </button>
           );

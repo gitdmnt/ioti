@@ -482,6 +482,12 @@ export const en = {
     limitRetry: (at: string) => `Waiting for limit (next try ${at})`,
     limitWaitTitle: (what: string, left: string) => `${what} limit reached: resumes by itself in ${left}`,
   },
+  queue: {
+    waiting: "Awaiting you",
+    noneWaiting: "No report awaits you.",
+    openCard: (bot: string) => `Open this report in ${bot}'s chat`,
+    decisions: (n: number) => `${n} decision${n === 1 ? "" : "s"}`,
+  },
   forms: {
     title: "Answer forms",
     none: "No form awaits your answer.",

@@ -477,6 +477,8 @@ select[multiple] { min-height: 92px; padding: var(--s1); }
 .task-row.finished .task-line > .grow { font-weight: var(--w-body); color: var(--muted); }
 .task-row.finished .muted { color: var(--faint); }
 .main :is(.task-row, .nav-item).active { box-shadow: none; }
+/* Open reports in the task tray: a dot says it waits for the user. */
+.queue-row .task-line > .grow::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: var(--s1); border-radius: 50%; background: var(--now); box-shadow: 0 0 0 1px var(--pop-line); }
 /* Open forms in the task tray: flat (a hairline between forms, no box in a box). The form a report card asked
    for gets a pale accent ground that fades. */
 .panel-form { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2) var(--s2) var(--s4); border-radius: var(--r2); }

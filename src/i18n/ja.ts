@@ -479,6 +479,12 @@ export const ja: Messages = {
     limitRetry: (at) => `制限待ち（${at} に再試行）`,
     limitWaitTitle: (what, left) => `${what} の上限に到達。${left}後に自動で再開します`,
   },
+  queue: {
+    waiting: "判断待ち",
+    noneWaiting: "判断待ちの報告はありません。",
+    openCard: (bot) => `${bot} の会話でこの報告を開く`,
+    decisions: (n) => `判断 ${n} 件`,
+  },
   forms: {
     title: "回答フォーム",
     none: "回答待ちのフォームはありません。",
