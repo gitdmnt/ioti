@@ -81,6 +81,10 @@ export const en = {
     useImage: "Use image",
     choose: "Choose image…",
     dropHint: (px: number) => `or drop an image here · cropped to a square, ${px} px`,
+    redraw: "Redraw",
+    otherCreature: "Another creature",
+    draw: "Draw an icon",
+    drawing: "Drawing…",
   },
   picker: {
     meta: (ctx: string, input: string, output: string, cacheRead: string) => `ctx ${ctx} · in ${input}/M · out ${output}/M · cache r ${cacheRead}/M`,

@@ -158,8 +158,9 @@ function cropRect(img: HTMLImageElement, zoom: number, center: { x: number; y: n
   return { x: clamp(center.x, w), y: clamp(center.y, h), side };
 }
 
-/** Picks an image (file dialog or drop), crops it to a square with zoom/pan, and emits a 256 px data URI. */
-export function AvatarInput({ value, name, onChange }: { value: string; name: string; onChange: (avatar: string) => void }) {
+/** Picks an image (file dialog or drop), crops it to a square with zoom/pan, and emits a 256 px data URI.
+ * `actions`: more buttons beside the picker's (the bot editor's redraw). */
+export function AvatarInput({ value, name, onChange, actions }: { value: string; name: string; onChange: (avatar: string) => void; actions?: ReactNode }) {
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [zoom, setZoom] = useState(1);
   const [center, setCenter] = useState({ x: 0, y: 0 });
@@ -249,6 +250,7 @@ export function AvatarInput({ value, name, onChange }: { value: string; name: st
             <div className="row">
               <button type="button" onClick={() => fileInput.current?.click()}><Icon name="picture" /> {t.avatar.choose}</button>
               {isImageAvatar(value) && <button type="button" className="ghost" onClick={() => onChange("")}><Icon name="trash" /> {t.common.remove}</button>}
+              {actions}
             </div>
             <span className="muted small">{t.avatar.dropHint(AVATAR_PX)}</span>
           </div>

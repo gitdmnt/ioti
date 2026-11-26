@@ -25,9 +25,12 @@ pub fn bot_get(state: State<'_, AppState>, id: i64) -> Res<Bot> {
     Ok(bots::get(&state.core, id)?)
 }
 
+/// Async so the icon drawing (`bot_icon::on_created`) can spawn on the runtime.
 #[tauri::command]
-pub fn bot_create(state: State<'_, AppState>, input: BotInput) -> Res<Bot> {
-    Ok(bots::create(&state.core, &input)?)
+pub async fn bot_create(state: State<'_, AppState>, input: BotInput) -> Res<Bot> {
+    let bot = bots::create(&state.core, &input)?;
+    core_lib::bot_icon::on_created(&state.core, &bot);
+    Ok(bot)
 }
 
 #[tauri::command]
@@ -35,6 +38,12 @@ pub fn bot_update(state: State<'_, AppState>, id: i64, input: BotInput) -> Res<B
     let bot = bots::update(&state.core, id, &input)?;
     core_lib::discord::bot_updated(&state.core, id);
     Ok(bot)
+}
+
+/// Draws the bot's icon again: the same creature, or `new_subject` a newly drawn one.
+#[tauri::command]
+pub async fn bot_icon_redraw(state: State<'_, AppState>, id: i64, new_subject: bool) -> Res<Bot> {
+    Ok(core_lib::bot_icon::redraw(&state.core, id, new_subject).await?)
 }
 
 #[tauri::command]

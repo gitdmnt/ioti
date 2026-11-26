@@ -63,6 +63,7 @@ export type CoreEvent =
   | { type: "stream"; thread_id: number; event: StreamEvent }
   | { type: "thread_changed"; thread_id: number }
   | { type: "bot_status"; bot_id: number; status: string }
+  | { type: "bot_changed"; bot_id: number }
   | ({ type: "notification" } & Notification)
   | { type: "badge"; count: number }
   | { type: "forget_changed"; job_id: number; state: string }
@@ -95,6 +96,8 @@ export interface Bot {
   id: number; name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[]; tools_tasks_only: boolean;
   /** `model` is the `default` role's model; this table holds its effort and the other roles. */
   model_roles: ModelRoles;
+  /** The creature its generated icon shows; "" = never drawn. */
+  avatar_subject: string;
   status: BotStatus; thread_id: number; created_at: number;
 }
 export interface BotInput {
@@ -305,6 +308,8 @@ export const api = {
   botGet: (id: number) => invoke<Bot>("bot_get", { id }),
   botCreate: (input: BotInput) => invoke<Bot>("bot_create", { input }),
   botUpdate: (id: number, input: BotInput) => invoke<Bot>("bot_update", { id, input }),
+  /** Draws the icon again with the bot's image model: the same creature, or `newSubject` another one. */
+  botIconRedraw: (id: number, newSubject: boolean) => invoke<Bot>("bot_icon_redraw", { id, newSubject }),
   botDelete: (id: number) => invoke<void>("bot_delete", { id }),
   /** A message, or a built-in slash command: then resolves when it is done, with what it did. */
   botSend: (id: number, text: string) => invoke<SlashDone | null>("bot_send", { id, text }),

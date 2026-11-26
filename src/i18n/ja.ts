@@ -80,6 +80,10 @@ export const ja: Messages = {
     useImage: "この画像を使う",
     choose: "画像を選ぶ…",
     dropHint: (px) => `ここに画像をドロップしても選べます。${px} px の正方形に切り抜きます`,
+    redraw: "描き直す",
+    otherCreature: "ほかの生きもの",
+    draw: "アイコンを描く",
+    drawing: "描いています…",
   },
   picker: {
     meta: (ctx, input, output, cacheRead) => `文脈 ${ctx}　入力 ${input}/M　出力 ${output}/M　キャッシュ読み ${cacheRead}/M`,

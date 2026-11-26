@@ -26,6 +26,7 @@ function Shell() {
   const projects = useAsync(api.projectsList, []);
 
   useCoreEvent((e) => {
+    if (e.type === "bot_changed") bots.reload();
     if (e.type === "bot_status") bots.setData((bs) => bs && bs.map((b) => (b.id === e.bot_id ? { ...b, status: e.status as Bot["status"] } : b)));
   });
 

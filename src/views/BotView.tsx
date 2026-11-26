@@ -18,6 +18,7 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask, onO
   const ui = useUi();
   useCoreEvent((e) => {
     if (e.type === "bot_status" && e.bot_id === botId) bot.setData((b) => b && { ...b, status: e.status as Bot["status"] });
+    if (e.type === "bot_changed" && e.bot_id === botId) bot.reload();
   });
   if (bot.error) return <div className="page error">{bot.error}</div>;
   const b = bot.data;
@@ -227,6 +228,20 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
   const tools = useAsync(api.toolNames, []);
   const ui = useUi();
   const set = (patch: Partial<BotInput>) => setF({ ...f, ...patch });
+  // A drawn icon arrives in `bot` (background drawing or redraw); take it unless another image was picked meanwhile.
+  const shownAvatar = useRef(bot?.avatar);
+  useEffect(() => {
+    const prev = shownAvatar.current;
+    shownAvatar.current = bot?.avatar;
+    if (bot) setF((cur) => (cur.avatar === prev ? { ...cur, avatar: bot.avatar } : cur));
+  }, [bot?.avatar]);
+  const [drawing, setDrawing] = useState(false);
+  const redraw = (newSubject: boolean) => {
+    if (!bot) return;
+    setDrawing(true);
+    attempt(async () => onSaved(await api.botIconRedraw(bot.id, newSubject)), ui.error).finally(() => setDrawing(false));
+  };
+  const canDraw = !!bot?.model_roles.image?.model;
   const allTools = f.tools.length === 0;
   const toggleTool = (tool: string) => {
     const cur = allTools ? (tools.data ?? []) : f.tools;
@@ -245,7 +260,17 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
         <label className="grow">{t.bot.name}<input required value={f.name} onChange={(e) => set({ name: e.target.value })} /></label>
         <label className="grow">{t.bot.title}<input value={f.title} onChange={(e) => set({ title: e.target.value })} /></label>
       </div>
-      <AvatarInput value={f.avatar} name={f.name} onChange={(avatar) => set({ avatar })} />
+      <AvatarInput
+        value={f.avatar}
+        name={f.name}
+        onChange={(avatar) => set({ avatar })}
+        actions={canDraw && (drawing ? <button type="button" className="ghost" disabled>{t.avatar.drawing}</button> : bot!.avatar_subject ? (
+          <>
+            <button type="button" className="ghost" onClick={() => redraw(false)}><Icon name="paint-brush" /> {t.avatar.redraw}</button>
+            <button type="button" className="ghost" onClick={() => redraw(true)}><Icon name="dice" /> {t.avatar.otherCreature}</button>
+          </>
+        ) : <button type="button" className="ghost" onClick={() => redraw(true)}><Icon name="paint-brush" /> {t.avatar.draw}</button>)}
+      />
       <RolesEditor model={f.model} roles={f.model_roles} onModel={(model) => set({ model })} onRoles={(model_roles) => set({ model_roles })} />
       <label>{t.bot.rolePrompt}<textarea rows={6} value={f.role_prompt} onChange={(e) => set({ role_prompt: e.target.value })} /></label>
       <div>
