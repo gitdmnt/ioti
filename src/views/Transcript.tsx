@@ -528,8 +528,18 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
     }
   };
   const describe = (e: SlashEntry) => (e.builtin ? t.slash.builtin[e.builtin] : [e.description, ""]);
+  // The composer floats over the transcript; the log reads --composer-h to keep its last lines clear of it (App.css).
+  const form = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => {
+    const el = form.current;
+    const host = el?.parentElement;
+    if (!el || !host) return;
+    const ro = new ResizeObserver(() => host.style.setProperty("--composer-h", `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   return (
-    <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+    <form ref={form} className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
       <div className="composer-box" onClick={() => ta.current?.focus()}>
       {open && (
         // mousedown would take the focus from the box; the click below still picks.
@@ -575,8 +585,8 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
       <div className="composer-actions">
         <span className="muted small">{status ?? t.transcript.sendHint}</span>
         <span className="spacer" />
-        {onStop && <button type="button" className="small" onClick={onStop}><Icon name="stop-circle" /> {t.transcript.stop}</button>}
-        <button type="submit" className="small" disabled={!input.trim()}><Icon name="paper-plane" /> {t.transcript.send}</button>
+        {onStop && <button type="button" className="ghost small" onClick={onStop}><Icon name="stop-circle" /> {t.transcript.stop}</button>}
+        <button type="submit" className="primary small" disabled={!input.trim()}><Icon name="paper-plane" /> {t.transcript.send}</button>
       </div>
       </div>
     </form>

@@ -88,7 +88,7 @@ export function AlertsBar({ onOpenStats }: { onOpenStats: () => void }) {
 
 // ---------- icons (Flaticon UIcons, regular-rounded) ----------
 export function Icon({ name }: { name: string }) {
-  return <i className={`fi fi-rr-${name}`} aria-hidden />;
+  return <i className={`fi fi-br-${name}`} aria-hidden />;
 }
 
 /** A unified diff, line by line. Kept from the issue view for the task view's diff tab (A2); not used yet. */
@@ -136,7 +136,7 @@ export function Avatar({ avatar, name, status, size = 32 }: { avatar: string; na
   return (
     <span
       className={`avatar ${status ?? ""}`}
-      style={{ width: size, height: size, fontSize: size * 0.4, background: img ? undefined : `hsl(${nameHue(name)} 45% 42%)` }}
+      style={{ width: size, height: size, fontSize: size * 0.4, background: img ? undefined : `oklch(var(--av-l) var(--av-c) ${nameHue(name)})` }}
       title={status ? `${name}${t.common.sep}${t.botStatus[status]}` : name}
     >
       {img ? <img src={avatar} alt="" draggable={false} /> : initials(name)}
@@ -260,7 +260,8 @@ export function AvatarInput({ value, name, onChange }: { value: string; name: st
 
 // ---------- modal ----------
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
-  return (
+  // Portaled: the centre column is clipped to the well's shape, and a dialog floats over the whole window.
+  return createPortal(
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? "wide" : ""}`}>
         <div className="modal-head">
@@ -269,7 +270,8 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -654,13 +656,13 @@ export function LoginDialog() {
 /** Series colours. Colour carries no meaning: accent shades, then greys. `PALETTE` (the bot colours) only
  *  where many series must be told apart (context sections). */
 export const SHADES = [
-  "var(--accent)",
-  "color-mix(in srgb, var(--accent) 55%, var(--panel))",
-  "color-mix(in srgb, var(--accent) 28%, var(--panel))",
-  "var(--muted)",
-  "color-mix(in srgb, var(--muted) 50%, var(--panel))",
+  "var(--data)",
+  "var(--data-2)",
+  "var(--data-3)",
+  "var(--faint)",
+  "color-mix(in oklab, var(--faint) 50%, var(--paper))",
 ];
-export const OTHER_SHADE = "color-mix(in srgb, var(--muted) 25%, var(--panel))";
+export const OTHER_SHADE = "color-mix(in oklab, var(--faint) 25%, var(--paper))";
 export const PALETTE = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)"];
 
 function useWidth<T extends HTMLElement>() {

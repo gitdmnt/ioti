@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { api, type Bot, type BreakdownBy, type BreakdownRow, type Project, type ProjectCompareRow, type RequestRow, type SeriesPoint, type StatsFilter, type Totals } from "../api";
 import {
   Bars, Chart, Icon, LimitRow, Meter, OTHER_SHADE, PALETTE, QuotaRow, SHADES, ShareBar, Sparkline, Table, TimeChart,
@@ -775,7 +776,7 @@ function Requests({ filter, fkey, bots, projects }: P) {
           { h: s.colBreak, f: (r) => r.cache_break ?? "" },
         ]} />
       </div>
-      {open && (
+      {open && createPortal(
         <div className="drawer">
           <div className="row"><h3>{s.requestN(open.id)}</h3><div className="spacer" /><button className="ghost" aria-label={t.common.close} title={t.common.close} onClick={() => setOpen(null)}><Icon name="cross" /></button></div>
           <Err e={detail.error} />
@@ -827,7 +828,8 @@ function Requests({ filter, fkey, bots, projects }: P) {
           ]} />
           <h4>{s.prefixHashes}</h4>
           <dl className="kv">{Object.entries(open.prefix_hashes).map(([k, v]) => <div key={k}><dt>{k}</dt><dd><code>{v.slice(0, 16)}</code></dd></div>)}</dl>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

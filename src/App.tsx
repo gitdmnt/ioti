@@ -56,17 +56,12 @@ function Shell() {
   return (
     <div className="app">
       <nav className="sidebar">
-        <div className="brand">IOTI</div>
-        <div className="section">
-          <span><Icon name="robot" /> {t.app.bots}</span>
-          <button className="ghost small" aria-label={t.app.newBot} title={t.app.newBot} onClick={() => setNewBot(true)}><Icon name="plus" /></button>
-        </div>
         {bots.data?.map((b) => (
           <div
             key={b.id}
             tabIndex={0}
             draggable
-            className={`nav-item ${sel({ view: "bot", botId: b.id }) ? "active" : ""} ${drag === b.id ? "dragging" : ""} ${drop?.id === b.id ? (drop.after ? "drop-after" : "drop-before") : ""}`}
+            className={`nav-item bot ${sel({ view: "bot", botId: b.id }) ? "active" : ""} ${drag === b.id ? "dragging" : ""} ${drop?.id === b.id ? (drop.after ? "drop-after" : "drop-before") : ""}`}
             title={t.app.reorderHint}
             onClick={() => setRoute({ view: "bot", botId: b.id })}
             onKeyDown={(e) => {
@@ -92,21 +87,25 @@ function Shell() {
             }}
             onDragEnd={endDrag}
           >
-            <Avatar avatar={b.avatar} name={b.name} status={b.status} size={26} />
+            <Avatar avatar={b.avatar} name={b.name} status={b.status} size={32} />
             <div className="nav-text">
-              <div>{b.name}</div>
+              <div className="nav-name">{b.name}</div>
               <div className="muted small">{b.title || t.botStatus[b.status]}</div>
             </div>
           </div>
         ))}
+        <button className="ghost add" aria-label={t.app.newBot} title={t.app.newBot} onClick={() => setNewBot(true)}><Icon name="plus" /></button>
         {bots.error && <div className="error small">{bots.error}</div>}
         <div className="spacer" />
         <QuotaMeters onOpen={() => setRoute({ view: "stats", tab: "providers" })} />
-        <div className={`nav-item ${route.view === "forget" ? "active" : ""}`} onClick={() => setRoute({ view: "forget" })}><Icon name="broom" /> {t.app.forget}</div>
-        <div className={`nav-item ${route.view === "stats" ? "active" : ""}`} onClick={() => setRoute({ view: "stats" })}><Icon name="chart-histogram" /> {t.app.stats}</div>
-        <div className={`nav-item ${route.view === "settings" ? "active" : ""}`} onClick={() => setRoute({ view: "settings" })}><Icon name="settings" /> {t.app.settings}</div>
+        <div className="navs">
+          <div className={`nav-item ${route.view === "forget" ? "active" : ""}`} onClick={() => setRoute({ view: "forget" })}>{t.app.forget}</div>
+          <div className={`nav-item ${route.view === "stats" ? "active" : ""}`} onClick={() => setRoute({ view: "stats" })}>{t.app.stats}</div>
+          <div className={`nav-item ${route.view === "settings" ? "active" : ""}`} onClick={() => setRoute({ view: "settings" })}>{t.app.settings}</div>
+        </div>
       </nav>
-      <main className="main">
+      {/* The well: the centre is one level below the wallpaper (App.css). */}
+      <div className="well"><main className="main">
         <ErrorBanner />
         <AlertsBar onOpenStats={() => setRoute({ view: "stats" })} />
         {route.view === "home" && <Home bots={bots.data ?? []} onNewBot={() => setNewBot(true)} />}
@@ -115,7 +114,7 @@ function Shell() {
         {route.view === "forget" && <ForgetView bots={bots.data ?? []} initialBotId={route.botId} />}
         {route.view === "stats" && <StatsView key={route.tab ?? ""} initialTab={route.tab} bots={bots.data ?? []} projects={projects.data ?? []} onOpen={(kind, id) => setRoute(kind === "task" ? { view: "task", taskId: id } : { view: "bot", botId: id })} />}
         {route.view === "settings" && <SettingsView onProjectsChanged={projects.reload} />}
-      </main>
+      </main></div>
       <TaskTray bots={bots.data ?? []} openTaskId={route.view === "task" ? route.taskId : null} onOpen={(taskId) => setRoute({ view: "task", taskId })} onOpenBot={(botId) => setRoute({ view: "bot", botId })} />
       {newBot && (
         <Modal title={t.app.newBot} onClose={() => setNewBot(false)}>

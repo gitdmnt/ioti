@@ -25,9 +25,9 @@ function PersonaEditor({ title, hint, load, save, deps, max }: { title: string; 
     <div className="card form">
       <h4>{title}</h4>
       <p className="muted small">{hint} <code>{f.path}</code></p>
-      <textarea rows={14} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} style={{ fontFamily: "SF Mono, Menlo, monospace", fontSize: 12 }} />
+      <textarea rows={14} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} className="mono" />
       <div className="row">
-        <span className={over ? "small" : "muted small"} style={over ? { color: "var(--accent)", fontWeight: 600 } : undefined}>
+        <span className={over ? "small attention" : "muted small"}>
           {t.persona.chars(n, limit ?? null)}{over ? t.persona.over : ""}
         </span>
         <div className="spacer" />

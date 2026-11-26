@@ -1,7 +1,12 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
-import "@flaticon/flaticon-uicons/css/regular/rounded.css";
+import "@flaticon/flaticon-uicons/css/bold/rounded.css";
+import "@fontsource/zen-maru-gothic/500.css";
+import "@fontsource/zen-maru-gothic/700.css";
+import "@fontsource/zen-maru-gothic/900.css";
+import "@fontsource/m-plus-1-code/400.css";
+import "@fontsource/m-plus-1-code/600.css";
 import { installFocusLog } from "./focuslog";
 import { initLang } from "./i18n";
 import { initTheme, installImeEnterGuard } from "./util";
