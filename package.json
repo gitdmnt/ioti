@@ -18,6 +18,8 @@
   },
   "dependencies": {
     "@flaticon/flaticon-uicons": "3.3.1",
+    "@fontsource/m-plus-1-code": "^5.3.1",
+    "@fontsource/zen-maru-gothic": "^5.3.1",
     "@tauri-apps/api": "^2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

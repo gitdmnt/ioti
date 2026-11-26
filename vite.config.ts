@@ -19,9 +19,19 @@ const manualReload = (): Plugin => ({
   },
 });
 
+/** Bundled fonts (@fontsource): keep only the woff2 files. The webview reads woff2, and the woff copies would double the app's fonts. */
+const woff2Only = (): Plugin => ({
+  name: "woff2-only",
+  enforce: "pre",
+  transform(code, id) {
+    if (!id.includes("@fontsource") || !id.split("?")[0].endsWith(".css")) return null;
+    return code.replace(/,\s*url\([^)]*\.woff\)\s*format\(['"]woff['"]\)/g, "");
+  },
+});
+
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: manual ? [react(), manualReload()] : [react()],
+  plugins: manual ? [react(), woff2Only(), manualReload()] : [react(), woff2Only()],
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
