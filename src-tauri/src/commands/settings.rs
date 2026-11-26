@@ -38,6 +38,8 @@ const KEYS: &[&str] = &[
     "discord_bots",
     // Warn when a repo's target dir exceeds this many GB (default 20, 0 = off), see target_size
     "target_size_warn_gb",
+    // Skills: the difficulty thresholds of the skill review (design-skills 6.2), see core_lib::skills::THRESHOLDS_KEY
+    "skill_review_thresholds",
     // Subscription usage endpoint poll interval in minutes (default 10, 0 = at start only), see commands::stats::start_quota_poll
     "quota_poll_min",
     "budget_daily_usd",
