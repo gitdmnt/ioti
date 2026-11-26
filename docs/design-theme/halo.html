@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IOTI デザインテーマ案　ヘイロー</title>
 <!-- 静的なモックアップ。ビルド不要。提案フォントだけ Google Fonts から読み、オフラインでは macOS のフォントで代用する。
-     URL の末尾に #dark / #light で配色、#hue160 で青の仲間の色相、#pop.80_.165_66 で差し色 (明るさ_鮮やかさ_色相)、#nowall で壁紙なし、#dim30 のように壁紙を薄める濃さ (既定は 0)、#tasks で右のタスク一覧、#shot で左下の切り替えを隠す。 -->
+     URL の末尾に #dark / #light で配色、#hue160 で青の仲間の色相、#pop.80_.165_66 で差し色 (明るさ_鮮やかさ_色相)、#layx で層の版 X (逆)、#layy で版 Y (くり抜き)、#nowall で壁紙なし、#dim30 のように壁紙を薄める濃さ (既定は 0)、#tasks で右のタスク一覧、#shot で左下の切り替えを隠す。 -->
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=M+PLUS+1+Code:wght@400;600&display=swap">
 <style>
@@ -138,13 +138,13 @@ body::before{content:"";position:fixed;inset:-40px;z-index:-2;background:var(--b
 .app{padding:var(--s2);gap:var(--s2)}
 main{display:flex;flex-direction:row}
 /* 面: 連続曲線の角。外側の要素は影だけ、::before が縁、::after が塗り */
-.sheet,.composer{z-index:0;border-radius:var(--r);--a:calc(var(--r)*1.625)}
+:is(.sheet,.composer,.plate){z-index:0;border-radius:var(--r);--a:calc(var(--r)*1.625)}
 .sheet{position:relative;--r:var(--r4);box-shadow:var(--e1),0 0 0 1px var(--base-line)}
 .composer{--r:var(--r3);box-shadow:var(--e2)}
-.sheet::before,.composer::before,.sheet::after,.composer::after{content:"";position:absolute;z-index:-1;pointer-events:none;
+:is(.sheet,.composer,.plate)::before,:is(.sheet,.composer,.plate)::after{content:"";position:absolute;z-index:-1;pointer-events:none;
   clip-path:shape(from 0 var(--a),curve to var(--a) 0 with 0 calc(var(--a)*.09)/calc(var(--a)*.09) 0,hline to calc(100% - var(--a)),curve to 100% var(--a) with calc(100% - var(--a)*.09) 0/100% calc(var(--a)*.09),vline to calc(100% - var(--a)),curve to calc(100% - var(--a)) 100% with 100% calc(100% - var(--a)*.09)/calc(100% - var(--a)*.09) 100%,hline to var(--a),curve to 0 calc(100% - var(--a)) with calc(var(--a)*.09) 100%/0 calc(100% - var(--a)*.09),close)}
-.sheet::before,.composer::before{inset:0;background:var(--edge)}
-.sheet::after,.composer::after{inset:1px;--a:calc(var(--r)*1.625 - 1px)}
+:is(.sheet,.composer,.plate)::before{inset:0;background:var(--edge)}
+:is(.sheet,.composer,.plate)::after{inset:1px;--a:calc(var(--r)*1.625 - 1px)}
 .sheet::after{background:var(--paper)}
 .composer::before{-webkit-backdrop-filter:blur(24px) saturate(1.4);backdrop-filter:blur(24px) saturate(1.4)}
 .composer::after{background:var(--glass-w)}
@@ -287,6 +287,50 @@ input[type=text]{height:32px;margin-top:var(--s1);padding:0 var(--s3);border:0;b
 .mock{border:0;border-radius:var(--r3);background:var(--float);box-shadow:var(--e3);padding:var(--s1) var(--s2);left:50%;transform:translateX(-50%)}
 .mock button{height:20px;border-radius:var(--r2)}
 .hues.pops button{background:oklch(var(--bp))}
+
+/* ==================== 層の組み方の別の版 ==================== */
+/* 第7版は指定なし。#layx は版 X (逆)、#layy は版 Y (くり抜き)。角、ボタン、色、余白の決まりは同じ */
+:root{--cveil:oklch(.995 .002 var(--h)/.78);--on-sel:var(--paper);--on-tint:oklch(1 0 0/.6);--on-tint-h:oklch(1 0 0/.85);--cut1:oklch(var(--sc)/.22);--cut2:oklch(var(--sc)/.12);--lip:oklch(1 0 0/.75)}
+:root[data-theme=dark]{--cveil:oklch(.245 .025 calc(var(--h) + 12)/.80);--on-sel:oklch(1 0 0/.13);--on-tint:oklch(1 0 0/.10);--on-tint-h:oklch(1 0 0/.16);--cut1:rgb(0 0 0/.55);--cut2:rgb(0 0 0/.35);--lip:oklch(1 0 0/.10)}
+/* 空色の面に載るトレイ (X と Y)。塗りは白の重ね、選択は反対の面 */
+[data-layer] .tray{gap:var(--s2);--tint:var(--on-tint);--tint-h:var(--on-tint-h);--sky1:var(--base-h);--sel:var(--on-sel)}
+[data-layer] .panel{width:284px;padding:var(--s1);box-shadow:none}
+[data-layer] #p-tasks:not([hidden]){padding:0}
+[data-layer] .tray .meter{background:var(--base-track);box-shadow:inset 0 0 0 1px var(--base-line)}
+[data-layer] .tabs button:hover{background:var(--sky1)}
+
+/* ---------- 版 X: 真ん中は壁紙と同じ層、左右が板 ---------- */
+/* 壁紙を窓全体でぼかして紙の色を重ねる。真ん中の列は縁も影も持たず、窓の上下の端まで届き、左右の板の下にも続く */
+[data-layer=x] .app::before{content:"";position:fixed;z-index:-1;inset:-40px;pointer-events:none;filter:blur(32px) saturate(1.2);
+  background:linear-gradient(var(--cveil),var(--cveil)),var(--bg)}
+:root[data-wall][data-layer=x] .app::before{background:linear-gradient(var(--cveil),var(--cveil)),linear-gradient(oklch(.5 .02 var(--h)/var(--dim)),oklch(.5 .02 var(--h)/var(--dim))),var(--wall) center/cover}
+[data-layer=x] .sheet{box-shadow:none}
+[data-layer=x] .sheet::before,[data-layer=x] .sheet::after{display:none}
+/* 板: 空色のガラス。角 20、中の行は 12 内側で角 8 */
+[data-layer=x] .plate{position:relative;--r:var(--r4);padding:var(--s3);box-shadow:var(--e2)}
+[data-layer=x] .side{width:260px}
+[data-layer=x] .plate::before{display:block;position:absolute;inset:0;filter:none;-webkit-mask-image:none;mask-image:none;background:var(--edge);-webkit-backdrop-filter:blur(24px) saturate(1.4);backdrop-filter:blur(24px) saturate(1.4)}
+[data-layer=x] .plate::after{background:var(--pglass)}
+:root{--pglass:oklch(.925 .046 calc(var(--h) - 4)/.82)}
+:root[data-theme=dark]{--pglass:oklch(.285 .04 calc(var(--h) + 10)/.82)}
+/* 板の中の選択は板と同じ高さ。影を持たない塗りだけ */
+[data-layer=x] .bot.on,[data-layer=x] .abar button[aria-selected=true]{background:var(--on-sel);box-shadow:none}
+/* 入力欄は浮かせない。細い線で囲んだ紙 */
+[data-layer=x] .composer{position:relative;left:auto;right:auto;bottom:auto;width:calc(100% - var(--s2)*2);margin:0 auto var(--s2);box-shadow:none}
+[data-layer=x] .composer::before{background:var(--line-s);-webkit-backdrop-filter:none;backdrop-filter:none}
+[data-layer=x] .composer::after{background:var(--paper)}
+[data-layer=x] .doc{padding-bottom:var(--s4);-webkit-mask-image:linear-gradient(transparent,#000 8px,#000 calc(100% - 12px),transparent);mask-image:linear-gradient(transparent,#000 8px,#000 calc(100% - 12px),transparent)}
+
+/* ---------- 版 Y: 真ん中は壁紙より奥、壁紙に穴 ---------- */
+/* 左右は壁紙にじかに載る。壁紙は窓全体でぼかして和らげる */
+[data-layer=y] .side::before{-webkit-mask-image:none;mask-image:none}
+/* 穴: 連続曲線で切り抜く。光は真上なので、上の縁の影が濃く、左右は薄く、下の縁には影がない。下の縁の外に 1px の光 */
+[data-layer=y] main{position:relative}
+[data-layer=y] main::after{content:"";position:absolute;inset:0;border-radius:var(--r4);pointer-events:none;box-shadow:0 1px 0 var(--lip)}
+[data-layer=y] .sheet{box-shadow:none;--a:calc(var(--r)*1.625);
+  clip-path:shape(from 0 var(--a),curve to var(--a) 0 with 0 calc(var(--a)*.09)/calc(var(--a)*.09) 0,hline to calc(100% - var(--a)),curve to 100% var(--a) with calc(100% - var(--a)*.09) 0/100% calc(var(--a)*.09),vline to calc(100% - var(--a)),curve to calc(100% - var(--a)) 100% with 100% calc(100% - var(--a)*.09)/calc(100% - var(--a)*.09) 100%,hline to var(--a),curve to 0 calc(100% - var(--a)) with calc(var(--a)*.09) 100%/0 calc(100% - var(--a)*.09),close)}
+[data-layer=y] .sheet::after{inset:0;clip-path:none;background:var(--paper)}
+[data-layer=y] .sheet::before{inset:0;z-index:3;clip-path:none;background:none;border-radius:var(--r4);box-shadow:inset 0 1px 2px var(--cut1),inset 0 3px 6px var(--cut1),inset 0 8px 16px var(--cut2),inset 0 0 0 1px var(--cut2)}
 </style>
 </head>
 <body>
@@ -419,7 +463,7 @@ PUT 412.=412:
 </div>
 
 <div class="mock" role="tablist" aria-label="モックアップの表示">
-  <button role="tab" data-t="light">ライト</button><button role="tab" data-t="dark">ダーク</button>
+  <button data-l="">7</button><button data-l="x">X</button><button data-l="y">Y</button>　<button role="tab" data-t="light">ライト</button><button role="tab" data-t="dark">ダーク</button>
   <span class="hues"><button data-h="240" style="--bh:240" aria-label="アクセント 240"></button><button data-h="200" style="--bh:200" aria-label="アクセント 200"></button><button data-h="160" style="--bh:160" aria-label="アクセント 160"></button><button data-h="110" style="--bh:110" aria-label="アクセント 110"></button><button data-h="80" style="--bh:80" aria-label="アクセント 80"></button><button data-h="45" style="--bh:45" aria-label="アクセント 45"></button><button data-h="5" style="--bh:5" aria-label="アクセント 5"></button><button data-h="305" style="--bh:305" aria-label="アクセント 305"></button></span><span class="hues pops"><button data-p="0.82 0.165 70" style="--bp:0.82 0.165 70" aria-label="差し色 橙"></button><button data-p="0.86 0.17 90" style="--bp:0.86 0.17 90" aria-label="差し色 山吹"></button><button data-p="0.92 0.16 103" style="--bp:0.92 0.16 103" aria-label="差し色 檸檬"></button><button data-p="0.86 0.18 130" style="--bp:0.86 0.18 130" aria-label="差し色 若草"></button><button data-p="0.86 0.12 170" style="--bp:0.86 0.12 170" aria-label="差し色 薄荷"></button><button data-p="0.8 0.12 225" style="--bp:0.8 0.12 225" aria-label="差し色 空"></button><button data-p="0.76 0.13 300" style="--bp:0.76 0.13 300" aria-label="差し色 藤"></button><button data-p="0.78 0.14 5" style="--bp:0.78 0.14 5" aria-label="差し色 桃"></button><button data-p="0.7 0.19 35" style="--bp:0.7 0.19 35" aria-label="差し色 朱"></button></span>
   <button data-w aria-pressed="false">壁紙</button><input type="range" min="0" max="90" value="0" data-d aria-label="壁紙を薄める">
 </div>
@@ -427,6 +471,13 @@ PUT 412.=412:
 const R=document.documentElement,h=location.hash;
 function setT(t){R.dataset.theme=t;document.querySelectorAll('.mock [data-t]').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));}
 setT(h.includes('dark')?'dark':h.includes('light')?'light':'light');
+function setL(l){if(l)R.dataset.layer=l;else delete R.dataset.layer;
+  const tray=document.querySelector('.tray'),sheet=document.querySelector('.sheet'),ab=document.querySelector('.abar');
+  document.querySelectorAll('.panel').forEach(p=>l?tray.insertBefore(p,ab):sheet.appendChild(p));
+  document.querySelectorAll('.side,.tray').forEach(e=>e.classList.toggle('plate',l==='x'));
+  document.querySelectorAll('.mock [data-l]').forEach(b=>b.setAttribute('aria-selected',b.dataset.l===l));}
+setL(h.includes('layx')?'x':h.includes('layy')?'y':'');
+document.querySelectorAll('.mock [data-l]').forEach(b=>b.onclick=()=>setL(b.dataset.l));
 if(h.includes('shot'))document.querySelector('.mock').hidden=true;
 if(h.includes('tasks'))show('p-tasks');
 document.querySelectorAll('.mock [data-t]').forEach(b=>b.onclick=()=>setT(b.dataset.t));
