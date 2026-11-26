@@ -99,6 +99,7 @@ export const en = {
     shown: (n: number) => `${n} shown`,
     custom: "custom",
     image: "image",
+    judgeOnly: "judge only",
     noConfigured: "No models for configured providers. Add credentials in Settings → providers, or untick \"configured\".",
     noModels: "No models.",
   },

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, BUILTIN_ROLES, EFFORTS, type Bot, type BotInput, type Effort, type ModelRoles, type Queued, type Routine, type RoutineInput, type Scope, type SlashBuiltin, type SlashDone } from "../api";
+import { api, BUILTIN_ROLES, EFFORTS, roleModelKind, roleTakesEffort, type Bot, type BotInput, type Effort, type ModelRoles, type Queued, type Routine, type RoutineInput, type Scope, type SlashBuiltin, type SlashDone } from "../api";
 import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, errText, fmtTime, useAsync, useCoreEvent } from "../util";
@@ -316,26 +316,31 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
 // ---------- model roles ----------
 const isBuiltin = (n: string) => (BUILTIN_ROLES as readonly string[]).includes(n);
 
-/** Effort picker for one role: only the levels its model serves (every level while that is unknown), with
+/** Effort picker for one role row: only the levels its model serves (every level while that is unknown), with
  * `off` where the model can stop thinking. A stored level the model does not serve stays listed; the router
- * steps it down to a served one, and runs `off` at the lowest level on a model that always reasons. */
-function EffortSelect({ modelRef, value, label, unset, onChange }: {
-  modelRef: string; value: Effort | null; label: string; unset: string; onChange: (e: Effort | null) => void;
+ * steps it down to a served one, and runs `off` at the lowest level on a model that always reasons. Not shown
+ * where the row takes no effort (`roleTakesEffort`: the image role, a judge-only model). */
+function EffortSelect({ role, modelRef, value, label, unset, onChange }: {
+  role: string; modelRef: string; value: Effort | null; label: string; unset: string; onChange: (e: Effort | null) => void;
 }) {
   const { data } = useAsync(() => (modelRef ? api.catalogGet(modelRef) : Promise.resolve(null)), [modelRef]);
+  if (!roleTakesEffort(role, data ?? null)) return null;
   const served: readonly Effort[] = data ? data.efforts : EFFORTS;
   const shown = EFFORTS.filter((e) => served.includes(e) || e === value);
   const none = data != null && data.efforts.length === 0;
   return (
-    <select
-      value={value ?? ""}
-      aria-label={label}
-      title={none ? t.bot.noEffort : undefined}
-      onChange={(e) => onChange((e.target.value || null) as Effort | null)}
-    >
-      <option value="">{unset}</option>
-      {shown.map((e) => <option key={e} value={e}>{effortLabel(e, served.includes(e))}</option>)}
-    </select>
+    <label className="row">
+      <Icon name="brain" />
+      <select
+        value={value ?? ""}
+        aria-label={label}
+        title={none ? t.bot.noEffort : undefined}
+        onChange={(e) => onChange((e.target.value || null) as Effort | null)}
+      >
+        <option value="">{unset}</option>
+        {shown.map((e) => <option key={e} value={e}>{effortLabel(e, served.includes(e))}</option>)}
+      </select>
+    </label>
   );
 }
 
@@ -380,21 +385,19 @@ function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles:
             </div>
             <ModelPicker
               value={value}
-              kind={isImage ? "image" : undefined}
+              kind={roleModelKind(n)}
               placeholder={isDefault ? t.bot.pickBotModel : isImage ? t.bot.pickImageModel : isJudge ? t.bot.judgeRoleModel : t.bot.defaultRoleModel}
               onChange={(ref) => (isDefault ? onModel(ref) : update(n, { model: ref }))}
             />
             {!isDefault && spec.model && <button type="button" className="ghost small" title={isImage ? t.bot.clearImageModel : isJudge ? t.bot.useJudgeFallback : t.bot.useDefaultModel} onClick={() => update(n, { model: null })}><Icon name="undo" /> {t.bot.reset}</button>}
-            {!isImage && <label className="row">
-              <Icon name="brain" />
-              <EffortSelect
-                modelRef={isDefault ? model : (spec.model ?? (isJudge ? roles.smol?.model : null) ?? model)}
-                value={spec.effort ?? null}
-                label={t.bot.effortLabel(n)}
-                unset={isDefault ? t.bot.effortUnset : isJudge ? t.bot.sameAsSmol : t.bot.sameAsDefault}
-                onChange={(effort) => update(n, { effort })}
-              />
-            </label>}
+            <EffortSelect
+              role={n}
+              modelRef={isDefault ? model : (spec.model ?? (isJudge ? roles.smol?.model : null) ?? model)}
+              value={spec.effort ?? null}
+              label={t.bot.effortLabel(n)}
+              unset={isDefault ? t.bot.effortUnset : isJudge ? t.bot.sameAsSmol : t.bot.sameAsDefault}
+              onChange={(effort) => update(n, { effort })}
+            />
             {!isBuiltin(n) && <button type="button" className="ghost small" aria-label={t.bot.removeRole(n)} title={t.common.delete} onClick={() => remove(n)}><Icon name="trash" /></button>}
           </div>
         );

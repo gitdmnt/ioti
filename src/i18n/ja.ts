@@ -98,6 +98,7 @@ export const ja: Messages = {
     shown: (n) => `${n} 件`,
     custom: "カスタム",
     image: "画像",
+    judgeOnly: "判定専用",
     noConfigured: "設定済みのプロバイダにモデルがありません。設定のプロバイダで認証情報を追加するか、「設定済み」のチェックを外してください。",
     noModels: "モデルがありません。",
   },

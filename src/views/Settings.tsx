@@ -65,7 +65,8 @@ function Providers() {
   const status = useAsync(api.authStatus, []);
   const storeError = useAsync(api.authStoreError, []);
   const oauth = useAsync(api.authOauthProviders, []);
-  const providers = useAsync(api.catalogProviders, []);
+  // Every kind: a judge-only provider (TypeSafe) takes a key too.
+  const providers = useAsync(() => api.catalogProviders(false, "any"), []);
   const [busy, setBusy] = useState<string | null>(null);
   const [keyProvider, setKeyProvider] = useState("");
   const [key, setKey] = useState("");

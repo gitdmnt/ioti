@@ -146,6 +146,7 @@ M10 (記憶 v2) は P1 (可視性、トリガー、予算)、P2 (統合、`conso
 加えて、ユーザーの発言ごとにアプリが記憶を検索し、当たった記憶の題 (`#id`、日付、題) を `<harness-note kind="recall">` の注記として発言の後ろに添える (`recall.rs`、呼び出しは `bots.rs` の `run_turn`)。注記はスレッドに保存し、作り直さない (作り直すとその後ろのキャッシュが崩れる)。pinned、凍結プレフィックスの記憶の区分に出ている記憶、今の会話で添えた記憶は添えない。system input には付けない。詳しくは `docs/roadmap.md` の M10「想起」にある。
 M11 (モデルのロール、`roles.rs`) は実装済みで、タスクは `role` でモデルと reasoning effort を選ぶ。
 ロールは Bot ごとに持ち (`bots.model_roles`、Bot の編集画面で設定する)、`default` ロールのモデルは Bot のモデルそのものである。Bot 自身のターンは `default`、裏で走る記憶の呼び出しは `smol` のモデルと effort を使う。
+判定は `judge` ロールで行い、入口は `crates/core/src/judge.rs` の `ask` 1つである (状態と型つきの問いを渡し、型つきの答えを受け取る)。`judge` には判定専用モデル (TypeSafe の Jev、`Llm::judge`) もチャットモデル (問いを指示文にして JSON で答えさせる、確率なし) も入れられ、ターン終わりの行動点検 (`bots.rs` の `action_check`) もこの入口を通る。
 effort の段階は omp に合わせて `minimal` から `max` までの6つで、モデルが対応しない段階は router が下へ丸める (`crates/router/src/thinking.rs`、段階の情報はカタログの `compat.thinking`)。effort が未設定なら何も送らない。これとは別の値として `off` があり、provider ごとに thinking を切る指示を送る (omp の `off` と同じ本文)。推論を切れないモデル (`compat.thinking.requires_effort`) では `off` を既定の段階で送り、UI の選択肢にも出さない。effort が未設定のときも、これらのモデルには既定の段階を送る (omp と同じ。Synthetic の行は omp に合わせて除く)。
 統計の calendar タブ (`calendar.rs`) は、tasks と requests から稼働区間をその場で組み立てる。メインスレッドは、間隔が 5 分未満のリクエストを一つのセッションにまとめる。
 その上に常に出すヒートマップ (`heatmap.rs`、`stats_heatmap`) は、UI が送るマスの境目ごとに、同時に動いていた本数 (リクエストとツール呼び出しの `ts - duration_ms` から `ts` の区間をマスで切って足し、記録のある時間で割る)、トークン、費用、リクエスト数を返す。トークンと費用と回数は `ts` のマスに数える。最初の記録より前と今より後のマスは `reported` を偽にし、0 とは別の見た目にする。並べ方と段階は `src/heatmap.ts` にある。
@@ -176,6 +177,7 @@ M8 (画像生成) は、カタログの画像モデル、router の `generate_im
 - effort の新しい送り方。Anthropic の `xhigh` と `max`、`thinking.display`、予算の thinking に付ける `display`、Antigravity の段階ごとのモデル ID、kimi 方言の `thinking.effort` は、omp の本文と照合しただけで、実際のプロバイダに送っていない。task #43 の分 (Kimi Code を Anthropic 互換の窓口へ Bearer で送ること、Vertex の Claude で effort を付けないこと、GPT 5.6 Pro の `reasoning.mode: pro`、Qwen 3.8 の `reasoning_effort` と Alibaba、DeepSeek、Modular の追加の欄、各 wire で temperature を落とすこと) も同じく未確認である。task #51 の、effort 未設定で推論を切れないモデルに既定の段階を送ること (K3 なら `thinking: adaptive` と `output_config.effort: low`) も、実際のプロバイダでは確かめていない。
 - task #52 の分 (ClinePass と Fireworks の送るモデル ID、xAI で `reasoning.summary` を外すこと、`include` を外すホスト、Claude 5 の `thinking.block_binding` と `thinking-binding-controls-2026-08-01` の beta、`off` で binding だけの adaptive を送ること、Copilot で推論の欄を送らないこと、Moonshot K2.6 の `thinking.keep`) も、omp の本文と照合しただけである。Claude 5 の prefix の不一致の 400 は omp なら再試行するが、router は再試行しない。Bedrock の Claude 5 には binding を送れていない。
 - Bedrock の経路 (テストがない)。
+- TypeSafe の Jev への実際の送信 (`crates/router/src/wire/systemone.rs`)。キーがなく、公式の API リファレンスの例とモックのサーバーで確かめただけである。キーなしの `GET /v1/models` は 403 を返した (資料は 401 と書く)。
 - スキルの見直しと整理を実際のモデルで動かして、良いスキルができるか。見直し、整理、まとめるは、モックのモデルのテストで確かめただけである。分身方式のキャッシュの当たりは SK-V0 の実測 (設計書 9.2) があるが、実際のタスクの終わりの流れでは見ていない。
 - hashline の `edit`。モデルがパッチ言語を正しく書けるか、拒否の文面から自力で回復できるかは、実際のモデルで見ていない。
 - サブエージェントのタスクの一連の流れ (作成、実行、メインエージェントへの報告、人間からの直接指示)。

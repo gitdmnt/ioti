@@ -44,13 +44,20 @@ pub struct ModelQuery {
     pub limit: Option<usize>,
     /// Only models usable with the credentials configured in Settings (custom models always count).
     pub configured: Option<bool>,
-    /// "image" lists image generation models only; anything else (or unset) chat models only.
+    /// What the picker lists: "image" image generation models only, "judge" chat and judge-only models (what
+    /// the `judge` role takes), "any" every model, anything else (or unset) chat models only.
     pub kind: Option<String>,
 }
 
-/// Chat pickers never offer image models, and the `image` role picker offers only them.
+/// Chat pickers offer neither image nor judge-only models; the `image` role picker offers only image
+/// models, and the `judge` role picker chat and judge-only models.
 fn kind_matches(m: &Model, kind: Option<&str>) -> bool {
-    m.is_image() == (kind == Some("image"))
+    match kind {
+        Some("image") => m.is_image(),
+        Some("judge") => !m.is_image(),
+        Some("any") => true,
+        _ => !m.is_image() && !m.is_judge(),
+    }
 }
 
 fn matches(m: &Model, q: &ModelQuery, terms: &[String]) -> bool {
@@ -171,4 +178,36 @@ pub async fn auth_login(app: AppHandle, state: State<'_, AppState>, provider: St
 #[tauri::command]
 pub fn login_prompt_reply(state: State<'_, AppState>, id: u64, value: Option<String>) -> bool {
     state.prompts.reply(id, value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn model(kind: Option<&str>) -> Model {
+        Model {
+            provider: "p".into(),
+            id: "m".into(),
+            name: "m".into(),
+            api: "openai-completions".into(),
+            base_url: String::new(),
+            reasoning: false,
+            input: vec!["text".into()],
+            cost: Default::default(),
+            context_window: 1,
+            max_tokens: 1,
+            headers: Default::default(),
+            kind: kind.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn only_the_judge_picker_offers_judge_models() {
+        let (chat, image, judge) = (model(None), model(Some("image")), model(Some("judge")));
+        let shown = |kind| [&chat, &image, &judge].map(|m| kind_matches(m, kind));
+        assert_eq!(shown(None), [true, false, false]);
+        assert_eq!(shown(Some("image")), [false, true, false]);
+        assert_eq!(shown(Some("judge")), [true, false, true]);
+        assert_eq!(shown(Some("any")), [true, true, true]);
+    }
 }

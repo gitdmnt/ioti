@@ -486,6 +486,10 @@ Bot が `memory_search` を自分で呼ぶことはほとんどなかった (11-
 - UI：Bot の編集画面のロールの表で、effort の選択肢をそのロールのモデルが対応する段階だけにする (`catalog_get` が返す `efforts`)。`off` は推論を切れるモデルでだけ先頭に出す。保存済みの値がモデルの対応しない段階なら、その値も「丸めて送る」と添えて残す (`off` なら「いちばん低い段階で送る」と添える)。
 - 裏で走る LLM 呼び出しのうち、更新パス、`invalidate_note` の判定、統合は、その Bot の `smol` のモデルと effort を使う。どれも独自のプロンプトで、Bot のキャッシュを共有しないためである。統合では `memory_model` を設定するとモデルだけを上書きする。effort を付けるときは、答えの上限に Anthropic の予算 (上の表) を足した max_tokens にする (`roles::background_opts`)。Anthropic と Gemini は router も予算を上乗せするので二重になるが、上限が大きくなるだけで害はない。OpenAI 系は reasoning のトークンが上限に含まれるので、ここで足す分が要る。圧縮は温まったプレフィックスのキャッシュを再利用するので、ターンのモデルのままにした。
 - 忘却：`tasks.role` と `bots.model_roles` のロール名はユーザーが付けた設定の名前、effort は列挙値で、会話の本文を含まないので忘却の対象にしない。
+- `judge` ロール (task #170) は判定に使う。未設定なら `smol`、次に `default`、最後に Bot のモデルを引き継ぐ。ここには普通のチャットモデルも、判定専用モデル (TypeSafe の Jev。カタログの `kind: "judge"`) も入れられる (task #174)。判定専用モデルは文章を作らず、状態と型つきの問い (Choice、Score、Noul) を1回のリクエストで受け、問いごとに型つきの答えと確率を返す。
+- 判定の入口は `crates/core/src/judge.rs` の `ask` 1つにまとめた。呼ぶ側は状態 (文字列か JSON) と名前つきの問いを渡し、`router::judge::Answer` を受け取る。判定専用モデルなら `Llm::judge` でそのまま送り (`crates/router/src/wire/systemone.rs`、`POST /v1/systemone`、32問ごとに分けて送る)、答えに確率 (Choice と Score は選択肢ごと、Noul は「はい」の確率) と confidence が付く。チャットモデルなら問いを system に、状態を XML のタグで囲んで user に入れ (omp の text bridge `pi-ai/src/judgment/text.ts` の形)、JSON 1つで答えさせて読む。確率と confidence は `None` で、無いことが型で分かる。omp は1つの答えに確率1を立てるが、ここでは無いものを作らない。読めない返事 (壊れた JSON、選択肢にない答え、範囲外の段階) は聞き直さずにエラーにし、どう扱うかは呼ぶ側が決める (行動点検は「点検しない」)。Box (画像の位置) と画像の状態はまだ扱わない。
+- 行動点検 (`bots.rs` の `action_check`) は、この入口に `reconsider` という Noul の問い1つで乗る。問いの文、渡す会話の範囲、30秒の打ち切り、考え直させるのは一手だけ、失敗したら点検しないことは #170 のまま。判定専用モデルは確率が 0.7 以上のときだけ考え直させる (「迷ったら指摘しない」。TypeSafe が Noul に勧める閾値)。
+- 判定専用モデルは `judge` の行のピッカーにだけ出る (`catalog_search` と `catalog_providers` の `kind: "judge"` はチャットモデルと判定専用モデル、未指定はチャットモデルだけ)。effort を受けないので、その行の effort の欄は出さない (`roleTakesEffort`)。チャットに判定専用モデルを渡すと、router は送らずに分かるエラーを返す。キーは既存の API キーと同じく設定のプロバイダで `typesafe` に入れる (環境変数なら `TYPESAFE_API_KEY`)。Jev の行は omp の pi-catalog にあるが `dump-catalog.ts` が `kind` 付きの行を捨てるので、`wire/systemone.rs` の `models()` に `jev-latest`、`jev-1.14.0`、`jev-1.13.0` を持たせた。
 
 #### タスク
 
@@ -502,6 +506,8 @@ Bot が `memory_search` を自分で呼ぶことはほとんどなかった (11-
 - [x] omp の `off` (thinking を明示的に切る) を足す。推論を切れないモデルでは既定の段階で送り、選択肢にも出さない
 - [ ] 実際のプロバイダでの確認 (特に Anthropic の adaptive thinking、`xhigh` と `max`、`display`、Codex の reasoning effort、Antigravity の段階ごとのモデル ID、`off` の各 provider の本文)
 - [ ] omp の `auto` (毎ターン judge モデルが段階を選ぶ)
+- [x] `judge` ロールに判定専用モデル (Jev) とチャットモデルのどちらでも入れられるようにする。判定の入口 `judge.rs`、Jev の送信 `wire/systemone.rs`、行動点検の乗せ替え、ピッカーの絞り込み (task #174)
+- [ ] 実際の Jev への送信 (TypeSafe のキーがなく試していない)
 
 ### M12 報告 (報告カード) と回答フォーム
 

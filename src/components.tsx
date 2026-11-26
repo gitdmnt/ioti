@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { api, onLoginUi, type BotStatus, type FontFamily, type LoginUiEvent, type ModelInfo, type QuotaStatus, type RateLimitWindow, type UsageLimits } from "./api";
+import { api, onLoginUi, type BotStatus, type FontFamily, type LoginUiEvent, type ModelInfo, type PickerKind, type QuotaStatus, type RateLimitWindow, type UsageLimits } from "./api";
 import { BUNDLED_MONO, BUNDLED_UI, fontStack } from "./appearance";
 import { locale, t } from "./i18n";
 import { paceDelta, quotaPace, unreported, type Pace } from "./pace";
@@ -322,8 +322,8 @@ function usePopover(open: boolean, btn: React.RefObject<HTMLElement | null>, pop
 }
 
 /** Searchable model list in a viewport-clamped popover; ↑/↓ move, Enter picks, Esc closes.
- *  Lists chat models, or only image generation models with `kind="image"`. */
-export function ModelPicker({ value, onChange, placeholder, kind }: { value: string | null; onChange: (ref: string) => void; placeholder?: string; kind?: "image" }) {
+ *  Lists chat models, or what `kind` names (`PickerKind`: image models only, or chat and judge-only models). */
+export function ModelPicker({ value, onChange, placeholder, kind }: { value: string | null; onChange: (ref: string) => void; placeholder?: string; kind?: PickerKind }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [reasoning, setReasoning] = useState(false);
@@ -425,8 +425,8 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
             </div>
             <div className="row small">
               <label className="check" title={t.picker.configuredTitle}><input type="checkbox" checked={configured} onChange={(e) => setConfigured(e.target.checked)} /> {t.picker.configured}</label>
-              {!kind && <label className="check"><input type="checkbox" checked={reasoning} onChange={(e) => setReasoning(e.target.checked)} /> {t.picker.reasoning}</label>}
-              <label className="check" title={kind ? t.picker.referenceImages : undefined}><input type="checkbox" checked={image} onChange={(e) => setImage(e.target.checked)} /> {t.picker.imageInput}</label>
+              {kind !== "image" && <label className="check"><input type="checkbox" checked={reasoning} onChange={(e) => setReasoning(e.target.checked)} /> {t.picker.reasoning}</label>}
+              <label className="check" title={kind === "image" ? t.picker.referenceImages : undefined}><input type="checkbox" checked={image} onChange={(e) => setImage(e.target.checked)} /> {t.picker.imageInput}</label>
               <span className="spacer" />
               <span className="muted">{t.picker.shown(results.length)}</span>
             </div>
@@ -445,6 +445,7 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
                   <div className="picker-line">
                     <b className="ellipsis">{m.name}</b>
                     {m.custom && <span className="tag">{t.picker.custom}</span>}
+                    {m.kind === "judge" && <span className="tag">{t.picker.judgeOnly}</span>}
                     {m.reasoning && <span className="tag">{t.picker.reasoning}</span>}
                     {m.input.includes("image") && <span className="tag">{t.picker.image}</span>}
                   </div>

@@ -7,7 +7,8 @@ export interface ModelCost { input: number; output: number; cache_read: number; 
 export interface Model {
   provider: string; id: string; name: string; api: string; base_url: string; reasoning: boolean;
   input: string[]; cost: ModelCost; context_window: number; max_tokens: number; headers: Record<string, string>;
-  /** Unset = chat; "image" = image generation model (only for the `image` role). */
+  /** Unset = chat; "image" = image generation model (only for the `image` role); "judge" = judge-only model
+   *  (typed questions in, typed answers out; only for the `judge` role, and it takes no effort). */
   kind?: string | null;
 }
 /** `efforts`: reasoning efforts the model serves, least to most intensive (empty: none to pick). */
@@ -17,9 +18,23 @@ export interface ModelQuery {
   min_context?: number | null; max_input_cost?: number | null; limit?: number | null;
   /** Only models usable with the credentials configured in Settings (custom models always count). */
   configured?: boolean | null;
-  /** "image": image generation models only; otherwise chat models only. */
-  kind?: "image" | null;
+  /** What the picker lists (`PickerKind`); unset: chat models only. */
+  kind?: PickerKind | null;
 }
+
+/** Models a picker lists: "image" image models only, "judge" chat and judge-only models, "any" all of them. */
+export type PickerKind = "image" | "judge" | "any";
+/** The picker kind of a role's row: the `judge` role also takes judge-only models, `image` only image models,
+ *  every other role chat models only (undefined). */
+export function roleModelKind(role: string): PickerKind | undefined {
+  return role === "image" ? "image" : role === "judge" ? "judge" : undefined;
+}
+/** Whether a role row shows the effort picker for its model: never for `image`, nor for a judge-only model
+ *  (it does not reason). `model`: the row's model, null while unknown. */
+export function roleTakesEffort(role: string, model: Pick<Model, "kind"> | null): boolean {
+  return role !== "image" && model?.kind !== "judge";
+}
+
 export interface CredentialStatus {
   provider: string; source: "oauth" | "api_key" | "env"; env_var: string | null; email: string | null; expires_at: number | null;
 }
@@ -339,7 +354,7 @@ export const api = {
   fontFamilies: () => invoke<FontFamily[]>("font_families"),
   catalogSearch: (query: ModelQuery) => invoke<ModelInfo[]>("catalog_search", { query }),
   catalogGet: (modelRef: string) => invoke<ModelInfo | null>("catalog_get", { modelRef }),
-  catalogProviders: (configured = false, kind: "image" | null = null) => invoke<string[]>("catalog_providers", { configured, kind }),
+  catalogProviders: (configured = false, kind: PickerKind | null = null) => invoke<string[]>("catalog_providers", { configured, kind }),
   customModels: () => invoke<Model[]>("custom_models"),
   customModelSave: (model: Model) => invoke<void>("custom_model_save", { model }),
   customModelRemove: (modelRef: string) => invoke<boolean>("custom_model_remove", { modelRef }),
