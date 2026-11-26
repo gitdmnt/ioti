@@ -417,8 +417,23 @@ export const en = {
     imageUnavailable: "image unavailable",
     generatedImage: "generated image",
     sendHint: "Ctrl+Enter to send",
+    skillLoaded: (name: string) => `Skill ${name} loaded`,
     stop: "Stop",
     send: "Send",
+  },
+  slash: {
+    /** Description and argument hint of each built-in command (`/compact` …). */
+    builtin: {
+      compact: ["Compact the conversation now", "[what to keep]"],
+      memory_sync: ["Consolidate the memory now", ""],
+      settings: ["Open the settings", ""],
+      stats: ["Open the stats", ""],
+      usage: ["Open the providers' usage limits", ""],
+    } as Record<"compact" | "memory_sync" | "settings" | "stats" | "usage", [string, string]>,
+    skillArgs: "[text for the skill]",
+    running: (name: string) => `Running /${name}…`,
+    compacted: "Compacted the conversation",
+    nothingToCompact: "There is nothing to compact",
   },
   task: {
     roleLine: (role: string, model: string, effort: string) => `role ${role} · ${model} · effort ${effort}`,

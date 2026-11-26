@@ -226,6 +226,7 @@ export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number
           draftKey={`task:${tk.id}`}
           placeholder={active ? t.task.instructActive : t.task.instructDone}
           onSend={(text) => attempt(() => api.taskSend(tk.id, text), ui.error)}
+          slash={() => api.slashCommands(tk.bot_id, tk.id)}
         />
       </div>
     </div>

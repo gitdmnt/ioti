@@ -245,6 +245,14 @@ export function toCreated(r: Record<string, unknown>): ProjectCreated {
 }
 
 // ---------- skills ----------
+export type SlashBuiltin = "compact" | "memory_sync" | "settings" | "stats" | "usage";
+/** A slash command candidate: `name` follows the `/` (`skill:<name>` for a skill). */
+export interface SlashEntry { name: string; builtin: SlashBuiltin | null; description: string; takes_args: boolean }
+export type SlashDone =
+  | { kind: "compacted" }
+  | { kind: "nothing_to_compact" }
+  | { kind: "consolidated"; report: ConsolidateReport }
+  | { kind: "open"; builtin: SlashBuiltin };
 export type SkillKind = "repo" | "bot" | "shared" | "external" | "managed";
 /** One `skills` row (`core_lib::skills::Entry`). `shadowed_by`: a stronger skill of the same name hides it from everyone;
  * `overridden_by`: stronger ones hide it only from the bots or projects they belong to. */
@@ -294,7 +302,10 @@ export const api = {
   botCreate: (input: BotInput) => invoke<Bot>("bot_create", { input }),
   botUpdate: (id: number, input: BotInput) => invoke<Bot>("bot_update", { id, input }),
   botDelete: (id: number) => invoke<void>("bot_delete", { id }),
-  botSend: (id: number, text: string) => invoke<void>("bot_send", { id, text }),
+  /** A message, or a built-in slash command: then resolves when it is done, with what it did. */
+  botSend: (id: number, text: string) => invoke<SlashDone | null>("bot_send", { id, text }),
+  /** Slash command candidates of a bot's conversation, or of a task's (`taskId`: skills only). */
+  slashCommands: (botId: number, taskId: number | null) => invoke<SlashEntry[]>("slash_commands", { botId, taskId }),
   botCancel: (id: number) => invoke<void>("bot_cancel", { id }),
   botPrewarm: (id: number) => invoke<void>("bot_prewarm", { id }),
   toolNames: () => invoke<string[]>("tool_names"),

@@ -107,6 +107,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             forget::forget_apply,
             forget::forget_discard,
             skills::skills_list,
+            skills::slash_commands,
             skills::skill_set_disabled,
             skills::skill_create,
             skills::skill_move_to_shared,

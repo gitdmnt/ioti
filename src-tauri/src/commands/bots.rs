@@ -42,9 +42,14 @@ pub fn bot_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
     Ok(bots::delete(&state.core, id)?)
 }
 
+/// A message, or a built-in slash command (`/compact`): then resolves when it is done, with what it did.
 #[tauri::command]
-pub fn bot_send(state: State<'_, AppState>, id: i64, text: String) -> Res<()> {
-    Ok(bots::send_user_message(&state.core, id, text)?)
+pub async fn bot_send(
+    state: State<'_, AppState>,
+    id: i64,
+    text: String,
+) -> Res<Option<core_lib::slash::Done>> {
+    Ok(core_lib::slash::submit(&state.core, id, text).await?)
 }
 
 #[tauri::command]

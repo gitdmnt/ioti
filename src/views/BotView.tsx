@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { api, BUILTIN_ROLES, EFFORTS, type Bot, type BotInput, type Effort, type ModelRoles, type Routine, type RoutineInput, type Scope } from "../api";
+import { api, BUILTIN_ROLES, EFFORTS, type Bot, type BotInput, type Effort, type ModelRoles, type Routine, type RoutineInput, type Scope, type SlashBuiltin, type SlashDone } from "../api";
 import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useUi } from "../components";
 import { t } from "../i18n";
-import { attempt, fmtTime, useAsync, useCoreEvent } from "../util";
+import { attempt, errText, fmtTime, useAsync, useCoreEvent } from "../util";
 import { DiscordSettings } from "./Discord";
 import { MemoryView } from "./Memory";
 import { SoulEditor } from "./Persona";
@@ -11,7 +11,8 @@ import { Composer, ThreadLog, clearDraft } from "./Transcript";
 
 type Tab = "chat" | "tasks" | "memory" | "routines" | "edit";
 
-export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: { botId: number; onChanged: () => void; onDeleted: () => void; onForget: () => void; onOpenTask: (taskId: number) => void }) {
+/** `onOpenScreen`: a slash command (`/settings`, `/stats`, `/usage`) opens that screen. */
+export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask, onOpenScreen }: { botId: number; onChanged: () => void; onDeleted: () => void; onForget: () => void; onOpenTask: (taskId: number) => void; onOpenScreen: (screen: SlashBuiltin) => void }) {
   const [tab, setTab] = useState<Tab>("chat");
   const bot = useAsync(() => api.botGet(botId), [botId]);
   const ui = useUi();
@@ -48,7 +49,7 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask }: {
         </div>
         <button className="ghost" onClick={onForget} title={t.bot.forgetTitle}><Icon name="broom" /> {t.bot.forget}</button>
       </header>
-      {tab === "chat" && <Chat bot={b} />}
+      {tab === "chat" && <Chat bot={b} onOpenScreen={onOpenScreen} />}
       {tab === "tasks" && <BotTasks bot={b} onOpen={onOpenTask} />}
       {tab === "memory" && <BotMemory bot={b} />}
       {tab === "routines" && <Routines botId={b.id} />}
@@ -97,7 +98,24 @@ function BotMemory({ bot }: { bot: Bot }) {
 // Last prewarm time per bot id; module-level so remounting the chat keeps the throttle.
 const lastWarm = new Map<number, number>();
 
-function Chat({ bot }: { bot: Bot }) {
+/** What a built-in slash command did, shown under the message box; a screen command opens its screen instead. */
+function slashDoneText(done: SlashDone, open: (screen: SlashBuiltin) => void): string | true {
+  switch (done.kind) {
+    case "compacted":
+      return t.slash.compacted;
+    case "nothing_to_compact":
+      return t.slash.nothingToCompact;
+    case "consolidated": {
+      const r = done.report;
+      return `${t.memory.consolidated}: ${t.memory.consolidatedBody(r.merged, r.rewritten, r.retitled, r.demoted, r.promoted, !!r.user_md, r.log_id)}`;
+    }
+    case "open":
+      open(done.builtin);
+      return true;
+  }
+}
+
+function Chat({ bot, onOpenScreen }: { bot: Bot; onOpenScreen: (screen: SlashBuiltin) => void }) {
   const ui = useUi();
   // limited: a turn waits for a usage limit; Stop ends the wait, and a prewarm would only be refused.
   const busy = ["thinking", "working", "limited"].includes(bot.status);
@@ -128,7 +146,16 @@ function Chat({ bot }: { bot: Bot }) {
         key={bot.id}
         draftKey={`bot:${bot.id}`}
         placeholder={t.bot.message(bot.name)}
-        onSend={(text) => attempt(() => api.botSend(bot.id, text), ui.error)}
+        onSend={async (text) => {
+          try {
+            const done = await api.botSend(bot.id, text);
+            return done ? slashDoneText(done, onOpenScreen) : true;
+          } catch (e) {
+            ui.error(errText(e));
+            return false;
+          }
+        }}
+        slash={() => api.slashCommands(bot.id, null)}
         onStop={busy ? () => api.botCancel(bot.id) : undefined}
         onFocus={prewarmOnAttention}
         // Typing: at most once per 4 min per bot, so the cache stays warm within its 5 min TTL.

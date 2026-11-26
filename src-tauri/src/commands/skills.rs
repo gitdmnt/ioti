@@ -15,6 +15,29 @@ pub fn skills_list(state: State<'_, AppState>) -> Res<Vec<Entry>> {
     Ok(skills::entries(state.core.db.with(|c| skills::list(c))?))
 }
 
+/// The slash command candidates of a bot's conversation, or of a task's (`task_id`: skills only).
+#[tauri::command]
+pub fn slash_commands(
+    state: State<'_, AppState>,
+    bot_id: i64,
+    task_id: Option<i64>,
+) -> Res<Vec<core_lib::slash::Entry>> {
+    let core = &state.core;
+    skills::sync(core)?;
+    let view = match task_id {
+        Some(id) => {
+            let t = core_lib::tasks::get(core, id)?;
+            skills::View {
+                bot: Some(t.bot_id),
+                project: t.project_id,
+            }
+        }
+        None => core_lib::bots::skill_view(bot_id),
+    };
+    let all = core.db.with(|c| skills::list(c))?;
+    Ok(core_lib::slash::entries(&all, view, task_id.is_none()))
+}
+
 #[tauri::command]
 pub fn skill_set_disabled(state: State<'_, AppState>, id: i64, disabled: bool) -> Res<()> {
     Ok(skills::set_disabled(&state.core, id, disabled)?)

@@ -415,8 +415,22 @@ export const ja: Messages = {
     imageUnavailable: "画像がありません",
     generatedImage: "生成した画像",
     sendHint: "Ctrl+Enter で送信",
+    skillLoaded: (name) => `スキル ${name} を読み込みました`,
     stop: "停止",
     send: "送信",
+  },
+  slash: {
+    builtin: {
+      compact: ["会話を今すぐ圧縮する", "[残したいこと]"],
+      memory_sync: ["記憶を今すぐ統合する", ""],
+      settings: ["設定を開く", ""],
+      stats: ["統計を開く", ""],
+      usage: ["プロバイダの利用枠を開く", ""],
+    },
+    skillArgs: "[スキルに渡す文]",
+    running: (name) => `/${name} を実行中…`,
+    compacted: "会話を圧縮しました",
+    nothingToCompact: "圧縮する会話がありません",
   },
   task: {
     roleLine: (role, model, effort) => `ロール ${role}　${model}　effort ${effort}`,

@@ -1,7 +1,8 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, onResync, type Content, type EventRow, type Message, type Origin, type Usage } from "../api";
+import { api, onResync, type Content, type EventRow, type Message, type Origin, type SlashEntry, type Usage } from "../api";
+import { acceptSlash, rankSlash, slashQuery, splitSkillInvocation } from "../slash";
 import { Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { localImagePath } from "../images";
@@ -219,7 +220,14 @@ function UserBlock({ msg, origin }: { msg: Message; origin: Origin }) {
   const images = msg.content.filter((c) => c.type === "image").map((c, i) => <ContentView key={`i${i}`} c={c} />);
   if (origin === "human" || origin === "discord") {
     const who = origin === "discord" ? <><Icon name="mobile-notch" /> {t.transcript.youDiscord}</> : <><Icon name="user" /> {t.transcript.you}</>;
-    return <div className="block you"><div className="who">{who}</div><Md text={text} />{images}</div>;
+    // A `/skill:<name>` message: the loaded skill folds away, the message shows as typed.
+    const inv = splitSkillInvocation(text);
+    return (
+      <>
+        <div className="block you"><div className="who">{who}</div><Md text={inv ? inv.typed : text} />{images}</div>
+        {inv && <details className="block sys"><summary><Icon name="book-alt" /> {t.transcript.skillLoaded(inv.name)}</summary><Md text={inv.skill} /></details>}
+      </>
+    );
   }
   // bots.rs wraps each queued input in <system-input>; a batch shares one message.
   const parts = [...text.matchAll(SYSTEM_INPUT)].map((m) => m[1]);
@@ -378,13 +386,36 @@ export function clearDraft(key: string) {
  * Message box: plain Enter is a newline, Ctrl/Cmd+Enter sends. Grows with its text up to 40vh. `onStop` shows a Stop button.
  * With `draftKey` the text and caret persist in localStorage (saved ~300ms after typing, flushed on unmount), so it survives
  * navigation and restarts. Callers must remount (React `key`) when draftKey changes. `onSend` may resolve to false on
- * failure: the draft is then put back (unless the user already typed something new).
+ * failure: the draft is then put back (unless the user already typed something new); a string is shown under the box
+ * (what a built-in command did).
+ *
+ * With `slash`, a `/` at the start opens the command list (omp): typing narrows it, Up/Down pick, Enter or Tab take
+ * the command into the box, Ctrl/Cmd+Enter takes it and sends, Esc closes it; a click takes one too. Keys typed
+ * while an IME composes are left to the IME.
  */
-export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onType }: { placeholder: string; draftKey?: string; onSend: (text: string) => void | boolean | Promise<unknown>; onStop?: () => void; onFocus?: () => void; onType?: () => void }) {
+export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onType, slash }: {
+  placeholder: string;
+  draftKey?: string;
+  onSend: (text: string) => void | boolean | string | Promise<unknown>;
+  onStop?: () => void;
+  onFocus?: () => void;
+  onType?: () => void;
+  /** Loads the candidates; called each time the list opens, so a skill added meanwhile is in it. */
+  slash?: () => Promise<SlashEntry[]>;
+}) {
   const initial = useRef<Draft>(null as unknown as Draft);
   if (initial.current === null) initial.current = loadDraft(draftKey);
   const [input, setInput] = useState(initial.current.text);
+  const [caret, setCaret] = useState(initial.current.pos);
+  const [status, setStatus] = useState<string | null>(null);
+  const [entries, setEntries] = useState<SlashEntry[] | null>(null);
+  const [active, setActive] = useState(0);
+  // The box text the list was closed at (Esc, or a command taken); it opens again once the text changes.
+  const [dismissed, setDismissed] = useState<string | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const pendingCaret = useRef<number | null>(null);
   const latest = useRef({ text: initial.current.text, pos: initial.current.pos });
   const timer = useRef<number | undefined>(undefined);
   const flush = () => {
@@ -406,21 +437,52 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`; // borderless, so scrollHeight is the full height; CSS max-height caps it
+    if (pendingCaret.current !== null) {
+      el.setSelectionRange(pendingCaret.current, pendingCaret.current);
+      pendingCaret.current = null;
+    }
   }, [input]);
   // Restore the caret once (no focus steal); the height effect above already sized the restored text.
   useLayoutEffect(() => {
     const el = ta.current;
     if (el && initial.current.text) el.setSelectionRange(initial.current.pos, initial.current.pos);
   }, []);
-  const send = () => {
-    const text = input.trim();
+
+  const query = slash ? slashQuery(input, caret) : null;
+  const listing = query !== null && input !== dismissed;
+  useEffect(() => {
+    if (!listing || !slash) return;
+    let live = true;
+    slash().then((r) => live && setEntries(r), () => live && setEntries([]));
+    return () => { live = false; };
+  }, [listing]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = listing && entries ? rankSlash(entries, query ?? "") : [];
+  const open = shown.length > 0;
+  useEffect(() => setActive(0), [query]);
+  useEffect(() => {
+    list.current?.children[active]?.scrollIntoView({ block: "nearest" });
+  }, [active, open]);
+
+  const builtinOf = (text: string) =>
+    entries?.find((e) => e.builtin && (text === `/${e.name}` || text.startsWith(`/${e.name} `)));
+  const send = (raw = input) => {
+    const text = raw.trim();
     if (!text) return;
+    const cmd = builtinOf(text);
     setInput("");
+    setCaret(0);
     change("", 0);
     flush();
+    setStatus(cmd ? t.slash.running(cmd.name) : null);
     Promise.resolve(onSend(text)).then(
-      (ok) => ok === false && restore(text),
-      () => restore(text),
+      (r) => {
+        setStatus(typeof r === "string" ? r : null);
+        if (r === false) restore(text);
+      },
+      () => {
+        setStatus(null);
+        restore(text);
+      },
     );
   };
   const restore = (text: string) => {
@@ -428,31 +490,90 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
     setInput(text);
     change(text, text.length);
   };
+  const edit = (text: string, pos: number) => {
+    onType?.();
+    setStatus(null);
+    setInput(text);
+    setCaret(pos);
+    change(text, pos);
+  };
+  const take = (e: SlashEntry) => {
+    const next = acceptSlash(input, caret, e);
+    pendingCaret.current = next.caret;
+    edit(next.text, next.caret);
+    setDismissed(next.text);
+    ta.current?.focus();
+    return next.text;
+  };
+  const onKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    // installImeEnterGuard drops IME commit Enters before they reach here; arrows and Tab still belong to the IME.
+    if (open && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+      const mod = e.ctrlKey || e.metaKey;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const n = shown.length;
+        setActive((a) => (a + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+      } else if ((e.key === "Enter" && !e.shiftKey && !e.altKey) || (e.key === "Tab" && !e.shiftKey && !mod)) {
+        const text = take(shown[Math.min(active, shown.length - 1)]);
+        if (e.key === "Enter" && mod) send(text);
+      } else if (e.key === "Escape") {
+        setDismissed(input);
+      } else return;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      send();
+    }
+  };
+  const describe = (e: SlashEntry) => (e.builtin ? t.slash.builtin[e.builtin] : [e.description, ""]);
   return (
     <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
       <div className="composer-box" onClick={() => ta.current?.focus()}>
+      {open && (
+        // mousedown would take the focus from the box; the click below still picks.
+        <div ref={list} id={listId} className="slash-pop" role="listbox" onMouseDown={(e) => e.preventDefault()}>
+          {shown.map((e, i) => {
+            const [desc, hint] = describe(e);
+            return (
+              <div
+                key={e.name}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={i === active}
+                className={`slash-item ${i === active ? "active" : ""}`}
+                title={desc}
+                onMouseMove={() => i !== active && setActive(i)}
+                onClick={(ev) => { ev.stopPropagation(); take(e); }}
+              >
+                <span className="slash-name">/{e.name}</span>
+                {hint && <span className="muted">{hint}</span>}
+                <span className="muted ellipsis">{desc}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
       <textarea
         ref={ta}
         rows={2}
         value={input}
         placeholder={placeholder}
+        role={slash ? "combobox" : undefined}
+        aria-expanded={slash ? open : undefined}
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open ? `${listId}-${active}` : undefined}
         onFocus={onFocus}
-        onSelect={(e) => { latest.current.pos = e.currentTarget.selectionStart; }}
-        onChange={(e) => {
-          onType?.();
-          setInput(e.target.value);
-          change(e.target.value, e.target.selectionStart);
+        onSelect={(e) => {
+          latest.current.pos = e.currentTarget.selectionStart;
+          setCaret(e.currentTarget.selectionStart);
         }}
-        onKeyDown={(e) => {
-          // installImeEnterGuard drops IME commit Enters before they reach here.
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-            e.preventDefault();
-            send();
-          }
-        }}
+        onChange={(e) => edit(e.target.value, e.target.selectionStart)}
+        onKeyDown={onKey}
       />
       <div className="composer-actions">
-        <span className="muted small">{t.transcript.sendHint}</span>
+        <span className="muted small">{status ?? t.transcript.sendHint}</span>
         <span className="spacer" />
         {onStop && <button type="button" className="small" onClick={onStop}><Icon name="stop-circle" /> {t.transcript.stop}</button>}
         <button type="submit" className="small" disabled={!input.trim()}><Icon name="paper-plane" /> {t.transcript.send}</button>
