@@ -12,7 +12,7 @@ import { Composer, ThreadLog, clearDraft } from "./Transcript";
 type Tab = "chat" | "tasks" | "memory" | "routines" | "edit";
 
 /** `onOpenScreen`: a slash command (`/settings`, `/stats`, `/usage`) opens that screen. */
-export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask, onOpenScreen }: { botId: number; onChanged: () => void; onDeleted: () => void; onForget: () => void; onOpenTask: (taskId: number) => void; onOpenScreen: (screen: SlashBuiltin) => void }) {
+export function BotView({ botId, bots, onChanged, onDeleted, onForget, onOpenTask, onOpenScreen }: { botId: number; bots: Bot[]; onChanged: () => void; onDeleted: () => void; onForget: () => void; onOpenTask: (taskId: number) => void; onOpenScreen: (screen: SlashBuiltin) => void }) {
   const [tab, setTab] = useState<Tab>("chat");
   const bot = useAsync(() => api.botGet(botId), [botId]);
   const ui = useUi();
@@ -50,7 +50,7 @@ export function BotView({ botId, onChanged, onDeleted, onForget, onOpenTask, onO
         </div>
         <button className="ghost" onClick={onForget} title={t.bot.forgetTitle}><Icon name="broom" /> {t.bot.forget}</button>
       </header>
-      {tab === "chat" && <Chat bot={b} onOpenScreen={onOpenScreen} />}
+      {tab === "chat" && <Chat bot={b} bots={bots} onOpenScreen={onOpenScreen} />}
       {tab === "tasks" && <BotTasks bot={b} onOpen={onOpenTask} />}
       {tab === "memory" && <BotMemory bot={b} />}
       {tab === "routines" && <Routines botId={b.id} />}
@@ -116,7 +116,7 @@ function slashDoneText(done: SlashDone, open: (screen: SlashBuiltin) => void): s
   }
 }
 
-function Chat({ bot, onOpenScreen }: { bot: Bot; onOpenScreen: (screen: SlashBuiltin) => void }) {
+function Chat({ bot, bots, onOpenScreen }: { bot: Bot; bots: Bot[]; onOpenScreen: (screen: SlashBuiltin) => void }) {
   const ui = useUi();
   // limited: a turn waits for a usage limit; Stop ends the wait, and a prewarm would only be refused.
   const busy = ["thinking", "working", "limited"].includes(bot.status);
@@ -142,7 +142,7 @@ function Chat({ bot, onOpenScreen }: { bot: Bot; onOpenScreen: (screen: SlashBui
 
   return (
     <div className="chat">
-      <ThreadLog threadId={bot.thread_id} />
+      <ThreadLog threadId={bot.thread_id} bots={bots} />
       <Composer
         key={bot.id}
         draftKey={`bot:${bot.id}`}

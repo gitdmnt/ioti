@@ -336,6 +336,9 @@ select[multiple] { min-height: 92px; padding: var(--s1); }
 .block > summary:hover { color: var(--fg); }
 .block.you { background: var(--tint); padding: var(--s3) var(--s4); font-size: var(--f-b); line-height: var(--lh-read); font-weight: var(--w-strong); }
 .block.you .who { display: none; }
+/* a letter from another bot: the reading paper inside a full hairline, under the sender's avatar and name */
+.block.letter { box-shadow: inset 0 0 0 1px var(--hair); padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: var(--s2); font-size: var(--f-b); line-height: var(--lh-read); }
+.block.letter .who { display: flex; align-items: center; gap: var(--s2); font-weight: var(--w-strong); line-height: var(--lh-tight); }
 .block.sys > .md, .block.summary > .md { padding: var(--s1) var(--s3) var(--s2) var(--s5); }
 .block.thinking .pre { color: var(--muted); padding: var(--s1) var(--s3) var(--s2) var(--s5); }
 .block.tool { background: var(--fill); overflow: hidden; }

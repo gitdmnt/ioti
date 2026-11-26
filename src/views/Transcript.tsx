@@ -1,9 +1,9 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, onResync, type Content, type EventRow, type Message, type Origin, type SlashEntry, type Usage } from "../api";
+import { api, onResync, type Bot, type Content, type EventRow, type Message, type Origin, type SlashEntry, type Usage } from "../api";
 import { acceptSlash, rankSlash, slashQuery, splitSkillInvocation } from "../slash";
-import { Icon, useUi } from "../components";
+import { Avatar, Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { localImagePath } from "../images";
 import { attempt, errText, fmtTime, fmtUsd, useCoreEvent } from "../util";
@@ -59,7 +59,8 @@ export function closeStreamingMd(text: string): string {
 }
 
 /** A thread transcript rendered as a document, with live streaming of the in-flight model turn. */
-export function ThreadLog({ threadId }: { threadId: number }) {
+/** `bots`: to show who wrote a letter from another bot. */
+export function ThreadLog({ threadId, bots = [] }: { threadId: number; bots?: Bot[] }) {
   const [rows, setRows] = useState<EventRow[]>([]);
   // Only whether a turn is streaming; the deltas live in <LiveTurn> so they don't re-render the whole transcript.
   const [live, setLive] = useState(false);
@@ -175,7 +176,7 @@ export function ThreadLog({ threadId }: { threadId: number }) {
       );
     } else if (r.message.role === "user") {
       endTurn(`m${r.id}`);
-      out.push(<UserBlock key={r.id} msg={r.message} origin={r.origin ?? "human"} />);
+      out.push(<UserBlock key={r.id} msg={r.message} origin={r.origin ?? "human"} bots={bots} />);
     } else if (r.message.role === "assistant") {
       turn.push(r.message);
       out.push(<AssistantView key={r.id} msg={r.message} results={results} group={group} />);
@@ -243,9 +244,12 @@ function LiveTurn({ buf, tick, onGrow, tail, onHead }: {
 }
 
 const SYSTEM_INPUT = /<system-input>\n?([\s\S]*?)\n?<\/system-input>/g;
+/** A letter from another bot (tools/letters.rs): `Letter from bot #id name:` then the text. */
+const LETTER = /^Letter from bot #(\d+) (.*):\n([\s\S]*)$/;
 
-/** The human's own input is a "you" callout; input from the orchestrator, routines and task reports is a collapsed block. */
-function UserBlock({ msg, origin }: { msg: Message; origin: Origin }) {
+/** The human's own input is a "you" callout; a letter from another bot shows open under the sender's avatar and
+ *  name; input from the orchestrator, routines and task reports is a collapsed block. */
+function UserBlock({ msg, origin, bots }: { msg: Message; origin: Origin; bots: Bot[] }) {
   const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
   const images = msg.content.filter((c) => c.type === "image").map((c, i) => <ContentView key={`i${i}`} c={c} />);
   if (origin === "human" || origin === "discord") {
@@ -264,6 +268,17 @@ function UserBlock({ msg, origin }: { msg: Message; origin: Origin }) {
   return (
     <>
       {(parts.length ? parts : [text]).map((p, i) => {
+        const letter = origin === "system" ? LETTER.exec(p.trim()) : null;
+        if (letter) {
+          const from = bots.find((b) => b.id === +letter[1]);
+          const name = from?.name ?? letter[2];
+          return (
+            <div key={i} className="block letter">
+              <div className="who"><Avatar avatar={from?.avatar ?? ""} name={name} size={20} /> {name}</div>
+              <Md text={letter[3]} />
+            </div>
+          );
+        }
         const first = p.trim().split("\n")[0];
         const report = /^Task #(\d+)/.exec(first);
         const label = origin === "bot" ? t.transcript.fromBot : report ? t.transcript.taskReport(report[1]) : t.transcript.systemInput;
@@ -344,8 +359,10 @@ function preview(args: unknown): string {
 
 /** A tool call and its result, collapsed to a one-line summary. */
 function ToolBlock({ name, args, rawArgs, result, running, group }: { name: string; args?: unknown; rawArgs?: string; result?: ToolResult; running?: boolean; group?: Group }) {
-  const a = args as { command?: unknown } | undefined;
-  const shown = typeof a?.command === "string" ? a.command : rawArgs ?? (args === undefined ? null : JSON.stringify(args, null, 2));
+  const a = args as { command?: unknown; text?: unknown } | undefined;
+  // A letter to another bot shows as written; the result names its recipient.
+  const plain = typeof a?.command === "string" ? a.command : name === "bot_message" && typeof a?.text === "string" ? a.text : null;
+  const shown = plain ?? rawArgs ?? (args === undefined ? null : JSON.stringify(args, null, 2));
   const out = result?.content.map((c) => (c.type === "text" ? c.text : `[${c.type}]`)).join("\n");
   const icon = name === "bash" ? "terminal" : name === "image_generate" ? "picture" : "tools";
   return (

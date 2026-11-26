@@ -310,6 +310,7 @@ function BudgetsTasks() {
   const [daily, setDaily, saveDaily] = useSetting<number | null>("budget_daily_usd", null);
   const [monthly, setMonthly, saveMonthly] = useSetting<number | null>("budget_monthly_usd", null);
   const [maxTasks, , saveMaxTasks] = useSetting<number>("max_concurrent_tasks", 4);
+  const [letters, , saveLetters] = useSetting<number>("letter_chain_max", 10);
   const [forgetModel, , saveForgetModel] = useSetting<string | null>("forget_model", null);
   const num = (v: string) => (v === "" ? null : +v);
   return (
@@ -326,6 +327,12 @@ function BudgetsTasks() {
         <h4>{t.settings.tasks}</h4>
         <div className="row">
           <label>{t.settings.maxTasks}<CountInput value={maxTasks} save={saveMaxTasks} /></label>
+        </div>
+      </div>
+      <div className="card form">
+        <h4>{t.settings.letters}</h4>
+        <div className="row">
+          <label>{t.settings.letterChainMax}<CountInput value={letters} save={saveLetters} /></label>
         </div>
       </div>
       <div className="card form">

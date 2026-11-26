@@ -11,6 +11,8 @@ use crate::AppState;
 const KEYS: &[&str] = &[
     // CoreBots (applied when saved, see tasks::apply_concurrency)
     "max_concurrent_tasks",
+    // CoreBots letters between bots in a row without a user message (default 10), see tools::letters::MAX_KEY
+    "letter_chain_max",
     // CoreProjects where task worktrees live (unset = ~/Library/Caches/<app>/wt), see worktree::ROOT_KEY
     "worktree_root",
     // CoreBots memory budget (estimated tokens), see memory::BUDGET_KEYS

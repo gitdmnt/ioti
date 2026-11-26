@@ -236,6 +236,8 @@ export const ja: Messages = {
     daily: (usd) => `1日の上限: ${usd}。`,
     tasks: "タスク",
     maxTasks: "サブエージェントのタスクの同時実行数 (全ボット)",
+    letters: "ボット同士の手紙",
+    letterChainMax: "あなたの発言をはさまずに続けられる手紙の数",
     forgetAgent: "忘却エージェント",
     model: "モデル",
     botsOwnModel: "ボット自身のモデル",
