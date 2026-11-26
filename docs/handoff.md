@@ -21,6 +21,7 @@ macOS 向けの Tauri v2 デスクトップアプリで、LLM の Bot を常駐�
 - **SOUL.md と USER.md**：Bot ごとの人格 (SOUL.md) と全 Bot 共通のユーザー像 (USER.md) をファイルで持ち、プロンプトに記憶と同じ単位で凍結して入れる (M13)。
 - **記憶**：記憶は永続し、可視性 (pinned は全文、indexed は索引の1行、search は検索だけ) を記憶ごとに持つ。プロンプトに入れる量は token の予算で抑え、無効化はトリガーと期限で降格させる (M10)。システムプロンプトの先頭部分は圧縮の区切り (epoch) ごとに固定し、キャッシュを効かせる。
 - **プロジェクト**：git リポジトリを名前を付けて登録する。issue、worker、scheduler は廃止した (`docs/design-projects.md`、M16)。タスクごとの worktree と取り込みは実装中である。
+- **タスクの指示と範囲**：`task_create` の指示は、目的 (`goal`)、変えてよい範囲と不変条件 (`scope`)、受け入れ要件 (`acceptance`)、自由度 (`solution_space`) の四つの欄に分かれ、どれかが空ならタスクを立てない。サブエージェントは四つを見出し付きで受け取る (`tasks.rs` の `TaskInput::instruction`)。`scope.paths` と `scope.may_delete` は glob の列で `tasks.scope` に保存し、取り込みの前にブランチの差分と照らし合わせる (`scope.rs`、`worktree.rs` の `run`)。範囲の外のファイルの追加と変更、`may_delete` にない削除があれば、取り込まずに `merge_state` を `held` にして、そのターンの報告を報告カードにする (`reports::hold_for_scope`、判断の id は `out_of_scope`)。「取り込む」と答えると範囲にそのファイルを足し、答えで再開したタスクのターンの終わりに取り込む。それ以外の答えでは止めたまま、範囲の外の変更を取り消すようタスクに伝える。`tasks.scope` が NULL の古いタスクは照らし合わせない。
 - **忘却**：別のエージェントが、指定された内容をスレッド、記憶、タスク、プロジェクトのフックから物理削除する。プレビューを人間が承認してから実行する。
 - **model router**：omp のカタログ (5,871 model) とサブスクの OAuth を使う。送受信は手書きで、Bedrock だけ `genai` を使う。
 - **統計と通知**：統計は数値と ID だけを保存する。通知先は OS の通知、Dock バッジ、Discord の三つだけ。
