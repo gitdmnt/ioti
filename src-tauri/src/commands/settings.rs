@@ -49,6 +49,8 @@ const KEYS: &[&str] = &[
     "budget_daily_usd",
     "budget_monthly_usd",
     "otlp_endpoint",
+    // CoreTools execution backend of the bash tool (JSON object, unset = host), see core_lib::sandbox::KEY
+    "sandbox",
     // UI language ("ja", "en" or "system"; unset = system), read by the webview (src/i18n) and by
     // core_lib::i18n (notifications, Discord, the tray menu)
     "ui_language",
@@ -56,6 +58,28 @@ const KEYS: &[&str] = &[
 
 fn check(key: &str) -> anyhow::Result<()> {
     anyhow::ensure!(KEYS.contains(&key), "unknown setting {key:?}");
+    Ok(())
+}
+
+/// Rejects values the core would silently ignore (it falls back to the host when `sandbox` does not parse).
+fn validate(key: &str, value: &Value) -> anyhow::Result<()> {
+    if key != core_lib::sandbox::KEY {
+        return Ok(());
+    }
+    let c: core_lib::sandbox::Config = serde_json::from_value(value.clone())
+        .map_err(|e| anyhow::anyhow!("invalid sandbox setting: {e}"))?;
+    anyhow::ensure!(!c.podman.trim().is_empty(), "sandbox podman must not be empty");
+    anyhow::ensure!(!c.image.trim().is_empty(), "sandbox image must not be empty");
+    anyhow::ensure!(c.pids >= 1, "sandbox pids must be 1 or more");
+    let mem = c.memory.trim_end_matches(['b', 'k', 'm', 'g']);
+    anyhow::ensure!(
+        !mem.is_empty() && mem.bytes().all(|b| b.is_ascii_digit()) && mem.parse::<u64>()? > 0,
+        "sandbox memory must look like 512m"
+    );
+    anyhow::ensure!(
+        c.cpus.parse::<f64>().is_ok_and(|v| v.is_finite() && v > 0.0),
+        "sandbox cpus must be a positive number"
+    );
     Ok(())
 }
 
@@ -73,6 +97,7 @@ pub fn settings_set(
     value: Value,
 ) -> Res<()> {
     check(&key)?;
+    validate(&key, &value)?;
     state.core.db.set_setting(&key, &value)?;
     if key == core_lib::i18n::LANG_KEY {
         crate::shell::refresh_tray(&app);
@@ -109,5 +134,20 @@ mod tests {
         assert!(super::KEYS.contains(&core_lib::build_env::JOBS_KEY));
         assert!(super::KEYS.contains(&core_lib::discord::CONFIG_KEY));
         assert!(super::KEYS.contains(&core_lib::scope::CHECK_KEY));
+        assert!(super::KEYS.contains(&core_lib::sandbox::KEY));
+    }
+
+    #[test]
+    fn sandbox_values_are_validated() {
+        use serde_json::json;
+        let ok = |v| super::validate("sandbox", &v).is_ok();
+        assert!(ok(json!({})));
+        assert!(ok(json!({"backend": "podman", "memory": "1g", "cpus": "0.5", "pids": 64, "network": true})));
+        assert!(!ok(json!({"backend": "docker"})));
+        assert!(!ok(json!({"memory": "lots"})));
+        assert!(!ok(json!({"cpus": "0"})));
+        assert!(!ok(json!({"pids": 0})));
+        assert!(!ok(json!({"image": " "})));
+        assert!(!ok(json!("podman")));
     }
 }

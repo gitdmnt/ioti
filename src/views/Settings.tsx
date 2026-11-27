@@ -310,6 +310,40 @@ function CountInput({ value, save }: { value: number; save: (v: number) => void 
   return <input type="number" min={1} step={1} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} />;
 }
 
+type SandboxCfg = { backend: "host" | "podman"; podman: string; image: string; network: boolean; memory: string; cpus: string; pids: number };
+const SANDBOX_DEFAULT: SandboxCfg = { backend: "host", podman: "podman", image: "localhost/ioti-sandbox:latest", network: false, memory: "512m", cpus: "1", pids: 256 };
+
+/** Execution backend of the bash tool. Text fields save when left; the backend validates and rejects bad values. */
+function Sandbox() {
+  const [cfg, setCfg, save] = useSetting<Partial<SandboxCfg>>("sandbox", {});
+  const c = { ...SANDBOX_DEFAULT, ...cfg };
+  const text = (k: "podman" | "image" | "memory" | "cpus") => (
+    <input value={c[k]} onChange={(e) => setCfg({ ...cfg, [k]: e.target.value })} onBlur={() => save()} />
+  );
+  return (
+    <div className="card form">
+      <h4>{t.settings.sandbox}</h4>
+      <div className="row">
+        <label>{t.settings.sandboxBackend}
+          <select value={c.backend} onChange={(e) => save({ ...cfg, backend: e.target.value as SandboxCfg["backend"] })}>
+            <option value="host">host</option>
+            <option value="podman">podman</option>
+          </select>
+        </label>
+        <label>{t.settings.sandboxPodman}{text("podman")}</label>
+        <label>{t.settings.sandboxImage}{text("image")}</label>
+      </div>
+      <div className="row">
+        <label>{t.settings.sandboxMemory}{text("memory")}</label>
+        <label>{t.settings.sandboxCpus}{text("cpus")}</label>
+        <label>{t.settings.sandboxPids}<CountInput value={c.pids} save={(n) => save({ ...cfg, pids: n })} /></label>
+      </div>
+      <label className="check"><input type="checkbox" checked={c.network} onChange={(e) => save({ ...cfg, network: e.target.checked })} /> {t.settings.sandboxNetwork}</label>
+      <p className="muted small">{t.settings.sandboxHint}</p>
+    </div>
+  );
+}
+
 function BudgetsTasks() {
   const [daily, setDaily, saveDaily] = useSetting<number | null>("budget_daily_usd", null);
   const [monthly, setMonthly, saveMonthly] = useSetting<number | null>("budget_monthly_usd", null);
@@ -341,6 +375,7 @@ function BudgetsTasks() {
           <label>{t.settings.letterChainMax}<CountInput value={letters} save={saveLetters} /></label>
         </div>
       </div>
+      <Sandbox />
       <div className="card form">
         <h4>{t.settings.forgetAgent}</h4>
         <div className="row">
