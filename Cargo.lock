@@ -2421,46 +2421,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "harness-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "chrono",
- "cron",
- "encoding_rs",
- "flate2",
- "futures",
- "globset",
- "html-to-markdown-rs",
- "ignore",
- "image",
- "libc",
- "pdf-extract",
- "rand 0.10.4",
- "regex",
- "reqwest",
- "router",
- "roxmltree",
- "rusqlite",
- "scraper",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "similar",
- "tar",
- "tokio",
- "tokio-util",
- "tracing",
- "twilight-gateway",
- "twilight-http",
- "twilight-model",
- "url",
- "urlencoding",
- "zip",
-]
-
-[[package]]
 name = "hashbrown"
 version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2957,6 +2917,92 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
 dependencies = [
  "hybrid-array",
+]
+
+[[package]]
+name = "ioti-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "chrono",
+ "cron",
+ "futures",
+ "globset",
+ "ignore",
+ "image",
+ "ioti-router",
+ "ioti-web",
+ "libc",
+ "rand 0.10.4",
+ "regex",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "similar",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "twilight-gateway",
+ "twilight-http",
+ "twilight-model",
+ "url",
+ "urlencoding",
+]
+
+[[package]]
+name = "ioti-router"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "bytes",
+ "futures",
+ "genai",
+ "keyring",
+ "rand 0.10.4",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha1 0.11.0",
+ "sha2 0.11.1",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "ioti-web"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "chrono",
+ "encoding_rs",
+ "flate2",
+ "futures",
+ "html-to-markdown-rs",
+ "image",
+ "ioti-router",
+ "pdf-extract",
+ "rand 0.10.4",
+ "regex",
+ "reqwest",
+ "roxmltree",
+ "rusqlite",
+ "scraper",
+ "serde",
+ "serde_json",
+ "tar",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "urlencoding",
+ "zip",
 ]
 
 [[package]]
@@ -3594,10 +3640,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "futures",
- "harness-core",
+ "ioti-core",
+ "ioti-router",
  "objc2-core-foundation",
  "objc2-core-text",
- "router",
  "serde",
  "serde_json",
  "tauri",
@@ -4727,28 +4773,6 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
-]
-
-[[package]]
-name = "router"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "bytes",
- "futures",
- "genai",
- "keyring",
- "rand 0.10.4",
- "reqwest",
- "serde",
- "serde_json",
- "sha1 0.11.0",
- "sha2 0.11.1",
- "tokio",
- "tokio-util",
- "tracing",
- "url",
 ]
 
 [[package]]
