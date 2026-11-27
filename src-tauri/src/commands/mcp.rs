@@ -27,6 +27,6 @@ pub fn mcp_config_set(state: State<'_, AppState>, config: Config) -> Res<()> {
 }
 
 #[tauri::command]
-pub async fn mcp_test(server: ServerConfig) -> Res<Vec<String>> {
-    Ok(mcp_config::test_connection(&server).await?)
+pub async fn mcp_test(state: State<'_, AppState>, server: ServerConfig) -> Res<Vec<String>> {
+    Ok(mcp_config::test_connection(&state.core, &server).await?)
 }

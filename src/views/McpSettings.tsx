@@ -29,7 +29,8 @@ export function McpSettings() {
   const link = (i: number, p: Link) => setConfig({ ...config, projects: config.projects.map((old, j) => i === j ? p : old) });
   return <section className="form">
     <h3>MCP</h3>
-    <p className="muted small">{ja ? "stdio は指定したコマンドを IOTI の権限で実行します。信頼するサーバーだけを登録してください。HTTP トークンと環境変数は設定データベースに保存されます。" : "stdio runs the configured command with IOTI's permissions. Register only trusted servers. HTTP tokens and environment variables are stored in the settings database."}</p>
+    <p className="muted small">{ja ? "stdio は指定したコマンドを IOTI の権限で実行します。信頼するサーバーだけを登録してください。接続情報は認証情報ストアに保存されます。" : "stdio runs the configured command with IOTI's permissions. Register only trusted servers. Secrets are saved in the credential store."}</p>
+    <p className="muted small">{ja ? "Vault の紐付けは MCP や bash のアクセス範囲を制限しません。アクセス権は各サーバーと OS の設定に従います。" : "A vault link does not restrict MCP or bash access. Access is governed by each server and the operating system."}</p>
     {config.servers.map((s, i) => <div key={i} className="form">
       <div className="row wrap">
         <label>{ja ? "サーバー名" : "Server name"}<input value={s.name} onChange={e => server(i, { ...s, name: e.target.value })} /></label>
@@ -42,7 +43,7 @@ export function McpSettings() {
       {s.connection.transport === "discovery" && <label>{ja ? "接続先ファイルの絶対パス" : "Absolute discovery file path"}<input value={s.connection.path} onChange={e => server(i, { ...s, connection: { transport: "discovery", path: e.target.value } })} /></label>}
       {s.connection.transport === "http" && <div className="row wrap">
         <label className="grow">URL<input value={s.connection.url} onChange={e => server(i, { ...s, connection: { ...s.connection as Extract<Connection, { transport: "http" }>, url: e.target.value } })} /></label>
-        <label className="grow">Bearer token<input type="password" autoComplete="off" value={s.connection.token ?? ""} onChange={e => server(i, { ...s, connection: { ...s.connection as Extract<Connection, { transport: "http" }>, token: e.target.value || null } })} /></label>
+        <label className="grow">Bearer token<input type="password" autoComplete="off" placeholder={ja ? "変更する場合に入力" : "Enter to change"} value={s.connection.token ?? ""} onChange={e => server(i, { ...s, connection: { ...s.connection as Extract<Connection, { transport: "http" }>, token: e.target.value } })} /></label>
       </div>}
       {s.connection.transport === "stdio" && <>
         <label>{ja ? "実行ファイル" : "Executable"}<input value={s.connection.command} onChange={e => server(i, { ...s, connection: { ...s.connection as Extract<Connection, { transport: "stdio" }>, command: e.target.value } })} /></label>
@@ -64,6 +65,6 @@ export function McpSettings() {
       <label>{ja ? "Vault 内のフォルダー（空欄は全体）" : "Folder inside vault (empty for all)"}<input value={p.folder} onChange={e => link(i, { ...p, folder: e.target.value })} /></label>
       <label>{ja ? "最初に読むノート（フォルダーからの相対パス、１行に１つ）" : "Notes to read first (relative to folder, one per line)"}<textarea value={p.brief.join("\n")} onChange={e => link(i, { ...p, brief: e.target.value.split("\n") })} /></label>
     </div>)}
-    <div className="row"><button type="button" onClick={() => setConfig({ ...config, projects: [...config.projects, { project_id: 0, server: "", vault_root: "", folder: "", brief: [] }] })}>{ja ? "紐付けを追加" : "Add link"}</button><button type="button" onClick={() => attempt(async () => { const clean = { servers: config.servers.map(s => s.connection.transport === "stdio" ? { ...s, connection: { ...s.connection, args: s.connection.args.filter(Boolean) } } : s), projects: config.projects.map(p => ({ ...p, brief: p.brief.filter(Boolean) })) }; await invoke("mcp_config_set", { config: clean }); setConfig(clean); }, ui.error)}>{ja ? "保存" : "Save"}</button></div>
+    <div className="row"><button type="button" onClick={() => setConfig({ ...config, projects: [...config.projects, { project_id: 0, server: "", vault_root: "", folder: "", brief: [] }] })}>{ja ? "紐付けを追加" : "Add link"}</button><button type="button" onClick={() => attempt(async () => { const clean = { servers: config.servers.map(s => s.connection.transport === "stdio" ? { ...s, connection: { ...s.connection, args: s.connection.args.filter(Boolean) } } : s), projects: config.projects.map(p => ({ ...p, brief: p.brief.filter(Boolean) })) }; await invoke("mcp_config_set", { config: clean }); setConfig(await invoke<Config>("mcp_config_get")); }, ui.error)}>{ja ? "保存" : "Save"}</button></div>
   </section>;
 }
