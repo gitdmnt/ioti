@@ -373,6 +373,7 @@ export const api = {
   botGet: (id: number) => invoke<Bot>("bot_get", { id }),
   botCreate: (input: BotInput) => invoke<Bot>("bot_create", { input }),
   botUpdate: (id: number, input: BotInput) => invoke<Bot>("bot_update", { id, input }),
+  botPatch: (id: number, patch: Partial<BotInput>) => invoke<Bot>("bot_patch", { id, patch }),
   /** Draws the icon again with the bot's image model: the same creature, or `newSubject` another one. */
   botIconRedraw: (id: number, newSubject: boolean) => invoke<Bot>("bot_icon_redraw", { id, newSubject }),
   botDelete: (id: number) => invoke<void>("bot_delete", { id }),

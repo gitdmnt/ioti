@@ -57,7 +57,7 @@ export function BotView({ botId, bots, onChanged, onDeleted, onForget, onOpenTas
       {tab === "routines" && <Routines botId={b.id} />}
       {tab === "edit" && (
         <div className="page">
-          <BotEditor bot={b} onSaved={(nb) => { bot.setData(nb); onChanged(); }} />
+          <BotEditor key={b.id} bot={b} onSaved={(nb) => { bot.setData(nb); onChanged(); }} />
           <SoulEditor botId={b.id} />
           <DiscordSettings botId={b.id} botName={b.name} />
           <hr />
@@ -250,8 +250,7 @@ function botSaveQueue(id: number) {
     let report: (message: string) => void = () => {};
     queue = new AutoSave<BotSave>(async ({ patch, saved, error }) => {
       report = error;
-      const current = await api.botGet(id);
-      saved(await api.botUpdate(id, { ...current, ...patch }));
+      saved(await api.botPatch(id, patch));
     }, (a, b) => ({ ...b, patch: { ...a.patch, ...b.patch } }), (error) => report(errText(error)));
     botSaves.set(id, queue);
   }
