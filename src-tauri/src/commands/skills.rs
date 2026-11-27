@@ -103,6 +103,7 @@ pub fn slash_commands(
             skills::View {
                 bot: Some(t.bot_id),
                 project: t.project_id,
+                ..Default::default()
             }
         }
         None => core_lib::bots::skill_view(bot_id),
