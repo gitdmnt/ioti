@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { AutoSave } from "../autosave";
 import { api, BUILTIN_ROLES, EFFORTS, roleModelKind, roleTakesEffort, type Bot, type BotInput, type Effort, type ModelRoles, type Queued, type Routine, type RoutineInput, type Scope, type SlashBuiltin, type SlashDone } from "../api";
 import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useUi } from "../components";
-import { t } from "../i18n";
+import { lang, t } from "../i18n";
 import { attempt, errText, fmtTime, useAsync, useCoreEvent } from "../util";
 import { DiscordSettings } from "./Discord";
 import { MemoryView } from "./Memory";
@@ -24,11 +25,11 @@ export function BotView({ botId, bots, onChanged, onDeleted, onForget, onOpenTas
   const b = bot.data;
   if (!b) return <div className="page muted">{t.common.loading}</div>;
 
-  const setModel = (model: string) =>
-    attempt(async () => {
-      bot.setData(await api.botUpdate(b.id, { ...b, model }));
-      onChanged();
-    }, ui.error);
+  const setModel = (model: string) => {
+    const queue = botSaveQueue(b.id);
+    queue.schedule({ patch: { model }, saved: (updated) => { bot.setData(updated); onChanged(); }, error: ui.error });
+    queue.flush();
+  };
 
   return (
     <div className="bot-view">
@@ -240,6 +241,23 @@ function Routines({ botId }: { botId: number }) {
   );
 }
 
+type BotSave = { patch: Partial<BotInput>; saved: (bot: Bot) => void; error: (message: string) => void };
+const botSaves = new Map<number, AutoSave<BotSave>>();
+
+function botSaveQueue(id: number) {
+  let queue = botSaves.get(id);
+  if (!queue) {
+    let report: (message: string) => void = () => {};
+    queue = new AutoSave<BotSave>(async ({ patch, saved, error }) => {
+      report = error;
+      const current = await api.botGet(id);
+      saved(await api.botUpdate(id, { ...current, ...patch }));
+    }, (a, b) => ({ ...b, patch: { ...a.patch, ...b.patch } }), (error) => report(errText(error)));
+    botSaves.set(id, queue);
+  }
+  return queue;
+}
+
 // ---------- editor ----------
 export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => void }) {
   const [f, setF] = useState<BotInput>(
@@ -249,14 +267,41 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
   );
   const tools = useAsync(api.toolNames, []);
   const ui = useUi();
-  const set = (patch: Partial<BotInput>) => setF({ ...f, ...patch });
+  const fRef = useRef(f);
+  const dirty = useRef<Partial<BotInput>>({});
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const set = (patch: Partial<BotInput>) => {
+    const next = { ...fRef.current, ...patch };
+    fRef.current = next;
+    setF(next);
+    if (!bot) return;
+    dirty.current = { ...dirty.current, ...patch };
+    if (!next.name.trim() || !next.model) return;
+    botSaveQueue(bot.id).schedule({ patch: dirty.current, saved: (b) => { if (mounted.current) onSaved(b); }, error: ui.error });
+    dirty.current = {};
+  };
   // A drawn icon arrives in `bot` (background drawing or redraw); take it unless another image was picked meanwhile.
   const shownAvatar = useRef(bot?.avatar);
   useEffect(() => {
     const prev = shownAvatar.current;
     shownAvatar.current = bot?.avatar;
-    if (bot) setF((cur) => (cur.avatar === prev ? { ...cur, avatar: bot.avatar } : cur));
+    if (bot) setF((cur) => {
+      const next = cur.avatar === prev ? { ...cur, avatar: bot.avatar } : cur;
+      fRef.current = next;
+      return next;
+    });
   }, [bot?.avatar]);
+  const shownModel = useRef(bot?.model);
+  useEffect(() => {
+    const prev = shownModel.current;
+    shownModel.current = bot?.model;
+    if (bot) setF((cur) => {
+      const next = cur.model === prev ? { ...cur, model: bot.model } : cur;
+      fRef.current = next;
+      return next;
+    });
+  }, [bot?.model]);
   const [drawing, setDrawing] = useState(false);
   const redraw = (newSubject: boolean) => {
     if (!bot) return;
@@ -275,13 +320,14 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
       className="form"
       onSubmit={(e) => {
         e.preventDefault();
-        attempt(async () => onSaved(bot ? await api.botUpdate(bot.id, f) : await api.botCreate(f)), ui.error);
+        if (!bot) attempt(async () => onSaved(await api.botCreate(f)), ui.error);
       }}
     >
       <div className="row">
         <label className="grow">{t.bot.name}<input required value={f.name} onChange={(e) => set({ name: e.target.value })} /></label>
         <label className="grow">{t.bot.title}<input value={f.title} onChange={(e) => set({ title: e.target.value })} /></label>
       </div>
+      {bot && (!f.name.trim() || !f.model) && <div className="error">{lang === "ja" ? "名前とモデルを入力するまで変更は保存されません。" : "Changes are not saved until a name and model are provided."}</div>}
       <AvatarInput
         value={f.avatar}
         name={f.name}
@@ -306,9 +352,9 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
         </div>
         <label className="check"><input type="checkbox" checked={f.tools_tasks_only} onChange={(e) => set({ tools_tasks_only: e.target.checked })} /> {t.bot.tasksOnly}</label>
       </div>
-      <div className="row end">
-        <button type="submit" disabled={!f.name || !f.model}><Icon name={bot ? "disk" : "plus"} /> {bot ? t.common.save : t.bot.createBot}</button>
-      </div>
+      {!bot && <div className="row end">
+        <button type="submit" disabled={!f.name || !f.model}><Icon name="plus" /> {t.bot.createBot}</button>
+      </div>}
     </form>
   );
 }
