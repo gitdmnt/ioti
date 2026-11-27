@@ -1,7 +1,7 @@
 //! Catalog and credential commands.
 
-use router::auth::{CredentialStatus, OAUTH_PROVIDERS, OAuthProviderInfo};
-use router::{Effort, Model, model_ref};
+use ioti_router::auth::{CredentialStatus, OAUTH_PROVIDERS, OAuthProviderInfo};
+use ioti_router::{Effort, Model, model_ref};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 

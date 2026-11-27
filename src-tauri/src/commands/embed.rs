@@ -1,6 +1,6 @@
-//! Files embedded in a reply (`![[path]]`, see `core_lib::embed`).
+//! Files embedded in a reply (`![[path]]`, see `ioti_core::embed`).
 
-use core_lib::embed::{self, Embed};
+use ioti_core::embed::{self, Embed};
 
 use super::Res;
 

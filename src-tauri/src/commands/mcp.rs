@@ -1,4 +1,4 @@
-use core_lib::mcp_config::{self, Config, Connection, ServerConfig};
+use ioti_core::mcp_config::{self, Config, Connection, ServerConfig};
 use tauri::State;
 
 use super::Res;
@@ -66,7 +66,7 @@ const fn secret_kind(connection: &Connection) -> Option<&'static str> {
 /// config, which stores it under the new name, then taken off the old one). An empty token in `config` never
 /// reaches `set` (which would remove the stored one): removing a credential is not an edit of the form.
 async fn set_renaming(
-    core: &core_lib::Core,
+    core: &ioti_core::Core,
     mut config: Config,
     renames: &[Rename],
 ) -> anyhow::Result<()> {
@@ -142,14 +142,14 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    fn core() -> Arc<core_lib::Core> {
+    fn core() -> Arc<ioti_core::Core> {
         let dir = std::env::temp_dir().join(format!(
             "ioti-mcp-test-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
-        let llm = Arc::new(router::ScriptedLlm::default());
-        core_lib::Core::open_in_memory(dir, llm, Arc::new(router::Catalog::from_models(vec![])))
+        let llm = Arc::new(ioti_router::ScriptedLlm::default());
+        ioti_core::Core::open_in_memory(dir, llm, Arc::new(ioti_router::Catalog::from_models(vec![])))
             .unwrap()
     }
 

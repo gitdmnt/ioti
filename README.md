@@ -40,8 +40,8 @@ Credentials are stored in the macOS Keychain in release builds.
 
 ## Building
 
-The app depends on [ioti-core](https://github.com/gitdmnt/ioti-core) (`router` and
-`harness-core`) by path, so clone it next to this repository as `../ioti-core`.
+The app depends on [ioti-core](https://github.com/gitdmnt/ioti-core) (`ioti-router` and
+`ioti-core`) by path, so clone it next to this repository as `../ioti-core`.
 The dependency is declared once, in `[workspace.dependencies]` of `Cargo.toml`.
 
 Requirements: macOS, [Rust](https://rustup.rs/) (stable, edition 2024),
@@ -70,7 +70,7 @@ bun test
 
 | Path | Contents |
 |---|---|
-| `../ioti-core` | separate repository: `router` (model catalog, authentication, wire layer, usage limits) and `core` (the app core without Tauri: bots, tasks, agent loop, memory, tools, web, projects, statistics, notifications) |
+| `../ioti-core` | separate repository: `ioti-router` (model catalog, authentication, wire layer, usage limits) and `core` (the app core without Tauri: bots, tasks, agent loop, memory, tools, web, projects, statistics, notifications) |
 | `src-tauri` | the Tauri shell: tray, notifications, deep links, commands |
 | `src` | the React UI |
 | `docs` | design notes and the roadmap (in Japanese) |

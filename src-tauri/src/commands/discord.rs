@@ -1,7 +1,7 @@
-//! Two-way Discord per bot (`core_lib::discord`). Allowed users and server mentions are the
+//! Two-way Discord per bot (`ioti_core::discord`). Allowed users and server mentions are the
 //! `discord_bots` setting (`settings_get` / `settings_set`).
 
-use core_lib::discord::{self, Status};
+use ioti_core::discord::{self, Status};
 use tauri::State;
 
 use super::Res;

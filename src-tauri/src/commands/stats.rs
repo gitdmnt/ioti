@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use core_lib::stats::{
+use ioti_core::stats::{
     self, BreakdownPoint, BreakdownRow, BudgetStatus, CacheDiagnostics, ContextPoint, Filter,
     LeaderboardRow, MemoryStats, ProjectCompareRow, ProviderHealth, QuotaStatus, RequestRow,
     SeriesPoint, ToolCallRow, ToolStats, Totals, UsageLimits,
@@ -18,8 +18,8 @@ pub fn stats_calendar(
     state: State<'_, AppState>,
     from: i64,
     to: i64,
-) -> Res<Vec<core_lib::calendar::Interval>> {
-    Ok(core_lib::calendar::calendar(&state.core, from, to)?)
+) -> Res<Vec<ioti_core::calendar::Interval>> {
+    Ok(ioti_core::calendar::calendar(&state.core, from, to)?)
 }
 
 /// Activity heatmap cells between consecutive `edges` (unix ms); `filter` attributes, not its range.
@@ -28,8 +28,8 @@ pub fn stats_heatmap(
     state: State<'_, AppState>,
     filter: Filter,
     edges: Vec<i64>,
-) -> Res<Vec<core_lib::heatmap::Cell>> {
-    Ok(core_lib::heatmap::heatmap(&state.core, &filter, &edges)?)
+) -> Res<Vec<ioti_core::heatmap::Cell>> {
+    Ok(ioti_core::heatmap::heatmap(&state.core, &filter, &edges)?)
 }
 
 #[tauri::command]
@@ -119,8 +119,8 @@ pub fn stats_usage_limits(state: State<'_, AppState>) -> Res<UsageLimits> {
 
 /// Cargo `target` directories over the size limit at the last check (an in-app alert).
 #[tauri::command]
-pub fn target_size_over(state: State<'_, AppState>) -> Res<Vec<core_lib::target_size::Over>> {
-    Ok(core_lib::target_size::over(&state.core)?)
+pub fn target_size_over(state: State<'_, AppState>) -> Res<Vec<ioti_core::target_size::Over>> {
+    Ok(ioti_core::target_size::over(&state.core)?)
 }
 
 #[tauri::command]
@@ -164,7 +164,7 @@ pub fn stats_export_csv(
         .path()
         .download_dir()
         .or_else(|_| app.path().app_data_dir())?;
-    let path = dir.join(format!("harness-{table}-{}.csv", core_lib::now_ms()));
+    let path = dir.join(format!("harness-{table}-{}.csv", ioti_core::now_ms()));
     std::fs::write(&path, csv)?;
     Ok(path.display().to_string())
 }
@@ -183,7 +183,7 @@ pub async fn quota_fetch(state: State<'_, AppState>) -> Res<Vec<QuotaStatus>> {
 }
 
 async fn record_quota(state: &AppState) -> anyhow::Result<()> {
-    let windows = router::quota::fetch_all(&state.auth).await;
+    let windows = ioti_router::quota::fetch_all(&state.auth).await;
     stats::record_quota(&state.core, &windows)
 }
 
@@ -215,7 +215,7 @@ pub fn start_quota_poll(app: AppHandle) {
 /// `channel`: os | discord. The OS test goes through the real CoreEvent path (toast if focused).
 #[tauri::command]
 pub async fn notify_test(state: State<'_, AppState>, channel: String) -> Res<()> {
-    Ok(core_lib::notify::test_send(&state.core, &channel).await?)
+    Ok(ioti_core::notify::test_send(&state.core, &channel).await?)
 }
 
 /// Debug: sets the Dock badge directly (the next refresh_badge overwrites it).

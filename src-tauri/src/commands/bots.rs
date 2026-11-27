@@ -1,10 +1,10 @@
 //! Bots, threads, memory and routines.
 
-use core_lib::bots::{self, Bot, BotInput};
-use core_lib::memory::{self, Memory, Scope};
-use core_lib::persona;
-use core_lib::routines::{self, Routine, RoutineInput};
-use core_lib::thread::{self, EventRow};
+use ioti_core::bots::{self, Bot, BotInput};
+use ioti_core::memory::{self, Memory, Scope};
+use ioti_core::persona;
+use ioti_core::routines::{self, Routine, RoutineInput};
+use ioti_core::thread::{self, EventRow};
 use tauri::State;
 
 use super::Res;
@@ -29,14 +29,14 @@ pub fn bot_get(state: State<'_, AppState>, id: i64) -> Res<Bot> {
 #[tauri::command]
 pub async fn bot_create(state: State<'_, AppState>, input: BotInput) -> Res<Bot> {
     let bot = bots::create(&state.core, &input)?;
-    core_lib::bot_icon::on_created(&state.core, &bot);
+    ioti_core::bot_icon::on_created(&state.core, &bot);
     Ok(bot)
 }
 
 #[tauri::command]
 pub fn bot_update(state: State<'_, AppState>, id: i64, input: BotInput) -> Res<Bot> {
     let bot = bots::update(&state.core, id, &input)?;
-    core_lib::discord::bot_updated(&state.core, id);
+    ioti_core::discord::bot_updated(&state.core, id);
     Ok(bot)
 }
 
@@ -51,12 +51,12 @@ pub struct BotPatch {
     model: Option<String>,
     tools: Option<Vec<String>>,
     tools_tasks_only: Option<bool>,
-    model_roles: Option<core_lib::roles::Roles>,
+    model_roles: Option<ioti_core::roles::Roles>,
 }
 
 /// Writes only the columns in `patch`, in one transaction under the connection lock, so a write elsewhere (a
 /// drawn icon, the model picker) is never put back. Checks the fields as `bots::update` does.
-fn apply_bot_patch(db: &core_lib::db::Db, id: i64, patch: BotPatch) -> anyhow::Result<()> {
+fn apply_bot_patch(db: &ioti_core::db::Db, id: i64, patch: BotPatch) -> anyhow::Result<()> {
     db.with(|c| {
         let tx = c.transaction()?;
         let (model, roles): (String, Option<String>) = tx
@@ -89,8 +89,8 @@ fn apply_bot_patch(db: &core_lib::db::Db, id: i64, patch: BotPatch) -> anyhow::R
             let model = patch.model.unwrap_or(model);
             let roles = patch
                 .model_roles
-                .unwrap_or_else(|| core_lib::roles::decode(roles.as_deref()));
-            let (roles, model) = core_lib::roles::normalize(&roles, model.trim())?;
+                .unwrap_or_else(|| ioti_core::roles::decode(roles.as_deref()));
+            let (roles, model) = ioti_core::roles::normalize(&roles, model.trim())?;
             anyhow::ensure!(
                 model.contains('/'),
                 "model must be `provider/id`, got `{model}`"
@@ -99,7 +99,7 @@ fn apply_bot_patch(db: &core_lib::db::Db, id: i64, patch: BotPatch) -> anyhow::R
             set("model_roles", serde_json::to_string(&roles)?)?;
         }
         if let Some(tools) = patch.tools {
-            let known = core_lib::tools::names();
+            let known = ioti_core::tools::names();
             if let Some(bad) = tools.iter().find(|t| !known.contains(t)) {
                 anyhow::bail!("unknown tool `{bad}`; valid: {}", known.join(", "));
             }
@@ -124,18 +124,18 @@ pub fn bot_patch(state: State<'_, AppState>, id: i64, patch: BotPatch) -> Res<Bo
     apply_bot_patch(&state.core.db, id, patch)?;
     let bot = bots::get(&state.core, id)?;
     if profile {
-        core_lib::discord::bot_updated(&state.core, id);
+        ioti_core::discord::bot_updated(&state.core, id);
     }
     state
         .core
-        .emit(core_lib::CoreEvent::BotChanged { bot_id: id });
+        .emit(ioti_core::CoreEvent::BotChanged { bot_id: id });
     Ok(bot)
 }
 
 /// Draws the bot's icon again: the same creature, or `new_subject` a newly drawn one.
 #[tauri::command]
 pub async fn bot_icon_redraw(state: State<'_, AppState>, id: i64, new_subject: bool) -> Res<Bot> {
-    Ok(core_lib::bot_icon::redraw(&state.core, id, new_subject).await?)
+    Ok(ioti_core::bot_icon::redraw(&state.core, id, new_subject).await?)
 }
 
 #[tauri::command]
@@ -152,12 +152,12 @@ pub async fn bot_send(
     id: i64,
     text: String,
     mode: bots::SendMode,
-) -> Res<Option<core_lib::slash::Done>> {
-    if mode == bots::SendMode::Queue && core_lib::slash::builtin(&text).is_none() {
+) -> Res<Option<ioti_core::slash::Done>> {
+    if mode == bots::SendMode::Queue && ioti_core::slash::builtin(&text).is_none() {
         bots::queue_user_message(&state.core, id, text)?;
         return Ok(None);
     }
-    Ok(core_lib::slash::submit(&state.core, id, text).await?)
+    Ok(ioti_core::slash::submit(&state.core, id, text).await?)
 }
 
 /// Stops the running turn and takes back the queued messages, as omp's Esc does: their typed texts, oldest
@@ -184,7 +184,7 @@ pub fn bot_unqueue(state: State<'_, AppState>, id: i64, queued_id: i64) -> Res<O
 /// The UI shows this bot's conversation (`None`: another view); it is read while the window is focused.
 #[tauri::command]
 pub fn bot_open(state: State<'_, AppState>, id: Option<i64>) -> Res<()> {
-    Ok(core_lib::unread::set_open(&state.core, id)?)
+    Ok(ioti_core::unread::set_open(&state.core, id)?)
 }
 
 #[tauri::command]
@@ -197,14 +197,14 @@ pub async fn bot_prewarm(state: State<'_, AppState>, id: i64) -> Res<()> {
 pub async fn memory_consolidate(
     state: State<'_, AppState>,
     bot_id: i64,
-) -> Res<core_lib::consolidate::Report> {
+) -> Res<ioti_core::consolidate::Report> {
     Ok(bots::consolidate(&state.core, bot_id).await?)
 }
 
 /// Selectable built-in tool names (Bot.tools empty = all).
 #[tauri::command]
 pub fn tool_names() -> Vec<String> {
-    core_lib::tools::names()
+    ioti_core::tools::names()
 }
 
 /// Newest `limit` events with id < `before_id`, ascending.
@@ -397,8 +397,8 @@ pub fn routine_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
 mod patch_tests {
     use super::*;
 
-    fn db_with_bot(extra: &str) -> core_lib::db::Db {
-        let db = core_lib::db::Db::open_in_memory().unwrap();
+    fn db_with_bot(extra: &str) -> ioti_core::db::Db {
+        let db = ioti_core::db::Db::open_in_memory().unwrap();
         db.with(|c| {
             c.execute(&format!("INSERT INTO bots(name, model, avatar, created_at{extra}) VALUES ('bot', 'p/m', 'old-avatar', 0{})", if extra.is_empty() { "" } else { ", '[\"gone_tool\"]'" }), [])?;
             Ok(())
@@ -407,7 +407,7 @@ mod patch_tests {
         db
     }
 
-    fn row(db: &core_lib::db::Db) -> (String, String, String, String) {
+    fn row(db: &ioti_core::db::Db) -> (String, String, String, String) {
         db.with(|c| {
             Ok(c.query_row(
                 "SELECT name, title, avatar, tools FROM bots WHERE id = 1",

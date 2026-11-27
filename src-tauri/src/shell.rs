@@ -2,8 +2,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use core_lib::i18n::{self, Lang, Msg};
-use core_lib::{Core, CoreEvent, Notification};
+use ioti_core::i18n::{self, Lang, Msg};
+use ioti_core::{Core, CoreEvent, Notification};
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -100,7 +100,7 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
                 refresh_tray(app);
             }
             if let Some(s) = app.try_state::<crate::AppState>()
-                && let Err(e) = core_lib::unread::set_focused(&s.core, *focused)
+                && let Err(e) = ioti_core::unread::set_focused(&s.core, *focused)
             {
                 tracing::warn!("unread focus: {e:#}");
             }
@@ -156,7 +156,7 @@ pub fn setup_deep_links(app: &AppHandle) {
 ///
 /// Runs on a thread of its own, not a tokio task: a task woken by `send` lands in the sender's worker LIFO
 /// slot, so any synchronous work after an emit (DB mutex waits, git) stalled the forwarder. Only stream deltas
-/// are ever dropped for a slow subscriber (`core_lib::events`); when they are, `core-resync` tells the webview
+/// are ever dropped for a slow subscriber (`ioti_core::events`); when they are, `core-resync` tells the webview
 /// to re-read its live data (the live turn of a transcript would be garbled).
 pub fn forward_events(app: AppHandle, core: Arc<Core>) {
     let mut rx = core.events.subscribe();
@@ -249,14 +249,14 @@ pub fn set_badge(app: &AppHandle, count: u32) {
 /// Debug builds with `HARNESS_SELFTEST=1`: exercises notification, badge and hide-on-close once, logging each step.
 #[cfg(debug_assertions)]
 pub fn selftest(app: AppHandle, core: Arc<Core>) {
-    if router::env_var("HARNESS_SELFTEST").is_none() {
+    if ioti_router::env_var("HARNESS_SELFTEST").is_none() {
         return;
     }
     tauri::async_runtime::spawn(async move {
         let pause = || tokio::time::sleep(std::time::Duration::from_secs(3));
         pause().await;
         core.emit(CoreEvent::Notification(Notification {
-            kind: core_lib::NotificationKind::RoutineResult,
+            kind: ioti_core::NotificationKind::RoutineResult,
             title: "IOTI selftest".into(),
             body: "OS notification + Dock badge check".into(),
             link: Some("harness://stats".into()),

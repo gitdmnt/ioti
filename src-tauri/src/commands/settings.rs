@@ -37,22 +37,22 @@ const KEYS: &[&str] = &[
     "discord_webhook_url",
     "notify_routes",
     "quota_low_threshold",
-    // Discord per bot: allowed user ids and server mentions, see core_lib::discord::CONFIG_KEY (the token
+    // Discord per bot: allowed user ids and server mentions, see ioti_core::discord::CONFIG_KEY (the token
     // is in the credential store, not here)
     "discord_bots",
     // Warn when a repo's target dir exceeds this many GB (default 20, 0 = off), see target_size
     "target_size_warn_gb",
-    // Skills: the difficulty thresholds of the skill review (design-skills 6.2), see core_lib::skills::THRESHOLDS_KEY
+    // Skills: the difficulty thresholds of the skill review (design-skills 6.2), see ioti_core::skills::THRESHOLDS_KEY
     "skill_review_thresholds",
     // Subscription usage endpoint poll interval in minutes (default 10, 0 = at start only), see commands::stats::start_quota_poll
     "quota_poll_min",
     "budget_daily_usd",
     "budget_monthly_usd",
     "otlp_endpoint",
-    // CoreTools execution backend of the bash tool (JSON object, unset = host), see core_lib::sandbox::KEY
+    // CoreTools execution backend of the bash tool (JSON object, unset = host), see ioti_core::sandbox::KEY
     "sandbox",
     // UI language ("ja", "en" or "system"; unset = system), read by the webview (src/i18n) and by
-    // core_lib::i18n (notifications, Discord, the tray menu)
+    // ioti_core::i18n (notifications, Discord, the tray menu)
     "ui_language",
 ];
 
@@ -63,10 +63,10 @@ fn check(key: &str) -> anyhow::Result<()> {
 
 /// Rejects values the core would silently ignore (it falls back to the host when `sandbox` does not parse).
 fn validate(key: &str, value: &Value) -> anyhow::Result<()> {
-    if key != core_lib::sandbox::KEY {
+    if key != ioti_core::sandbox::KEY {
         return Ok(());
     }
-    let c: core_lib::sandbox::Config = serde_json::from_value(value.clone())
+    let c: ioti_core::sandbox::Config = serde_json::from_value(value.clone())
         .map_err(|e| anyhow::anyhow!("invalid sandbox setting: {e}"))?;
     anyhow::ensure!(!c.podman.trim().is_empty(), "sandbox podman must not be empty");
     anyhow::ensure!(!c.image.trim().is_empty(), "sandbox image must not be empty");
@@ -99,14 +99,14 @@ pub fn settings_set(
     check(&key)?;
     validate(&key, &value)?;
     state.core.db.set_setting(&key, &value)?;
-    if key == core_lib::i18n::LANG_KEY {
+    if key == ioti_core::i18n::LANG_KEY {
         crate::shell::refresh_tray(&app);
     }
-    if key == core_lib::build_env::JOBS_KEY {
-        core_lib::build_env::apply(&state.core);
+    if key == ioti_core::build_env::JOBS_KEY {
+        ioti_core::build_env::apply(&state.core);
     }
     if key == "max_concurrent_tasks" {
-        core_lib::tasks::apply_concurrency(&state.core);
+        ioti_core::tasks::apply_concurrency(&state.core);
     }
     Ok(())
 }
@@ -124,17 +124,17 @@ pub fn open_link(app: AppHandle, url: String) -> Res<()> {
 mod tests {
     #[test]
     fn memory_budget_keys_are_editable() {
-        for k in core_lib::memory::BUDGET_KEYS {
+        for k in ioti_core::memory::BUDGET_KEYS {
             assert!(super::KEYS.contains(&k), "{k} missing from KEYS");
         }
-        assert!(super::KEYS.contains(&core_lib::invalidate::INTERVAL_KEY));
-        assert!(super::KEYS.contains(&core_lib::persona::USER_MAX_KEY));
-        assert!(super::KEYS.contains(&core_lib::i18n::LANG_KEY));
-        assert!(super::KEYS.contains(&core_lib::worktree::ROOT_KEY));
-        assert!(super::KEYS.contains(&core_lib::build_env::JOBS_KEY));
-        assert!(super::KEYS.contains(&core_lib::discord::CONFIG_KEY));
-        assert!(super::KEYS.contains(&core_lib::scope::CHECK_KEY));
-        assert!(super::KEYS.contains(&core_lib::sandbox::KEY));
+        assert!(super::KEYS.contains(&ioti_core::invalidate::INTERVAL_KEY));
+        assert!(super::KEYS.contains(&ioti_core::persona::USER_MAX_KEY));
+        assert!(super::KEYS.contains(&ioti_core::i18n::LANG_KEY));
+        assert!(super::KEYS.contains(&ioti_core::worktree::ROOT_KEY));
+        assert!(super::KEYS.contains(&ioti_core::build_env::JOBS_KEY));
+        assert!(super::KEYS.contains(&ioti_core::discord::CONFIG_KEY));
+        assert!(super::KEYS.contains(&ioti_core::scope::CHECK_KEY));
+        assert!(super::KEYS.contains(&ioti_core::sandbox::KEY));
     }
 
     #[test]

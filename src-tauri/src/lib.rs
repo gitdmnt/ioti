@@ -4,8 +4,8 @@ mod shell;
 
 use std::sync::Arc;
 
-use core_lib::Core;
-use router::{AuthStore, Catalog, Router};
+use ioti_core::Core;
+use ioti_router::{AuthStore, Catalog, Router};
 use tauri::{Manager, RunEvent};
 
 pub struct AppState {
@@ -20,7 +20,7 @@ pub struct AppState {
 }
 
 /// The identifier before the app became IOTI. Its data dir, Keychain service and WebKit data are copied
-/// to the current identifier's on the first start (see `core_lib::relocate`); the originals stay.
+/// to the current identifier's on the first start (see `ioti_core::relocate`); the originals stay.
 const OLD_IDENTIFIER: &str = "com.naot.myharness";
 /// The identifier that took it over. A build run under any other identifier (a test instance started
 /// with `--config`) starts on its own data and copies nothing.
@@ -47,7 +47,7 @@ fn data_home(
             .map(|a| format!("keychain item {a}"))
             .collect())
     };
-    Ok(match core_lib::relocate::run(&old, &new, keychain) {
+    Ok(match ioti_core::relocate::run(&old, &new, keychain) {
         Ok(None) => (new, id, None),
         Ok(Some(s)) => {
             tracing::info!(
@@ -90,7 +90,7 @@ fn carry_webview_data(identifier: &str) {
         let Some(new) = new else { continue };
         let (old, new) = (webkit.join(old), webkit.join(new));
         if old.is_dir() && !new.exists() {
-            match core_lib::relocate::copy_tree(&old, &new) {
+            match ioti_core::relocate::copy_tree(&old, &new) {
                 Ok(_) => tracing::info!(
                     "webview data copied from {} to {}",
                     old.display(),
@@ -105,7 +105,7 @@ fn carry_webview_data(identifier: &str) {
 fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
     let (dir, keychain_service, data_error) = data_home(app)?;
     std::fs::create_dir_all(&dir)?;
-    router::auth::codex_version::init(&dir);
+    ioti_router::auth::codex_version::init(&dir);
     // A denied Keychain must not stop the app: run with an in-memory store and tell the user.
     let (auth, auth_error) = match AuthStore::open(&dir.join("auth.json"), &keychain_service) {
         Ok(store) => (store, None),
@@ -124,7 +124,7 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
         auth.clone(),
         tauri::async_runtime::handle().inner().clone(),
     )?;
-    core_lib::build_env::init(&core);
+    ioti_core::build_env::init(&core);
     Ok(AppState {
         core,
         auth,
@@ -140,7 +140,7 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
 fn start_core(core: Arc<Core>) {
     tauri::async_runtime::spawn(async move {
         let c = core.clone();
-        match tauri::async_runtime::spawn_blocking(move || core_lib::project_backfill::run_once(&c))
+        match tauri::async_runtime::spawn_blocking(move || ioti_core::project_backfill::run_once(&c))
             .await
         {
             Ok(Ok(Some(done))) => tracing::info!(
@@ -154,13 +154,13 @@ fn start_core(core: Arc<Core>) {
             Ok(Err(e)) => tracing::error!("project backfill: {e:#}"),
             Err(e) => tracing::error!("project backfill: {e}"),
         }
-        core_lib::bots::start(core.clone());
-        core_lib::tasks::start(core.clone());
-        core_lib::routines::start(core.clone());
-        core_lib::stats::start_otlp(core.clone());
-        core_lib::target_size::start(core.clone());
-        core_lib::discord::start(core.clone());
-        core_lib::notify::start(core);
+        ioti_core::bots::start(core.clone());
+        ioti_core::tasks::start(core.clone());
+        ioti_core::routines::start(core.clone());
+        ioti_core::stats::start_otlp(core.clone());
+        ioti_core::target_size::start(core.clone());
+        ioti_core::discord::start(core.clone());
+        ioti_core::notify::start(core);
     });
 }
 
@@ -193,14 +193,14 @@ pub fn run() {
             }
             app.manage(state);
             // Focus events before `manage` found no state.
-            if let Err(e) = core_lib::unread::set_focused(&core, shell::window_focused(&handle)) {
+            if let Err(e) = ioti_core::unread::set_focused(&core, shell::window_focused(&handle)) {
                 tracing::warn!("unread focus: {e:#}");
             }
             shell::setup_tray(&handle)?;
             shell::forward_events(handle.clone(), core.clone());
             shell::setup_deep_links(&handle);
             shell::setup_notification_clicks(&handle);
-            if let Err(e) = core_lib::forget::recover(&core) {
+            if let Err(e) = ioti_core::forget::recover(&core) {
                 tracing::error!("forget recover: {e:#}");
             }
             #[cfg(debug_assertions)]
