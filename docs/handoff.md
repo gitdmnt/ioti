@@ -30,9 +30,9 @@ macOS 向けの Tauri v2 デスクトップアプリで、LLM の Bot を常駐�
 
 | 場所 | 中身 |
 |---|---|
-| `crates/router` | カタログ (`catalog.json`、`scripts/dump-catalog.ts` で生成)、認証 (`auth/`、Keychain)、wire 層 (`wire/`)、cloudcode-pa 用アダプタ (`gemini_cli.rs`、Antigravity)、quota 取得、テスト用の `scripted.rs` |
-| `crates/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`reports.rs` (報告と報告カード)、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`recall.rs` (発言ごとの記憶の想起)、`compaction.rs`、`tools/`、`web/` (omp から移植した `web_search` / `web_fetch`。検索チェーンは設定 `web_search_chain`、既定は omp と同じ)、`projects.rs`、`worktree.rs`、`forget.rs`、`stats.rs`、`notify.rs`、`discord/` (ボットごとの Discord ボットとの双方向のやり取り、`docs/discord.md`) |
-| `crates/core/schema` | 所有者ごとの SQL (`00_core`、`10_bots`、`20_projects`、`30_stats`、`40_forget`)。SQLite、WAL、FTS5 (trigram トークナイザ。日本語の語も部分一致で当たる。3文字に満たない語は `memory::FullText` が本文と照らす。`docs/roadmap.md` の「全文検索」)、`secure_delete=ON` |
+| `../ioti-core/router` (別リポジトリ ioti-core。このリポジトリの隣に置き、`Cargo.toml` の `workspace.dependencies` から path 依存で読む) | カタログ (`catalog.json`、`scripts/dump-catalog.ts` で生成)、認証 (`auth/`、Keychain)、wire 層 (`wire/`)、cloudcode-pa 用アダプタ (`gemini_cli.rs`、Antigravity)、quota 取得、テスト用の `scripted.rs` |
+| `../ioti-core/core` (package `harness-core`、lib `core_lib`) | Tauri に依存しない本体。`bots.rs`、`tasks.rs`、`reports.rs` (報告と報告カード)、`agent.rs` (エージェントループ)、`prefix.rs`、`memory.rs`、`recall.rs` (発言ごとの記憶の想起)、`compaction.rs`、`tools/`、`web/` (omp から移植した `web_search` / `web_fetch`。検索チェーンは設定 `web_search_chain`、既定は omp と同じ)、`projects.rs`、`worktree.rs`、`forget.rs`、`stats.rs`、`notify.rs`、`discord/` (ボットごとの Discord ボットとの双方向のやり取り、`docs/discord.md`) |
+| `../ioti-core/core/schema` | 所有者ごとの SQL (`00_core`、`10_bots`、`20_projects`、`30_stats`、`40_forget`)。SQLite、WAL、FTS5 (trigram トークナイザ。日本語の語も部分一致で当たる。3文字に満たない語は `memory::FullText` が本文と照らす。`docs/roadmap.md` の「全文検索」)、`secure_delete=ON` |
 | `src-tauri` (package `my-harness`) | トレイ、通知、Dock バッジ、ディープリンク (`harness://bot|task/<id>`、`harness://stats`)、`commands/` の Tauri コマンド |
 | `src` | React。`App.tsx` (ルーティングと右側のタスク一覧)、`api.ts` (型とコマンド)、`components.tsx`、`views/`、`i18n/` (UI の文言、日本語と英語) |
 | `src/App.css` | 見た目のすべて。先頭の 3 つのかたまり (物差し、色と影、役割) がデザイントークンで、部品はトークンだけを読む。色や角や余白を直すときは、部品ではなくトークンの値を変える。決まりと理由は `docs/design-theme.md` (5 節、9 節、10 節)。表示の設定 (色あい、差し色、壁紙、フォント、ぼかし) は `appearance.ts` と `util.ts` の `applyTheme` が `<html>` に書く |

@@ -1,4 +1,4 @@
-// Dumps the omp bundled model catalog (pi-catalog) into crates/router/catalog.json.
+// Dumps the omp bundled model catalog (pi-catalog) into ioti-core/router/catalog.json.
 // Usage: bun scripts/dump-catalog.ts
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -148,7 +148,7 @@ for (const provider of getBundledProviders()) {
 				if (Object.keys(when).length) compat.when_thinking = when;
 			}
 		}
-		// Reasoning effort ladder (crates/router/src/thinking.rs). A reasoning model without one has no
+		// Reasoning effort ladder (ioti-core router/src/thinking.rs). A reasoning model without one has no
 		// effort dial: an empty ladder, so no effort is sent.
 		if (m.reasoning && !image) {
 			const t = m.thinking;
@@ -210,6 +210,6 @@ for (const id of EXTRA_OPENAI_IMAGES) {
 }
 
 rows.sort((a, b) => `${a.provider}/${a.id}`.localeCompare(`${b.provider}/${b.id}`));
-const out = join(import.meta.dir, "../crates/router/catalog.json");
+const out = join(import.meta.dir, "../../ioti-core/router/catalog.json");
 await Bun.write(out, `[\n${rows.map(r => JSON.stringify(r)).join(",\n")}\n]\n`);
 console.log(`wrote ${rows.length} models to ${out}`);
