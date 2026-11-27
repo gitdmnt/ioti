@@ -5,6 +5,7 @@ import { LANG_KEY, LANGS, langPref, setLangPref, t, type LangPref } from "../i18
 import { clearFocusLog, focusLogEnabled, focusLogText, onFocusLog, readFocusLog } from "../focuslog";
 import { appearance, attempt, fmtTime, fmtUsd, setAppearance, setThemePref, setWallpaperFile, themePref, useAsync, type ThemePref } from "../util";
 import { DEFAULT_APPEARANCE, TEXT_MAX, TEXT_MIN, textSize, type Appearance as Look } from "../appearance";
+import { CommitInput, decimal, formatOptional, optionalDecimal, optionalUrl, required, trimmed, useAutoSave, whole } from "../fields";
 import { UserMdEditor } from "./Persona";
 import { ProjectsSettings } from "./Projects";
 import { SkillsSettings } from "./Skills";
@@ -52,15 +53,35 @@ export function SettingsView({ onProjectsChanged, onOpenTask }: { onProjectsChan
   );
 }
 
-/** A JSON setting with local edit state; `save` persists it. */
+/** A JSON setting, saved as soon as it is set; a value the backend rejects puts the saved one back. */
 function useSetting<T>(key: string, fallback: T) {
   const [value, setValue] = useState<T>(fallback);
+  const saved = useRef(fallback);
+  const touched = useRef(false);
   const ui = useUi();
   useEffect(() => {
-    api.settingsGet<T>(key).then((v) => v != null && setValue(v), (e) => ui.error(String(e)));
+    api.settingsGet<T>(key).then((v) => {
+      if (v == null) return;
+      saved.current = v;
+      if (!touched.current) setValue(v);
+    }, (e) => ui.error(String(e)));
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const save = (v: T = value) => attempt(async () => { await api.settingsSet(key, v); setValue(v); }, ui.error);
-  return [value, setValue, save] as const;
+  const q = useAutoSave<T>(async (v) => {
+    try {
+      await api.settingsSet(key, v);
+      saved.current = v;
+    } catch (e) {
+      if (!q.dirty) setValue(saved.current);
+      throw e;
+    }
+  }, { keep: false });
+  const save = (v: T) => {
+    touched.current = true;
+    setValue(v);
+    q.stage(v);
+    void q.flush();
+  };
+  return [value, save] as const;
 }
 
 // ---------- providers ----------
@@ -149,27 +170,56 @@ const emptyModel = (): Model => ({
   input: ["text"], cost: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, context_window: 32768, max_tokens: 8192, headers: {},
 });
 
+const modelRef = (m: Model) => `${m.provider}/${m.id}`;
+
+/** The form adds a model with its button; a model opened from the list saves each change (its provider and id
+ *  are what bots refer to it by, so they stay as they are: remove it and add it again to change them). */
 function CustomModels() {
   const list = useAsync(api.customModels, []);
   const [m, setM] = useState<Model>(emptyModel);
+  /** The ref of the saved model in the form; null = a new one. */
+  const [editing, setEditing] = useState<string | null>(null);
+  const latest = useRef(m);
   const ui = useUi();
-  const set = (patch: Partial<Model>) => setM({ ...m, ...patch });
-  const cost = (k: keyof Model["cost"], v: string) => setM({ ...m, cost: { ...m.cost, [k]: +v || 0 } });
+  const q = useAutoSave<Model>(async (model) => {
+    await api.customModelSave(model);
+    list.reload();
+  });
+  const set = (patch: Partial<Model>) => {
+    const next = { ...latest.current, ...patch };
+    latest.current = next;
+    setM(next);
+    if (editing) {
+      q.stage({ ...next, name: next.name || next.id });
+      void q.flush();
+    }
+  };
+  const open = (model: Model | null) => {
+    void q.flush();
+    latest.current = model ?? emptyModel();
+    setM(latest.current);
+    setEditing(model && modelRef(model));
+  };
+  const cost = (k: keyof Model["cost"], v: number) => set({ cost: { ...latest.current.cost, [k]: v } });
   return (
     <>
       <div className="card">
         <h4>{t.settings.customModels}</h4>
         {list.error && <div className="error">{list.error}</div>}
         <Table rows={list.data ?? []} cols={[
-          { h: t.settings.colRef, f: (r) => `${r.provider}/${r.id}` },
+          { h: t.settings.colRef, f: (r) => modelRef(r) },
           { h: t.settings.colName, f: (r) => r.name },
           { h: t.settings.colApi, f: (r) => r.api },
           { h: t.settings.colBaseUrl, f: (r) => r.base_url },
           { h: t.settings.colCtx, f: (r) => r.context_window, num: true },
           { h: "", f: (r) => (
             <span className="row">
-              <button className="ghost small" aria-label={t.settings.editModel} title={t.common.edit} onClick={() => setM(r)}><Icon name="pencil" /></button>
-              <button className="ghost small" aria-label={t.settings.removeModel} title={t.common.delete} onClick={() => attempt(async () => { await api.customModelRemove(`${r.provider}/${r.id}`); list.reload(); }, ui.error)}><Icon name="trash" /></button>
+              <button className="ghost small" aria-label={t.settings.editModel} title={t.common.edit} onClick={() => open(r)}><Icon name="pencil" /></button>
+              <button className="ghost small" aria-label={t.settings.removeModel} title={t.common.delete} onClick={() => attempt(async () => {
+                if (editing === modelRef(r)) { q.discard(); open(null); }
+                await api.customModelRemove(modelRef(r));
+                list.reload();
+              }, ui.error)}><Icon name="trash" /></button>
             </span>
           ) },
         ]} />
@@ -178,33 +228,35 @@ function CustomModels() {
         className="card form"
         onSubmit={(e) => {
           e.preventDefault();
-          attempt(async () => { await api.customModelSave({ ...m, name: m.name || m.id }); setM(emptyModel()); list.reload(); }, ui.error);
+          if (editing) return;
+          const model = latest.current;
+          attempt(async () => { await api.customModelSave({ ...model, name: model.name || model.id }); open(null); list.reload(); }, ui.error);
         }}
       >
         <h4>{t.settings.addUpdate}</h4>
         <div className="row">
-          <label>{t.settings.provider}<input required value={m.provider} onChange={(e) => set({ provider: e.target.value })} /></label>
-          <label className="grow">{t.settings.modelId}<input required value={m.id} onChange={(e) => set({ id: e.target.value })} /></label>
-          <label className="grow">{t.settings.displayName}<input value={m.name} onChange={(e) => set({ name: e.target.value })} /></label>
+          <label>{t.settings.provider}<CommitInput required readOnly={editing != null} value={m.provider} parse={required} onCommit={(provider) => set({ provider })} /></label>
+          <label className="grow">{t.settings.modelId}<CommitInput required readOnly={editing != null} value={m.id} parse={required} onCommit={(id) => set({ id })} /></label>
+          <label className="grow">{t.settings.displayName}<CommitInput value={m.name} parse={trimmed} onCommit={(name) => set({ name })} /></label>
         </div>
         <div className="row">
           <label>{t.settings.wireApi}<select value={m.api} onChange={(e) => set({ api: e.target.value })}>{APIS.map((a) => <option key={a}>{a}</option>)}</select></label>
-          <label className="grow">{t.settings.baseUrl}<input required value={m.base_url} onChange={(e) => set({ base_url: e.target.value })} /></label>
+          <label className="grow">{t.settings.baseUrl}<CommitInput required value={m.base_url} parse={(s) => optionalUrl(s) || undefined} onCommit={(base_url) => set({ base_url })} /></label>
         </div>
         <div className="row">
-          <label>{t.settings.contextWindow}<input type="number" value={m.context_window} onChange={(e) => set({ context_window: +e.target.value })} /></label>
-          <label>{t.settings.maxOutput}<input type="number" value={m.max_tokens} onChange={(e) => set({ max_tokens: +e.target.value })} /></label>
+          <label>{t.settings.contextWindow}<CommitInput type="number" min={1} value={m.context_window} parse={whole(1)} onCommit={(context_window) => set({ context_window })} /></label>
+          <label>{t.settings.maxOutput}<CommitInput type="number" min={1} value={m.max_tokens} parse={whole(1)} onCommit={(max_tokens) => set({ max_tokens })} /></label>
           <label className="check"><input type="checkbox" checked={m.reasoning} onChange={(e) => set({ reasoning: e.target.checked })} /> {t.picker.reasoning}</label>
           <label className="check"><input type="checkbox" checked={m.input.includes("image")} onChange={(e) => set({ input: e.target.checked ? ["text", "image"] : ["text"] })} /> {t.picker.imageInput}</label>
         </div>
         <div className="row">
           {(["input", "output", "cache_read", "cache_write"] as const).map((k) => (
-            <label key={k}>{t.settings.costLabel[k]}<input type="number" step="0.01" value={m.cost[k]} onChange={(e) => cost(k, e.target.value)} /></label>
+            <label key={k}>{t.settings.costLabel[k]}<CommitInput type="number" min={0} step="0.01" value={m.cost[k]} parse={decimal(0)} onCommit={(v) => cost(k, v)} /></label>
           ))}
         </div>
         <div className="row end">
-          <button type="button" className="ghost" onClick={() => setM(emptyModel())}><Icon name="cross-small" /> {t.settings.clear}</button>
-          <button type="submit"><Icon name="disk" /> {t.settings.saveModel}</button>
+          <button type="button" className="ghost" onClick={() => open(null)}><Icon name="cross-small" /> {editing ? t.common.close : t.settings.clear}</button>
+          {!editing && <button type="submit"><Icon name="plus" /> {t.settings.saveModel}</button>}
         </div>
       </form>
     </>
@@ -218,11 +270,11 @@ type Channel = "os" | "discord";
 type Routes = Partial<Record<NotificationKind, Channel[]>>;
 
 function Notifications() {
-  const [webhook, setWebhook, saveWebhook] = useSetting<string>("discord_webhook_url", "");
-  const [routes, , saveRoutes] = useSetting<Routes>("notify_routes", {});
-  const [quotaLow, setQuotaLow, saveQuotaLow] = useSetting<number>("quota_low_threshold", 0.9);
-  const [quotaPoll, setQuotaPoll, saveQuotaPoll] = useSetting<number>("quota_poll_min", 10);
-  const [targetWarn, setTargetWarn, saveTargetWarn] = useSetting<number>("target_size_warn_gb", 20);
+  const [webhook, saveWebhook] = useSetting<string>("discord_webhook_url", "");
+  const [routes, saveRoutes] = useSetting<Routes>("notify_routes", {});
+  const [quotaLow, saveQuotaLow] = useSetting<number>("quota_low_threshold", 0.9);
+  const [quotaPoll, saveQuotaPoll] = useSetting<number>("quota_poll_min", 10);
+  const [targetWarn, saveTargetWarn] = useSetting<number>("target_size_warn_gb", 20);
   const over = useAsync(api.targetSizeOver, []);
   const [testing, setTesting] = useState<string | null>(null);
   const [testResult, setTestResult] = useState("");
@@ -248,8 +300,7 @@ function Notifications() {
       <div className="card form">
         <h4>{t.settings.discordWebhook}</h4>
         <div className="row">
-          <input className="grow" type="password" placeholder="https://discord.com/api/webhooks/…" value={webhook} onChange={(e) => setWebhook(e.target.value)} autoComplete="off" />
-          <button onClick={() => saveWebhook(webhook.trim())}><Icon name="disk" /> {t.common.save}</button>
+          <CommitInput className="grow" type="password" placeholder="https://discord.com/api/webhooks/…" value={webhook} parse={optionalUrl} onCommit={saveWebhook} autoComplete="off" />
           <button disabled={!webhook || testing != null} onClick={() => test("discord")}><Icon name="paper-plane" /> {testing === "discord" ? t.settings.sending : t.settings.testSend}</button>
         </div>
       </div>
@@ -281,9 +332,9 @@ function Notifications() {
       </div>
       <div className="card form">
         <div className="row">
-          <label>{t.settings.quotaLow}<input type="number" min={0} max={1} step={0.05} value={quotaLow} onChange={(e) => setQuotaLow(+e.target.value)} onBlur={() => saveQuotaLow()} /></label>
-          <label>{t.settings.quotaPoll}<input type="number" min={0} value={quotaPoll} onChange={(e) => setQuotaPoll(+e.target.value)} onBlur={() => saveQuotaPoll()} /></label>
-          <label>{t.settings.targetWarn}<input type="number" min={0} value={targetWarn} onChange={(e) => setTargetWarn(+e.target.value)} onBlur={() => saveTargetWarn()} /></label>
+          <label>{t.settings.quotaLow}<CommitInput type="number" min={0} max={1} step={0.05} value={quotaLow} parse={decimal(0, 1)} onCommit={saveQuotaLow} /></label>
+          <label>{t.settings.quotaPoll}<CommitInput type="number" min={0} value={quotaPoll} parse={whole(0)} onCommit={saveQuotaPoll} /></label>
+          <label>{t.settings.targetWarn}<CommitInput type="number" min={0} value={targetWarn} parse={decimal(0)} onCommit={saveTargetWarn} /></label>
         </div>
         <div className="muted small">
           {(over.data ?? []).length === 0
@@ -296,29 +347,15 @@ function Notifications() {
 }
 
 // ---------- budgets & tasks ----------
-/** A whole number of 1 or more with no upper bound. The field may be empty or odd while typing; leaving it
- * saves the number, or puts the saved one back when the text is not a whole number of 1 or more. */
-function CountInput({ value, save }: { value: number; save: (v: number) => void }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const commit = () => {
-    const n = Number(text.trim());
-    if (Number.isInteger(n) && n >= 1) {
-      if (n !== value) save(n);
-    } else setText(String(value));
-  };
-  return <input type="number" min={1} step={1} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} />;
-}
-
 type SandboxCfg = { backend: "host" | "podman"; podman: string; image: string; network: boolean; memory: string; cpus: string; pids: number };
 const SANDBOX_DEFAULT: SandboxCfg = { backend: "host", podman: "podman", image: "localhost/ioti-sandbox:latest", network: false, memory: "512m", cpus: "1", pids: 256 };
 
 /** Execution backend of the bash tool. Text fields save when left; the backend validates and rejects bad values. */
 function Sandbox() {
-  const [cfg, setCfg, save] = useSetting<Partial<SandboxCfg>>("sandbox", {});
+  const [cfg, save] = useSetting<Partial<SandboxCfg>>("sandbox", {});
   const c = { ...SANDBOX_DEFAULT, ...cfg };
   const text = (k: "podman" | "image" | "memory" | "cpus") => (
-    <input value={c[k]} onChange={(e) => setCfg({ ...cfg, [k]: e.target.value })} onBlur={() => save()} />
+    <CommitInput value={c[k]} parse={required} onCommit={(v) => save({ ...cfg, [k]: v })} />
   );
   return (
     <div className="card form">
@@ -336,7 +373,7 @@ function Sandbox() {
       <div className="row">
         <label>{t.settings.sandboxMemory}{text("memory")}</label>
         <label>{t.settings.sandboxCpus}{text("cpus")}</label>
-        <label>{t.settings.sandboxPids}<CountInput value={c.pids} save={(n) => save({ ...cfg, pids: n })} /></label>
+        <label>{t.settings.sandboxPids}<CommitInput type="number" min={1} step={1} value={c.pids} parse={whole(1)} onCommit={(n) => save({ ...cfg, pids: n })} /></label>
       </div>
       <label className="check"><input type="checkbox" checked={c.network} onChange={(e) => save({ ...cfg, network: e.target.checked })} /> {t.settings.sandboxNetwork}</label>
       <p className="muted small">{t.settings.sandboxHint}</p>
@@ -345,34 +382,33 @@ function Sandbox() {
 }
 
 function BudgetsTasks() {
-  const [daily, setDaily, saveDaily] = useSetting<number | null>("budget_daily_usd", null);
-  const [monthly, setMonthly, saveMonthly] = useSetting<number | null>("budget_monthly_usd", null);
-  const [maxTasks, , saveMaxTasks] = useSetting<number>("max_concurrent_tasks", 4);
-  const [scopeCheck, , saveScopeCheck] = useSetting<boolean>("scope_check", false);
-  const [letters, , saveLetters] = useSetting<number>("letter_chain_max", 10);
-  const [forgetModel, , saveForgetModel] = useSetting<string | null>("forget_model", null);
-  const num = (v: string) => (v === "" ? null : +v);
+  const [daily, saveDaily] = useSetting<number | null>("budget_daily_usd", null);
+  const [monthly, saveMonthly] = useSetting<number | null>("budget_monthly_usd", null);
+  const [maxTasks, saveMaxTasks] = useSetting<number>("max_concurrent_tasks", 4);
+  const [scopeCheck, saveScopeCheck] = useSetting<boolean>("scope_check", false);
+  const [letters, saveLetters] = useSetting<number>("letter_chain_max", 10);
+  const [forgetModel, saveForgetModel] = useSetting<string | null>("forget_model", null);
   return (
     <>
       <div className="card form">
         <h4>{t.settings.budgets}</h4>
         <div className="row">
-          <label>{t.settings.dailyLimit}<input type="number" step="0.01" value={daily ?? ""} onChange={(e) => setDaily(num(e.target.value))} onBlur={() => saveDaily()} /></label>
-          <label>{t.settings.monthlyLimit}<input type="number" step="0.01" value={monthly ?? ""} onChange={(e) => setMonthly(num(e.target.value))} onBlur={() => saveMonthly()} /></label>
+          <label>{t.settings.dailyLimit}<CommitInput type="number" step="0.01" value={daily} format={formatOptional} parse={optionalDecimal(0)} onCommit={saveDaily} /></label>
+          <label>{t.settings.monthlyLimit}<CommitInput type="number" step="0.01" value={monthly} format={formatOptional} parse={optionalDecimal(0)} onCommit={saveMonthly} /></label>
         </div>
         <p className="muted small">{t.settings.budgetHint} {daily != null && t.settings.daily(fmtUsd(daily))}</p>
       </div>
       <div className="card form">
         <h4>{t.settings.tasks}</h4>
         <div className="row">
-          <label>{t.settings.maxTasks}<CountInput value={maxTasks} save={saveMaxTasks} /></label>
+          <label>{t.settings.maxTasks}<CommitInput type="number" min={1} step={1} value={maxTasks} parse={whole(1)} onCommit={saveMaxTasks} /></label>
         </div>
         <label className="check"><input type="checkbox" checked={scopeCheck} onChange={(e) => saveScopeCheck(e.target.checked)} /> {t.settings.scopeCheck}</label>
       </div>
       <div className="card form">
         <h4>{t.settings.letters}</h4>
         <div className="row">
-          <label>{t.settings.letterChainMax}<CountInput value={letters} save={saveLetters} /></label>
+          <label>{t.settings.letterChainMax}<CommitInput type="number" min={1} step={1} value={letters} parse={whole(1)} onCommit={saveLetters} /></label>
         </div>
       </div>
       <Sandbox />
@@ -390,14 +426,14 @@ function BudgetsTasks() {
 
 // ---------- user (USER.md) ----------
 function UserProfile() {
-  const [max, setMax, saveMax] = useSetting<number>("user_md_max_chars", 3000);
+  const [max, saveMax] = useSetting<number>("user_md_max_chars", 3000);
   return (
     <>
       <UserMdEditor max={max} />
       <div className="card form">
         <h4>{t.settings.userMdLimit}</h4>
         <div className="row">
-          <label>{t.settings.maxChars}<input type="number" min={200} value={max} onChange={(e) => setMax(+e.target.value)} onBlur={() => saveMax()} /></label>
+          <label>{t.settings.maxChars}<CommitInput type="number" min={200} value={max} parse={whole(200)} onCommit={saveMax} /></label>
         </div>
         <p className="muted small">{t.settings.userMdHint}</p>
       </div>
@@ -407,7 +443,7 @@ function UserProfile() {
 
 // ---------- telemetry ----------
 function Telemetry() {
-  const [endpoint, setEndpoint, saveEndpoint] = useSetting<string>("otlp_endpoint", "");
+  const [endpoint, saveEndpoint] = useSetting<string>("otlp_endpoint", "");
   const [exporting, setExporting] = useState(false);
   const [exported, setExported] = useState("");
   const ui = useUi();
@@ -423,8 +459,7 @@ function Telemetry() {
     <div className="card form">
       <h4>{t.settings.otel}</h4>
       <div className="row">
-        <input className="grow" placeholder="http://localhost:4318" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} autoComplete="off" />
-        <button onClick={() => saveEndpoint(endpoint.trim())}><Icon name="disk" /> {t.common.save}</button>
+        <CommitInput className="grow" placeholder="http://localhost:4318" value={endpoint} parse={optionalUrl} onCommit={saveEndpoint} autoComplete="off" />
         <button disabled={!endpoint || exporting} onClick={exportNow}><Icon name="file-export" /> {exporting ? t.settings.exporting : t.settings.exportNow}</button>
       </div>
       <p className="muted small">

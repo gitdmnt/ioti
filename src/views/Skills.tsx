@@ -3,6 +3,7 @@ import { api, type CurationReport, type SkillEntry } from "../api";
 import { Icon, Table, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, fmtDate, fmtInt, fmtTime, fmtUsd, useAsync } from "../util";
+import { CommitInput, useAutoSave, whole } from "../fields";
 import { SkillsHistory } from "./SkillsHistory";
 
 const TABS = ["list", "history", "settings"] as const;
@@ -300,7 +301,6 @@ function SkillsOptions() {
 function Curation() {
   const ui = useUi();
   const curation = useAsync(api.skillsCuration, []);
-  const [days, setDays] = useState<{ stale: string; archive: string } | null>(null);
   const [result, setResult] = useState<CurationReport | null>(null);
   const [busy, setBusy] = useState(false);
   const curate = (dryRun: boolean) => attempt(async () => {
@@ -310,12 +310,15 @@ function Curation() {
       curation.reload();
     } finally { setBusy(false); }
   }, ui.error);
-  const saveDays = () => attempt(async () => {
-    if (!days) return;
-    await api.skillsCurationSetDays(Number(days.stale), Number(days.archive));
-    setDays(null);
-    curation.reload();
-  }, ui.error);
+  const days = useAutoSave<{ stale: number; archive: number }>(async ({ stale, archive }) => {
+    // The saved days come back either way (a rejected value goes away).
+    try { await api.skillsCurationSetDays(stale, archive); } finally { curation.reload(); }
+  }, { keep: false });
+  const saveDays = (stale: number, archive: number) => {
+    curation.setData((c) => c && { ...c, stale_days: stale, archive_days: archive });
+    days.stage({ stale, archive });
+    void days.flush();
+  };
   const restorePass = (groupId: string, merged: boolean) => attempt(async () => {
     // A pass that merged also wrote skills: the history's undo of the whole round puts those back too.
     if (merged) await api.skillGroupRevert(groupId, false);
@@ -343,12 +346,11 @@ function Curation() {
       {curation.data && (
         <div className="row">
           <label>{t.skills.staleDays}
-            <input type="number" min={1} value={days?.stale ?? curation.data.stale_days} onChange={(e) => setDays({ stale: e.target.value, archive: days?.archive ?? String(curation.data!.archive_days) })} />
+            <CommitInput type="number" min={1} value={curation.data.stale_days} parse={whole(1)} onCommit={(n) => saveDays(n, curation.data!.archive_days)} />
           </label>
           <label>{t.skills.archiveDays}
-            <input type="number" min={1} value={days?.archive ?? curation.data.archive_days} onChange={(e) => setDays({ stale: days?.stale ?? String(curation.data!.stale_days), archive: e.target.value })} />
+            <CommitInput type="number" min={1} value={curation.data.archive_days} parse={whole(1)} onCommit={(n) => saveDays(curation.data!.stale_days, n)} />
           </label>
-          {days && <button onClick={saveDays}>{t.skills.saveDays}</button>}
           <span className="grow" />
           <span className="tabs" role="tablist" aria-label={t.skills.mergeLabel}>
             <button role="tab" aria-selected={curation.data.merge} onClick={() => setMerge(true)}>{t.skills.mergeOn}</button>
@@ -400,14 +402,11 @@ type ThresholdKey = keyof typeof THRESHOLDS;
 function Thresholds() {
   const ui = useUi();
   const saved = useAsync(() => api.settingsGet<Partial<typeof THRESHOLDS>>("skill_review_thresholds"), []);
-  const [edit, setEdit] = useState<Partial<Record<ThresholdKey, string>>>({});
   const now = { ...THRESHOLDS, ...(saved.data ?? {}) };
-  const save = () => attempt(async () => {
-    const next = { ...now };
-    for (const [k, v] of Object.entries(edit) as [ThresholdKey, string][]) next[k] = Math.max(1, Math.round(Number(v)) || THRESHOLDS[k]);
+  const save = (k: ThresholdKey, n: number) => attempt(async () => {
+    const next = { ...THRESHOLDS, ...((await api.settingsGet<Partial<typeof THRESHOLDS>>("skill_review_thresholds")) ?? {}), [k]: n };
     await api.settingsSet("skill_review_thresholds", next);
-    setEdit({});
-    saved.reload();
+    saved.setData(next);
   }, ui.error);
   return (
     <>
@@ -416,11 +415,10 @@ function Thresholds() {
       <div className="row wrap">
         {(Object.keys(THRESHOLDS) as ThresholdKey[]).map((k) => (
           <label key={k}>{t.skills.thresholds[k]}
-            <input type="number" min={1} value={edit[k] ?? now[k]} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />
+            <CommitInput type="number" min={1} value={now[k]} parse={whole(1)} onCommit={(n) => save(k, n)} />
           </label>
         ))}
       </div>
-      {Object.keys(edit).length > 0 && <div className="row"><button onClick={save}>{t.skills.saveDays}</button></div>}
     </>
   );
 }

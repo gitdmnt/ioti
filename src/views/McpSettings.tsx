@@ -2,124 +2,132 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { api, type Bot, type ProjectRow } from "../api";
 import { useUi } from "../components";
+import { useAutoSave } from "../fields";
 import { lang } from "../i18n";
 import { attempt } from "../util";
-import { cleanMcp, prepareMcp, type Config, type Server, type Link, type Connection } from "../mcpAutosave";
+import { invalid, markSaved, promote, renameServer, toForm, toSave, uid, withToken, type Config, type Connection, type Form, type LinkRow, type Save, type Server, type ServerRow } from "../mcpAutosave";
 
-let writes = Promise.resolve();
-let timer: ReturnType<typeof setTimeout> | undefined;
-let scheduled: { config: Config; error: (message: string) => void } | undefined;
-function writeConfig(config: Config, error: (message: string) => void, renames?: { old: string; new: string }[]): Promise<boolean> {
-  const write = writes.then(() => invoke("mcp_config_set", { config, renames })).then(() => true, e => { error(String(e)); return false; });
-  writes = write.then(() => {});
-  return write;
-}
-function flushScheduled() {
-  clearTimeout(timer);
-  const next = scheduled;
-  scheduled = undefined;
-  if (next) void writeConfig(next.config, next.error);
-}
-function scheduleConfig(config: Config | null, error: (message: string) => void) {
-  clearTimeout(timer);
-  scheduled = config ? { config, error } : undefined;
-  if (scheduled) timer = setTimeout(flushScheduled, 800);
-}
+/** A write: `key` names the config without tokens, to skip writing it again unchanged. */
+type Write = Save & { key: string };
+const keyOf = (s: Save) => JSON.stringify(s.config);
 
-
+/** Saves without a button: a text field when it is left (or the tab closes), a choice at once. Tokens have their own button. */
 export function McpSettings() {
-  const [config, setConfig] = useState<Config | null>(null);
-  const configRef = useRef<Config | null>(null);
-  const revision = useRef(0);
+  const [form, setFormState] = useState<Form | null>(null);
+  const formRef = useRef<Form | null>(null);
+  const setForm = (f: Form) => {
+    formRef.current = f;
+    setFormState(f);
+  };
+  /** The config as last written (or loaded). */
+  const written = useRef("");
+  const [tokens, setTokens] = useState<Record<number, string>>({});
   const [bots, setBots] = useState<Bot[]>([]);
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [status, setStatus] = useState<Record<number, string>>({});
   const [discoveryPath, setDiscoveryPath] = useState("");
   const ui = useUi();
   const ja = lang === "ja";
+  const q = useAutoSave<Write>(async (w) => {
+    await invoke("mcp_config_set", { config: w.config, renames: w.renames });
+    written.current = w.key;
+    if (formRef.current) setForm(markSaved(formRef.current, w.names));
+  }, { keep: false });
+  /** Writes the form if it changed and every saved row is valid; drafts that became valid join it. */
+  const commit = (next = formRef.current) => {
+    if (!next) return;
+    const promoted = promote(next);
+    setForm(promoted);
+    const save = toSave(promoted);
+    if (!save || keyOf(save) === written.current) return;
+    q.stage({ ...save, key: keyOf(save) });
+    void q.flush();
+  };
   useEffect(() => {
     attempt(async () => {
-      flushScheduled();
-      await writes;
       const [c, b, p, path] = await Promise.all([invoke<Config>("mcp_config_get"), api.botsList(), api.projectsList(), invoke<string>("mcp_default_discovery_path")]);
-      const loaded = { ...c, servers: c.servers.map(s => ({ ...s, originalName: s.name })) };
-      configRef.current = loaded; setConfig(loaded); setBots(b); setProjects(p); setDiscoveryPath(path);
+      const loaded = toForm(c);
+      const save = toSave(loaded);
+      written.current = save ? keyOf(save) : "";
+      setForm(loaded); setBots(b); setProjects(p); setDiscoveryPath(path);
     }, ui.error);
-  }, []);
-  if (!config) return null;
-  const server = (i: number, s: Server) => change({ ...config, servers: config.servers.map((old, j) => i === j ? s : old) });
-  const link = (i: number, p: Link) => change({ ...config, projects: config.projects.map((old, j) => i === j ? p : old) });
-  const change = (next: Config, commit = false) => {
-    revision.current++;
-    const prepared = prepareMcp(next, commit);
-    configRef.current = prepared.config;
-    setConfig(prepared.config);
-    const active = document.activeElement;
-    const typing = active instanceof HTMLTextAreaElement || (active instanceof HTMLInputElement && active.type !== "checkbox");
-    scheduleConfig(commit || !typing ? prepared.save : null, ui.error);
+    return () => commit();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!form) return null;
+  const bad = invalid(form);
+  /** `now`: a choice, saved at once; otherwise typing, saved when the field is left. */
+  const edit = (next: Form, now = false) => (now ? commit(next) : setForm(next));
+  const server = (s: ServerRow, now = false) => edit({ ...form, servers: form.servers.map((old) => (old.uid === s.uid ? s : old)) }, now);
+  const link = (p: LinkRow, now = false) => edit({ ...form, projects: form.projects.map((old) => (old.uid === p.uid ? p : old)) }, now);
+  const removeServer = async (s: ServerRow) => {
+    if (!s.draft && !(await ui.ask(ja ? `MCP サーバー「${s.name}」を削除しますか？` : `Remove the MCP server "${s.name}"?`))) return;
+    const cur = formRef.current!;
+    commit({ ...cur, servers: cur.servers.filter((o) => o.uid !== s.uid) });
   };
-  const manualSave = async () => {
-    clearTimeout(timer);
-    scheduled = undefined;
-    const version = revision.current;
-    const current = configRef.current ?? config;
-    const renames = current.servers.flatMap(s => s.originalName != null && s.name !== s.originalName ? [{ old: s.originalName, new: s.name }] : []);
-    if (!await writeConfig(cleanMcp(current), ui.error, renames)) return;
-    if (version !== revision.current) return;
-    try {
-      const saved = await invoke<Config>("mcp_config_get");
-      if (version === revision.current) {
-        const loaded = { ...saved, servers: saved.servers.map(s => ({ ...s, originalName: s.name })) };
-        configRef.current = loaded;
-        setConfig(loaded);
-      }
-    } catch (e) { ui.error(String(e)); }
+  const removeLink = async (p: LinkRow) => {
+    if (!p.draft && !(await ui.ask(ja ? "この紐付けを削除しますか？" : "Remove this link?"))) return;
+    const cur = formRef.current!;
+    commit({ ...cur, projects: cur.projects.filter((o) => o.uid !== p.uid) });
   };
+  const saveToken = (s: ServerRow) => {
+    const save = toSave(promote(formRef.current!));
+    if (!save) return ui.error(ja ? "無効な項目があるため、トークンを保存できません。" : "The token cannot be saved while a field is invalid.");
+    q.stage({ ...withToken(save, s.name, tokens[s.uid]), key: keyOf(save) });
+    void q.flush().then((ok) => ok && setTokens((cur) => ({ ...cur, [s.uid]: "" })));
+  };
+  const tested = (s: ServerRow): Server => ({
+    name: s.name,
+    bot_ids: s.bot_ids,
+    connection: s.connection.transport === "http" ? { ...s.connection, token: tokens[s.uid] || null } : s.connection,
+  });
+  const note = (row: { uid: number; draft: boolean }) =>
+    row.draft ? <p className="muted small">{ja ? "必須項目が揃うまで下書きです。下書きは保存しません。" : "A draft until its required fields are filled in; drafts are not saved."}</p>
+    : bad.has(row.uid) && <p className="error">{ja ? "この項目が無効なため、MCP の設定を保存していません。" : "This entry is invalid, so the MCP settings are not saved."}</p>;
   return <section className="form" onBlurCapture={(e) => {
-    if ((e.target instanceof HTMLInputElement && e.target.type !== "checkbox") || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
-      if (configRef.current) change(configRef.current, true);
-    }
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) commit();
+  }} onKeyDown={(e) => {
+    if (e.key === "Enter" && e.target instanceof HTMLInputElement) commit();
   }}>
     <h3>MCP</h3>
     <p className="muted small">{ja ? "stdio は指定したコマンドを IOTI の権限で実行します。信頼するサーバーだけを登録してください。接続情報は認証情報ストアに保存されます。" : "stdio runs the configured command with IOTI's permissions. Register only trusted servers. Secrets are saved in the credential store."}</p>
     <p className="muted small">{ja ? "Vault の紐付けは MCP や bash のアクセス範囲を制限しません。アクセス権は各サーバーと OS の設定に従います。" : "A vault link does not restrict MCP or bash access. Access is governed by each server and the operating system."}</p>
-    {config.servers.map((s, i) => <div key={i} className="form">
+    {form.servers.map((s) => <div key={s.uid} className="form">
       <div className="row wrap">
-        <label>{ja ? "サーバー名" : "Server name"}<input value={s.name} onChange={e => server(i, { ...s, name: e.target.value })} /></label>
+        <label>{ja ? "サーバー名" : "Server name"}<input value={s.name} onChange={e => edit(renameServer(form, s.uid, e.target.value))} /></label>
         <label>{ja ? "接続方法" : "Transport"}<select value={s.connection.transport} onChange={e => {
           const kind = e.target.value;
-          server(i, { ...s, connection: kind === "http" ? { transport: "http", url: "", token: null } : kind === "stdio" ? { transport: "stdio", command: "", args: [], env: {} } : { transport: "discovery", path: discoveryPath } });
+          server({ ...s, connection: kind === "http" ? { transport: "http", url: "", token: null } : kind === "stdio" ? { transport: "stdio", command: "", args: [], env: {} } : { transport: "discovery", path: discoveryPath } }, true);
         }}><option value="discovery">{ja ? "接続先ファイル" : "Discovery file"}</option><option value="http">HTTP</option><option value="stdio">stdio</option></select></label>
-        <button type="button" onClick={() => change({ ...config, servers: config.servers.filter((_, j) => i !== j) })}>{ja ? "削除" : "Remove"}</button>
+        <button type="button" onClick={() => void removeServer(s)}>{ja ? "削除" : "Remove"}</button>
       </div>
-      {s.connection.transport === "discovery" && <label>{ja ? "接続先ファイルの絶対パス" : "Absolute discovery file path"}<input value={s.connection.path} onChange={e => server(i, { ...s, connection: { transport: "discovery", path: e.target.value } })} /></label>}
+      {s.connection.transport === "discovery" && <label>{ja ? "接続先ファイルの絶対パス" : "Absolute discovery file path"}<input value={s.connection.path} onChange={e => server({ ...s, connection: { transport: "discovery", path: e.target.value } })} /></label>}
       {s.connection.transport === "http" && <div className="row wrap">
-        <label className="grow">URL<input value={s.connection.url} onChange={e => server(i, { ...s, connection: { ...s.connection as Extract<Connection, { transport: "http" }>, url: e.target.value } })} /></label>
-        <label className="grow">Bearer token<input type="password" autoComplete="off" placeholder={ja ? "変更する場合に入力" : "Enter to change"} value={s.connection.token ?? ""} onChange={e => server(i, { ...s, connection: { ...s.connection as Extract<Connection, { transport: "http" }>, token: e.target.value } })} /></label>
+        <label className="grow">URL<input value={s.connection.url} onChange={e => server({ ...s, connection: { ...s.connection as Extract<Connection, { transport: "http" }>, url: e.target.value } })} /></label>
+        <label className="grow">Bearer token<input type="password" autoComplete="off" placeholder={ja ? "変更する場合に入力" : "Enter to change"} value={tokens[s.uid] ?? ""} onChange={e => setTokens({ ...tokens, [s.uid]: e.target.value })} /></label>
+        <button type="button" disabled={s.draft || !tokens[s.uid]?.trim()} onClick={() => saveToken(s)}>{ja ? "トークンを保存" : "Save token"}</button>
       </div>}
       {s.connection.transport === "stdio" && <>
-        <label>{ja ? "実行ファイル" : "Executable"}<input value={s.connection.command} onChange={e => server(i, { ...s, connection: { ...s.connection as Extract<Connection, { transport: "stdio" }>, command: e.target.value } })} /></label>
-        <label>{ja ? "引数（１行に１つ）" : "Arguments (one per line)"}<textarea value={s.connection.args.join("\n")} onChange={e => server(i, { ...s, connection: { ...s.connection as Extract<Connection, { transport: "stdio" }>, args: e.target.value.split("\n") } })} /></label>
+        <label>{ja ? "実行ファイル" : "Executable"}<input value={s.connection.command} onChange={e => server({ ...s, connection: { ...s.connection as Extract<Connection, { transport: "stdio" }>, command: e.target.value } })} /></label>
+        <label>{ja ? "引数（１行に１つ）" : "Arguments (one per line)"}<textarea value={s.connection.args.join("\n")} onChange={e => server({ ...s, connection: { ...s.connection as Extract<Connection, { transport: "stdio" }>, args: e.target.value.split("\n") } })} /></label>
       </>}
       <span>{ja ? "利用するボット" : "Bots with access"}</span>
-      <div className="row wrap">{bots.map(b => <label key={b.id}><input type="checkbox" checked={s.bot_ids.includes(b.id)} onChange={e => server(i, { ...s, bot_ids: e.target.checked ? [...s.bot_ids, b.id] : s.bot_ids.filter(id => id !== b.id) })} /> {b.name}</label>)}</div>
-      <div className="row"><button type="button" onClick={() => { setStatus({ ...status, [i]: ja ? "接続中" : "Connecting" }); invoke<string[]>("mcp_test", { server: s }).then(names => setStatus(current => ({ ...current, [i]: names.join(", ") || (ja ? "道具なし" : "No tools") })), error => setStatus(current => ({ ...current, [i]: String(error) }))); }}>{ja ? "接続を試す" : "Test connection"}</button><span>{status[i]}</span></div>
+      <div className="row wrap">{bots.map(b => <label key={b.id}><input type="checkbox" checked={s.bot_ids.includes(b.id)} onChange={e => server({ ...s, bot_ids: e.target.checked ? [...s.bot_ids, b.id] : s.bot_ids.filter(id => id !== b.id) }, true)} /> {b.name}</label>)}</div>
+      <div className="row"><button type="button" onClick={() => { setStatus({ ...status, [s.uid]: ja ? "接続中" : "Connecting" }); invoke<string[]>("mcp_test", { server: tested(s) }).then(names => setStatus(current => ({ ...current, [s.uid]: names.join(", ") || (ja ? "道具なし" : "No tools") })), error => setStatus(current => ({ ...current, [s.uid]: String(error) }))); }}>{ja ? "接続を試す" : "Test connection"}</button><span>{status[s.uid]}</span></div>
+      {note(s)}
     </div>)}
-    <div><button type="button" onClick={() => change({ ...config, servers: [...config.servers, { name: "", bot_ids: [], draft: true, connection: { transport: "discovery", path: discoveryPath } }] })}>{ja ? "サーバーを追加" : "Add server"}</button></div>
+    <div><button type="button" onClick={() => setForm({ ...form, servers: [...form.servers, { uid: uid(), draft: true, name: "", bot_ids: [], connection: { transport: "discovery", path: discoveryPath } }] })}>{ja ? "サーバーを追加" : "Add server"}</button></div>
     <h4>{ja ? "プロジェクトと Vault" : "Projects and vaults"}</h4>
-    {config.projects.map((p, i) => <div key={i} className="form">
+    {form.projects.map((p) => <div key={p.uid} className="form">
       <div className="row wrap">
-        <label>{ja ? "プロジェクト" : "Project"}<select value={p.project_id} onChange={e => link(i, { ...p, project_id: Number(e.target.value) })}><option value={0}>—</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-        <label>{ja ? "サーバー" : "Server"}<select value={p.server} onChange={e => link(i, { ...p, server: e.target.value })}><option value="">—</option>{config.servers.map((s, j) => <option key={j} value={s.name}>{s.name}</option>)}</select></label>
-        <button type="button" onClick={() => change({ ...config, projects: config.projects.filter((_, j) => i !== j) })}>{ja ? "削除" : "Remove"}</button>
+        <label>{ja ? "プロジェクト" : "Project"}<select value={p.project_id} onChange={e => link({ ...p, project_id: Number(e.target.value) }, true)}><option value={0}>—</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+        <label>{ja ? "サーバー" : "Server"}<select value={p.server} onChange={e => link({ ...p, server: e.target.value }, true)}><option value="">—</option>{form.servers.map((s) => <option key={s.uid} value={s.name}>{s.name}</option>)}</select></label>
+        <button type="button" onClick={() => void removeLink(p)}>{ja ? "削除" : "Remove"}</button>
       </div>
-      <label>{ja ? "Vault の絶対パス" : "Absolute vault path"}<input value={p.vault_root} onChange={e => link(i, { ...p, vault_root: e.target.value })} /></label>
-      <label>{ja ? "Vault 内のフォルダー（空欄は全体）" : "Folder inside vault (empty for all)"}<input value={p.folder} onChange={e => link(i, { ...p, folder: e.target.value })} /></label>
-      <label>{ja ? "最初に読むノート（フォルダーからの相対パス、１行に１つ）" : "Notes to read first (relative to folder, one per line)"}<textarea value={p.brief.join("\n")} onChange={e => link(i, { ...p, brief: e.target.value.split("\n") })} /></label>
+      <label>{ja ? "Vault の絶対パス" : "Absolute vault path"}<input value={p.vault_root} onChange={e => link({ ...p, vault_root: e.target.value })} /></label>
+      <label>{ja ? "Vault 内のフォルダー（空欄は全体）" : "Folder inside vault (empty for all)"}<input value={p.folder} onChange={e => link({ ...p, folder: e.target.value })} /></label>
+      <label>{ja ? "最初に読むノート（フォルダーからの相対パス、１行に１つ）" : "Notes to read first (relative to folder, one per line)"}<textarea value={p.brief.join("\n")} onChange={e => link({ ...p, brief: e.target.value.split("\n") })} /></label>
+      {note(p)}
     </div>)}
-    <div className="row"><button type="button" onClick={() => change({ ...config, projects: [...config.projects, { project_id: 0, server: "", vault_root: "", folder: "", brief: [], draft: true }] })}>{ja ? "紐付けを追加" : "Add link"}</button><button type="button" onClick={() => void manualSave()}>{ja ? "名前や認証情報を保存" : "Save names or credentials"}</button></div>
-    {prepareMcp(config).manual && <p className="muted small">{ja ? "サーバー名または認証情報の変更は明示的に保存してください。" : "Save server name or credential changes explicitly."}</p>}
-    {!prepareMcp(config).manual && !prepareMcp(config).save && <p className="error">{ja ? "設定に無効な項目があるため、変更は保存されていません。" : "Changes are not saved because the configuration contains invalid fields."}</p>}
-    {(config.servers.some(s => s.draft) || config.projects.some(p => p.draft)) && <p className="muted small">{ja ? "必須項目が揃っていない項目は下書きです。" : "Items missing required fields are drafts."}</p>}
+    <div className="row"><button type="button" onClick={() => setForm({ ...form, projects: [...form.projects, { uid: uid(), draft: true, project_id: 0, server: "", vault_root: "", folder: "", brief: [] }] })}>{ja ? "紐付けを追加" : "Add link"}</button></div>
   </section>;
 }

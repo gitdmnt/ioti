@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { CommitInput, useAutoSave } from "../fields";
 import { api, type DiscordConfig, type DiscordStatus } from "../api";
 import { Icon, useUi } from "../components";
 import { t } from "../i18n";
@@ -18,21 +19,22 @@ export function DiscordSettings({ botId, botName }: { botId: number; botName: st
   const configs = useAsync(() => api.settingsGet<Configs>(KEY), [botId]);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
-  const [allowed, setAllowed] = useState("");
   useCoreEvent((e) => {
     if (e.type === "discord_changed" && e.bot_id === botId) status.reload();
   });
   const cfg = configs.data?.[String(botId)] ?? EMPTY;
-  const savedAllowed = cfg.allowed_users.join(", ");
-  useEffect(() => setAllowed(savedAllowed), [savedAllowed]);
 
-  const saveConfig = (patch: Partial<DiscordConfig>) =>
-    attempt(async () => {
-      const all = (await api.settingsGet<Configs>(KEY)) ?? {};
-      const next = { ...all, [String(botId)]: { ...EMPTY, ...all[String(botId)], ...patch } };
-      await api.settingsSet(KEY, next);
-      configs.setData(next);
-    }, ui.error);
+  // One write at a time: each reads the configs of every bot afresh and changes this bot's only.
+  const q = useAutoSave<Partial<DiscordConfig>>(async (patch) => {
+    const all = (await api.settingsGet<Configs>(KEY)) ?? {};
+    const next = { ...all, [String(botId)]: { ...EMPTY, ...all[String(botId)], ...patch } };
+    await api.settingsSet(KEY, next);
+    configs.setData(next);
+  }, { merge: (a, b) => ({ ...a, ...b }), keep: false });
+  const saveConfig = (patch: Partial<DiscordConfig>) => {
+    q.stage(patch);
+    void q.flush();
+  };
   const connect = () => {
     setBusy(true);
     attempt(async () => {
@@ -72,12 +74,9 @@ export function DiscordSettings({ botId, botName }: { botId: number; botName: st
         <button type="submit" disabled={busy || !token.trim()}><Icon name="plug-connection" /> {busy ? t.discord.checking : t.discord.saveToken}</button>
       </form>
       <p className="muted small">{t.discord.tokenStored}</p>
-      <form className="row" onSubmit={(e) => { e.preventDefault(); saveConfig({ allowed_users: allowed.split(/[\s,]+/).filter(Boolean) }); }}>
-        <label className="grow">{t.discord.allowed}
-          <input placeholder={t.discord.allowedPlaceholder} value={allowed} onChange={(e) => setAllowed(e.target.value)} />
-        </label>
-        <button type="submit" disabled={allowed === savedAllowed}><Icon name="disk" /> {t.common.save}</button>
-      </form>
+      <label>{t.discord.allowed}
+        <CommitInput placeholder={t.discord.allowedPlaceholder} value={cfg.allowed_users} format={(ids) => ids.join(", ")} parse={(text) => text.split(/[\s,]+/).filter(Boolean)} onCommit={(allowed_users) => saveConfig({ allowed_users })} />
+      </label>
       <p className="muted small">{t.discord.allowedHint}</p>
       <label className="row">
         <input type="checkbox" checked={cfg.server_mentions} onChange={(e) => saveConfig({ server_mentions: e.target.checked })} />

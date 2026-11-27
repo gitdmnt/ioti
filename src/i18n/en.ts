@@ -435,8 +435,9 @@ export const en = {
   persona: {
     chars: (n: number, limit: number | null) => `${n}${limit != null ? ` / ${limit}` : ""} characters`,
     over: " (over the limit: the next consolidation tidies it)",
-    revert: "Revert",
     reload: "Reload",
+    conflict: "The file was changed elsewhere since it was loaded, so your edit is not saved. Reload takes the file's text; Overwrite saves yours over it.",
+    overwrite: "Overwrite",
     soulHint: "This bot's persona, tone and conduct, placed near the top of its system prompt. Changes apply from the bot's next compaction epoch; the bot may edit it too.",
     userHint: "Who you are (name, preferences, working style), shared by every bot and its sub-agents. Changes apply from each bot's next compaction epoch. Bots and the memory update pass keep it current.",
   },
@@ -775,7 +776,6 @@ export const en = {
     curationIntro: "Counts the days a skill could have been used (days a task ran for a bot or project that sees it) since it was last read. Global and per-bot skills are put away after the set number of days; external and repository skills are only marked. Locked, switched-off and pinned skills are not put away. Nothing is deleted; anything put away can be restored. Curation runs every 7 days, when a bot has been idle for an hour. Only when skills are alike (in one place: managed skills, or your global or one bot's own skills) a model is asked once and they are merged into one; the merged ones are put away and can still be read under their old names. A dry run asks no model and only lists the candidates.",
     staleDays: "Days with tasks before soon put away",
     archiveDays: "Days with tasks before put away",
-    saveDays: "Save",
     dryRun: "Dry run",
     curateNow: "Curate now",
     lastPass: (when: string) => `Last pass: ${when}`,

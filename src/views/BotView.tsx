@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { AutoSave } from "../autosave";
+import { CommitInput, required, useAutoSave } from "../fields";
 import { api, BUILTIN_ROLES, EFFORTS, roleModelKind, roleTakesEffort, type Bot, type BotInput, type Effort, type ModelRoles, type Queued, type Routine, type RoutineInput, type Scope, type SlashBuiltin, type SlashDone } from "../api";
 import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useUi } from "../components";
-import { lang, t } from "../i18n";
+import { t } from "../i18n";
 import { attempt, errText, fmtTime, useAsync, useCoreEvent } from "../util";
 import { DiscordSettings } from "./Discord";
 import { MemoryView } from "./Memory";
@@ -26,9 +27,10 @@ export function BotView({ botId, bots, onChanged, onDeleted, onForget, onOpenTas
   if (!b) return <div className="page muted">{t.common.loading}</div>;
 
   const setModel = (model: string) => {
-    const queue = botSaveQueue(b.id);
-    queue.schedule({ patch: { model }, saved: (updated) => { bot.setData(updated); onChanged(); }, error: ui.error });
-    queue.flush();
+    bot.setData({ ...b, model });
+    const q = botQueue(b.id, ui);
+    q.stage({ model });
+    void q.flush();
   };
 
   return (
@@ -58,11 +60,11 @@ export function BotView({ botId, bots, onChanged, onDeleted, onForget, onOpenTas
       {tab === "edit" && (
         <div className="page">
           <BotEditor key={b.id} bot={b} onSaved={(nb) => { bot.setData(nb); onChanged(); }} />
-          <SoulEditor botId={b.id} />
-          <DiscordSettings botId={b.id} botName={b.name} />
+          <SoulEditor key={b.id} botId={b.id} />
+          <DiscordSettings key={b.id} botId={b.id} botName={b.name} />
           <hr />
           <div className="row">
-            <button onClick={() => ui.ask(t.bot.confirmDelete(b.name)).then((ok) => ok && attempt(async () => { await api.botDelete(b.id); clearDraft(`bot:${b.id}`); onDeleted(); }, ui.error))}>
+            <button onClick={() => ui.ask(t.bot.confirmDelete(b.name)).then((ok) => ok && attempt(async () => { botSaves.get(b.id)?.discard(); await api.botDelete(b.id); clearDraft(`bot:${b.id}`); onDeleted(); }, ui.error))}>
               <Icon name="trash" /> {t.bot.deleteBot}
             </button>
           </div>
@@ -194,17 +196,42 @@ function Routines({ botId }: { botId: number }) {
   const list = useAsync(() => api.routinesList(botId), [botId]);
   const [edit, setEdit] = useState<{ id: number | null; input: RoutineInput } | null>(null);
   const ui = useUi();
-  const save = () =>
+  /** Unsaved routines by id. */
+  const q = useAutoSave<Record<number, RoutineInput>>(async (edits) => {
+    // One routine the backend rejects (a bad schedule) does not hold back the others.
+    const failed = (await Promise.allSettled(Object.entries(edits).map(([id, input]) => api.routineUpdate(Number(id), input)))).find((r) => r.status === "rejected");
+    list.reload();
+    if (failed) throw failed.reason;
+  }, { merge: (a, b) => ({ ...a, ...b }) });
+  /** A routine opened from the list saves each change: the schedule when it is left, the prompt once typing pauses. */
+  const change = (input: RoutineInput, typing = false) => {
+    if (!edit) return;
+    const { id } = edit;
+    // A field of a routine closed meanwhile (committed as it unmounts) leaves the open one alone.
+    setEdit((cur) => (cur?.id === id ? { id, input } : cur));
+    if (id == null) return;
+    if (typing) q.schedule({ [id]: input });
+    else {
+      q.stage({ [id]: input });
+      void q.flush();
+    }
+  };
+  const open = (next: typeof edit) => {
+    void q.flush();
+    setEdit(next);
+  };
+  const create = () =>
     edit &&
     attempt(async () => {
-      if (edit.id == null) await api.routineCreate(edit.input);
-      else await api.routineUpdate(edit.id, edit.input);
+      await api.routineCreate(edit.input);
       setEdit(null);
       list.reload();
     }, ui.error);
   const toggle = (r: Routine) =>
     attempt(async () => {
-      await api.routineUpdate(r.id, { bot_id: r.bot_id, cron: r.cron, prompt: r.prompt, enabled: !r.enabled });
+      const input = { bot_id: r.bot_id, cron: r.cron, prompt: r.prompt, enabled: !r.enabled };
+      if (edit?.id === r.id) return change({ ...edit.input, enabled: input.enabled });
+      await api.routineUpdate(r.id, input);
       list.reload();
     }, ui.error);
   return (
@@ -212,7 +239,7 @@ function Routines({ botId }: { botId: number }) {
       <div className="row">
         <h3>{t.bot.routines}</h3>
         <div className="spacer" />
-        <button onClick={() => setEdit({ id: null, input: { bot_id: botId, cron: "0 9 * * *", prompt: "", enabled: true } })}><Icon name="plus" /> {t.bot.newRoutine}</button>
+        <button onClick={() => open({ id: null, input: { bot_id: botId, cron: "0 9 * * *", prompt: "", enabled: true } })}><Icon name="plus" /> {t.bot.newRoutine}</button>
       </div>
       {list.error && <div className="error">{list.error}</div>}
       {list.data?.map((r) => (
@@ -221,19 +248,27 @@ function Routines({ botId }: { botId: number }) {
           <code>{r.cron}</code>
           <div className="grow pre">{r.prompt}</div>
           <span className="muted small">{t.bot.lastRun(fmtTime(r.last_run_at))}</span>
-          <button className="ghost" onClick={() => setEdit({ id: r.id, input: { bot_id: r.bot_id, cron: r.cron, prompt: r.prompt, enabled: r.enabled } })}><Icon name="pencil" /> {t.common.edit}</button>
-          <button className="ghost" onClick={() => attempt(async () => { await api.routineDelete(r.id); list.reload(); }, ui.error)}><Icon name="trash" /> {t.common.delete}</button>
+          <button className="ghost" onClick={() => open({ id: r.id, input: { bot_id: r.bot_id, cron: r.cron, prompt: r.prompt, enabled: r.enabled } })}><Icon name="pencil" /> {t.common.edit}</button>
+          <button className="ghost" onClick={() => attempt(async () => {
+            if (edit?.id === r.id) { q.discard(); setEdit(null); }
+            await api.routineDelete(r.id);
+            list.reload();
+          }, ui.error)}><Icon name="trash" /> {t.common.delete}</button>
           {r.last_result && <div className="pre muted small line-break">{r.last_result}</div>}
         </div>
       ))}
       {list.data?.length === 0 && <p className="muted">{t.bot.noRoutines}</p>}
       {edit && (
         <div className="card form">
-          <label>{t.bot.cron}<input value={edit.input.cron} onChange={(e) => setEdit({ ...edit, input: { ...edit.input, cron: e.target.value } })} /></label>
-          <label>{t.bot.prompt}<textarea rows={4} value={edit.input.prompt} onChange={(e) => setEdit({ ...edit, input: { ...edit.input, prompt: e.target.value } })} /></label>
+          <label>{t.bot.cron}<CommitInput key={edit.id ?? "new"} value={edit.input.cron} parse={required} onCommit={(cron) => change({ ...edit.input, cron })} /></label>
+          <label>{t.bot.prompt}<textarea rows={4} value={edit.input.prompt} onChange={(e) => change({ ...edit.input, prompt: e.target.value }, edit.id != null)} onBlur={() => void q.flush()} /></label>
           <div className="row end">
-            <button className="ghost" onClick={() => setEdit(null)}>{t.common.cancel}</button>
-            <button onClick={save}><Icon name="disk" /> {t.common.save}</button>
+            {edit.id == null ? (
+              <>
+                <button className="ghost" onClick={() => setEdit(null)}>{t.common.cancel}</button>
+                <button onClick={create}><Icon name="plus" /> {t.common.create}</button>
+              </>
+            ) : <button className="ghost" onClick={() => open(null)}>{t.common.close}</button>}
           </div>
         </div>
       )}
@@ -241,66 +276,61 @@ function Routines({ botId }: { botId: number }) {
   );
 }
 
-type BotSave = { patch: Partial<BotInput>; saved: (bot: Bot) => void; error: (message: string) => void };
-const botSaves = new Map<number, AutoSave<BotSave>>();
+/** Unsaved edits of each bot: shared by the editor and the header's model picker, and kept past the view. */
+const botSaves = new Map<number, AutoSave<Partial<BotInput>>>();
 
-function botSaveQueue(id: number) {
-  let queue = botSaves.get(id);
-  if (!queue) {
-    let report: (message: string) => void = () => {};
-    queue = new AutoSave<BotSave>(async ({ patch, saved, error }) => {
-      report = error;
-      saved(await api.botPatch(id, patch));
-    }, (a, b) => ({ ...b, patch: { ...a.patch, ...b.patch } }), (error) => report(errText(error)));
-    botSaves.set(id, queue);
+function botQueue(id: number, ui: { error: (message: string) => void }) {
+  let q = botSaves.get(id);
+  if (!q) {
+    // bot_patch emits bot_changed: the view and the bot list reload from it.
+    q = new AutoSave<Partial<BotInput>>(async (patch) => void (await api.botPatch(id, patch)), { merge: (a, b) => ({ ...a, ...b }) });
+    q.open();
+    botSaves.set(id, q);
   }
-  return queue;
+  q.error = (e) => ui.error(errText(e));
+  return q;
 }
 
+const botFields = (b: Bot): BotInput => ({ name: b.name, title: b.title, avatar: b.avatar, role_prompt: b.role_prompt, model: b.model, tools: b.tools, tools_tasks_only: b.tools_tasks_only, model_roles: b.model_roles });
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 // ---------- editor ----------
+/** Without `bot`: the form of a new bot and its create button. With it: every change is saved, the name when
+ *  it is left, the free text once typing pauses, the rest at once. */
 export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => void }) {
   const [f, setF] = useState<BotInput>(
-    bot
-      ? { name: bot.name, title: bot.title, avatar: bot.avatar, role_prompt: bot.role_prompt, model: bot.model, tools: bot.tools, tools_tasks_only: bot.tools_tasks_only, model_roles: bot.model_roles }
-      : { name: "", title: "", avatar: "", role_prompt: "", model: "", tools: [], tools_tasks_only: false, model_roles: {} },
+    bot ? botFields(bot) : { name: "", title: "", avatar: "", role_prompt: "", model: "", tools: [], tools_tasks_only: false, model_roles: {} },
   );
   const tools = useAsync(api.toolNames, []);
   const ui = useUi();
-  const fRef = useRef(f);
-  const dirty = useRef<Partial<BotInput>>({});
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const set = (patch: Partial<BotInput>) => {
-    const next = { ...fRef.current, ...patch };
-    fRef.current = next;
-    setF(next);
+  const latest = useRef(f);
+  /** The bot as last loaded: a field still equal to it has no edit here. */
+  const base = useRef(bot && botFields(bot));
+  // A change made elsewhere (a drawn icon, the header's model picker, a save landing) shows in each field with no edit here.
+  useEffect(() => {
     if (!bot) return;
-    dirty.current = { ...dirty.current, ...patch };
-    if (!next.name.trim() || !next.model) return;
-    botSaveQueue(bot.id).schedule({ patch: dirty.current, saved: (b) => { if (mounted.current) onSaved(b); }, error: ui.error });
-    dirty.current = {};
+    const loaded = botFields(bot);
+    const prev = base.current ?? loaded;
+    base.current = loaded;
+    const next = { ...latest.current };
+    for (const k of Object.keys(loaded) as (keyof BotInput)[]) if (same(next[k], prev[k])) (next as Record<string, unknown>)[k] = loaded[k];
+    latest.current = next;
+    setF(next);
+  }, [bot]);
+  useEffect(() => () => void (bot && botSaves.get(bot.id)?.flush()), [bot?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** `typing`: saved once typing pauses (and when the field is left), not at once. */
+  const set = (patch: Partial<BotInput>, typing = false) => {
+    latest.current = { ...latest.current, ...patch };
+    setF(latest.current);
+    if (!bot) return;
+    const q = botQueue(bot.id, ui);
+    if (typing) q.schedule(patch);
+    else {
+      q.stage(patch);
+      void q.flush();
+    }
   };
-  // A drawn icon arrives in `bot` (background drawing or redraw); take it unless another image was picked meanwhile.
-  const shownAvatar = useRef(bot?.avatar);
-  useEffect(() => {
-    const prev = shownAvatar.current;
-    shownAvatar.current = bot?.avatar;
-    if (bot) setF((cur) => {
-      const next = cur.avatar === prev ? { ...cur, avatar: bot.avatar } : cur;
-      fRef.current = next;
-      return next;
-    });
-  }, [bot?.avatar]);
-  const shownModel = useRef(bot?.model);
-  useEffect(() => {
-    const prev = shownModel.current;
-    shownModel.current = bot?.model;
-    if (bot) setF((cur) => {
-      const next = cur.model === prev ? { ...cur, model: bot.model } : cur;
-      fRef.current = next;
-      return next;
-    });
-  }, [bot?.model]);
+  const flush = () => void (bot && botSaves.get(bot.id)?.flush());
   const [drawing, setDrawing] = useState(false);
   const redraw = (newSubject: boolean) => {
     if (!bot) return;
@@ -319,14 +349,15 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
       className="form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!bot) attempt(async () => onSaved(await api.botCreate(f)), ui.error);
+        if (!bot) attempt(async () => onSaved(await api.botCreate(latest.current)), ui.error);
       }}
     >
       <div className="row">
-        <label className="grow">{t.bot.name}<input required value={f.name} onChange={(e) => set({ name: e.target.value })} /></label>
-        <label className="grow">{t.bot.title}<input value={f.title} onChange={(e) => set({ title: e.target.value })} /></label>
+        <label className="grow">{t.bot.name}{bot
+          ? <CommitInput required value={f.name} parse={required} onCommit={(name) => set({ name })} />
+          : <input required value={f.name} onChange={(e) => set({ name: e.target.value })} />}</label>
+        <label className="grow">{t.bot.title}<input value={f.title} onChange={(e) => set({ title: e.target.value }, true)} onBlur={flush} /></label>
       </div>
-      {bot && (!f.name.trim() || !f.model) && <div className="error">{lang === "ja" ? "名前とモデルを入力するまで変更は保存されません。" : "Changes are not saved until a name and model are provided."}</div>}
       <AvatarInput
         value={f.avatar}
         name={f.name}
@@ -339,7 +370,7 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
         ) : <button type="button" className="ghost" onClick={() => redraw(true)}><Icon name="paint-brush" /> {t.avatar.draw}</button>)}
       />
       <RolesEditor model={f.model} roles={f.model_roles} onModel={(model) => set({ model })} onRoles={(model_roles) => set({ model_roles })} />
-      <label>{t.bot.rolePrompt}<textarea rows={6} value={f.role_prompt} onChange={(e) => set({ role_prompt: e.target.value })} /></label>
+      <label>{t.bot.rolePrompt}<textarea rows={6} value={f.role_prompt} onChange={(e) => set({ role_prompt: e.target.value }, true)} onBlur={flush} /></label>
       <div>
         <div className="muted small">
           {t.bot.toolsHead} {f.tools_tasks_only ? t.bot.toolsTasksOnly : t.bot.toolsBoth} {t.bot.toolsAlways}

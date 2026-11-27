@@ -4,6 +4,7 @@ import { Fragment, useEffect, useState } from "react";
 import { api, type Bot, type Integrate, type ProjectCheck, type ProjectPatch, type ProjectRow, type WorktreeSizes } from "../api";
 import { Icon, useUi } from "../components";
 import { t } from "../i18n";
+import { CommitInput, required, useAutoSave } from "../fields";
 import { MemoryView } from "./Memory";
 import { attempt, errText, fmtBytes, fmtTime, useAsync, useCoreEvent } from "../util";
 
@@ -94,29 +95,31 @@ export function ProjectsSettings({ onChanged }: { onChanged?: () => void }) {
   );
 }
 
+/** Each change saves itself: the name and branch when left, the carried files once typing pauses, the integration at once. */
 function ProjectDetail({ project: r, bots, onSaved, onDeleted }: { project: ProjectRow; bots: Bot[]; onSaved: () => void; onDeleted: () => void }) {
   const p = t.settings.projects;
-  const [name, setName] = useState(r.name);
-  const [branch, setBranch] = useState(r.default_branch);
-  const [integrate, setIntegrate] = useState<Integrate>(r.integrate);
   const [carry, setCarry] = useState(r.carry.join("\n"));
   const ui = useUi();
-  const carryList = carry.split("\n").map((s) => s.trim()).filter(Boolean);
-
-  const patch: ProjectPatch = {};
-  if (name.trim() !== r.name) patch.name = name.trim();
-  if (branch.trim() !== r.default_branch) patch.default_branch = branch.trim();
-  if (integrate !== r.integrate) patch.integrate = integrate;
-  if (carryList.join("\n") !== r.carry.join("\n")) patch.carry = carryList;
-  const dirty = Object.keys(patch).length > 0;
-  const update = (pt: ProjectPatch) => attempt(async () => { await api.projectUpdate(r.id, pt); onSaved(); }, ui.error);
+  const q = useAutoSave<ProjectPatch>(async (pt) => {
+    await api.projectUpdate(r.id, pt);
+    onSaved();
+  }, { merge: (a, b) => ({ ...a, ...b }) });
+  const carryOf = (text: string) => text.split("\n").map((s) => s.trim()).filter(Boolean);
+  const carryList = carryOf(carry);
+  // The saved list comes back (a save landed, or another change): show it unless something else is typed.
+  const savedCarry = r.carry.join("\n");
+  useEffect(() => setCarry((cur) => (carryOf(cur).join("\n") === savedCarry || q.dirty ? cur : savedCarry)), [savedCarry]); // eslint-disable-line react-hooks/exhaustive-deps
+  const update = (pt: ProjectPatch) => {
+    q.stage(pt);
+    void q.flush();
+  };
   const lead = bots.find((b) => b.id === r.bot_id);
 
   return (
-    <form className="form" onSubmit={(e) => { e.preventDefault(); if (dirty) update(patch); }}>
+    <form className="form" onSubmit={(e) => e.preventDefault()}>
       <div className="row wrap">
-        <label className="grow">{p.name}<input required value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label className="grow">{p.defaultBranch}<input required value={branch} onChange={(e) => setBranch(e.target.value)} /></label>
+        <label className="grow">{p.name}<CommitInput required value={r.name} parse={required} onCommit={(name) => update({ name })} /></label>
+        <label className="grow">{p.defaultBranch}<CommitInput required value={r.default_branch} parse={required} onCommit={(default_branch) => update({ default_branch })} /></label>
         {/* Not a <label>: a click on its text would press the first tab. */}
         <div className="field">
           <span>{p.integrateLabel}</span>
@@ -124,7 +127,7 @@ function ProjectDetail({ project: r, bots, onSaved, onDeleted }: { project: Proj
             {INTEGRATE.map((k) => {
               const off = k === "pr" && !r.github_repo;
               return (
-                <button key={k} type="button" role="tab" aria-selected={integrate === k} disabled={off} title={off ? p.prNeedsGithub : undefined} onClick={() => setIntegrate(k)}>
+                <button key={k} type="button" role="tab" aria-selected={r.integrate === k} disabled={off} title={off ? p.prNeedsGithub : undefined} onClick={() => r.integrate !== k && update({ integrate: k })}>
                   {p.integrate[k]}
                 </button>
               );
@@ -132,7 +135,7 @@ function ProjectDetail({ project: r, bots, onSaved, onDeleted }: { project: Proj
           </span>
         </div>
       </div>
-      <label>{p.carry}<textarea rows={Math.max(2, carryList.length + 1)} placeholder={p.carryAuto} value={carry} onChange={(e) => setCarry(e.target.value)} /></label>
+      <label>{p.carry}<textarea rows={Math.max(2, carryList.length + 1)} placeholder={p.carryAuto} value={carry} onChange={(e) => { setCarry(e.target.value); q.schedule({ carry: carryOf(e.target.value) }); }} onBlur={() => void q.flush()} /></label>
       <dl className="kv project-facts">
         <div><dt>{p.remote}</dt><dd>{r.remote ?? p.unset}</dd></div>
         <div><dt>{p.github}</dt><dd>{r.github_repo ?? p.unset}</dd></div>
@@ -141,7 +144,6 @@ function ProjectDetail({ project: r, bots, onSaved, onDeleted }: { project: Proj
         <div><dt>{p.registered}</dt><dd>{fmtTime(r.created_at || null)}</dd></div>
       </dl>
       <div className="row">
-        <button type="submit" disabled={!dirty || !name.trim() || !branch.trim()}><Icon name="disk" /> {t.common.save}</button>
         <div className="spacer" />
         <button type="button" className="ghost" onClick={() => update({ archived: r.archived_at == null })}>
           <Icon name={r.archived_at == null ? "box" : "box-open"} /> {r.archived_at == null ? p.archive : p.unarchive}

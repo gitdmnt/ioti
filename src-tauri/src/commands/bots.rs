@@ -40,6 +40,7 @@ pub fn bot_update(state: State<'_, AppState>, id: i64, input: BotInput) -> Res<B
     Ok(bot)
 }
 
+/// The fields of `BotInput` an edit changed; the others stay as they are in the database.
 #[derive(Default, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BotPatch {
@@ -53,39 +54,81 @@ pub struct BotPatch {
     model_roles: Option<core_lib::roles::Roles>,
 }
 
+/// Writes only the columns in `patch`, in one transaction under the connection lock, so a write elsewhere (a
+/// drawn icon, the model picker) is never put back. Checks the fields as `bots::update` does.
 fn apply_bot_patch(db: &core_lib::db::Db, id: i64, patch: BotPatch) -> anyhow::Result<()> {
     db.with(|c| {
-        let (name, title, avatar, role_prompt, model, tools, tools_tasks_only, roles): (String, String, String, String, String, String, bool, Option<String>) = c.query_row(
-            "SELECT name, title, avatar, role_prompt, model, tools, tools_tasks_only, model_roles FROM bots WHERE id = ?1", [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)),
-        )?;
-        let name = patch.name.unwrap_or(name);
-        anyhow::ensure!(!name.trim().is_empty(), "bot name is empty");
-        let model = patch.model.unwrap_or(model);
-        let roles = patch.model_roles.unwrap_or_else(|| core_lib::roles::decode(roles.as_deref()));
-        let (roles, model) = core_lib::roles::normalize(&roles, model.trim())?;
-        anyhow::ensure!(model.contains('/'), "model must be `provider/id`, got `{model}`");
-        let known = core_lib::tools::names();
-        let tools: Vec<String> = match patch.tools {
-            Some(tools) => tools,
-            None => serde_json::from_str::<Vec<String>>(&tools).unwrap_or_default().into_iter().filter(|tool| known.contains(tool)).collect(),
+        let tx = c.transaction()?;
+        let (model, roles): (String, Option<String>) = tx
+            .query_row(
+                "SELECT model, model_roles FROM bots WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|e| anyhow::anyhow!("bot {id} does not exist ({e})"))?;
+        let set = |column: &str, value: String| {
+            tx.execute(
+                &format!("UPDATE bots SET {column} = ?1 WHERE id = ?2"),
+                (value, id),
+            )
         };
-        if let Some(bad) = tools.iter().find(|tool| !known.contains(tool)) {
-            anyhow::bail!("unknown tool `{bad}`; valid: {}", known.join(", "));
+        if let Some(name) = patch.name {
+            anyhow::ensure!(!name.trim().is_empty(), "bot name is empty");
+            set("name", name.trim().to_owned())?;
         }
-        c.execute(
-            "UPDATE bots SET name = ?1, title = ?2, avatar = ?3, role_prompt = ?4, model = ?5, tools = ?6, tools_tasks_only = ?7, model_roles = ?8 WHERE id = ?9",
-            (name.trim(), patch.title.unwrap_or(title), patch.avatar.unwrap_or(avatar), patch.role_prompt.unwrap_or(role_prompt), model, serde_json::to_string(&tools)?, patch.tools_tasks_only.unwrap_or(tools_tasks_only), serde_json::to_string(&roles)?, id),
-        )?;
+        if let Some(title) = patch.title {
+            set("title", title)?;
+        }
+        if let Some(avatar) = patch.avatar {
+            set("avatar", avatar)?;
+        }
+        if let Some(role_prompt) = patch.role_prompt {
+            set("role_prompt", role_prompt)?;
+        }
+        if patch.model.is_some() || patch.model_roles.is_some() {
+            let model = patch.model.unwrap_or(model);
+            let roles = patch
+                .model_roles
+                .unwrap_or_else(|| core_lib::roles::decode(roles.as_deref()));
+            let (roles, model) = core_lib::roles::normalize(&roles, model.trim())?;
+            anyhow::ensure!(
+                model.contains('/'),
+                "model must be `provider/id`, got `{model}`"
+            );
+            set("model", model)?;
+            set("model_roles", serde_json::to_string(&roles)?)?;
+        }
+        if let Some(tools) = patch.tools {
+            let known = core_lib::tools::names();
+            if let Some(bad) = tools.iter().find(|t| !known.contains(t)) {
+                anyhow::bail!("unknown tool `{bad}`; valid: {}", known.join(", "));
+            }
+            set("tools", serde_json::to_string(&tools)?)?;
+        }
+        if let Some(on) = patch.tools_tasks_only {
+            tx.execute(
+                "UPDATE bots SET tools_tasks_only = ?1 WHERE id = ?2",
+                (on, id),
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     })
 }
 
+/// Saves an edit of an existing bot (the editor saves without a button, field by field). The Discord profile
+/// follows only a new name or avatar, which Discord rate limits.
 #[tauri::command]
 pub fn bot_patch(state: State<'_, AppState>, id: i64, patch: BotPatch) -> Res<Bot> {
+    let profile = patch.name.is_some() || patch.avatar.is_some();
     apply_bot_patch(&state.core.db, id, patch)?;
     let bot = bots::get(&state.core, id)?;
-    core_lib::discord::bot_updated(&state.core, id);
+    if profile {
+        core_lib::discord::bot_updated(&state.core, id);
+    }
+    state
+        .core
+        .emit(core_lib::CoreEvent::BotChanged { bot_id: id });
     Ok(bot)
 }
 
@@ -354,13 +397,30 @@ pub fn routine_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
 mod patch_tests {
     use super::*;
 
-    #[test]
-    fn patch_preserves_other_fields_and_rejects_invalid_values() {
+    fn db_with_bot(extra: &str) -> core_lib::db::Db {
         let db = core_lib::db::Db::open_in_memory().unwrap();
         db.with(|c| {
-            c.execute("INSERT INTO bots(name, model, avatar, created_at) VALUES ('bot', 'p/m', 'new-avatar', 0)", [])?;
+            c.execute(&format!("INSERT INTO bots(name, model, avatar, created_at{extra}) VALUES ('bot', 'p/m', 'old-avatar', 0{})", if extra.is_empty() { "" } else { ", '[\"gone_tool\"]'" }), [])?;
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
+        db
+    }
+
+    fn row(db: &core_lib::db::Db) -> (String, String, String, String) {
+        db.with(|c| {
+            Ok(c.query_row(
+                "SELECT name, title, avatar, tools FROM bots WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?)
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn writes_only_the_patched_fields() {
+        let db = db_with_bot(", tools");
         apply_bot_patch(
             &db,
             1,
@@ -370,53 +430,75 @@ mod patch_tests {
             },
         )
         .unwrap();
-        let values: (String, String) = db
-            .with(|c| {
-                Ok(
-                    c.query_row("SELECT title, avatar FROM bots WHERE id = 1", [], |r| {
-                        Ok((r.get(0)?, r.get(1)?))
-                    })?,
-                )
-            })
-            .unwrap();
-        assert_eq!(values, ("new title".into(), "new-avatar".into()));
+        // A stored tool list is left alone even when it names a tool that no longer exists.
+        assert_eq!(
+            row(&db),
+            (
+                "bot".into(),
+                "new title".into(),
+                "old-avatar".into(),
+                r#"["gone_tool"]"#.into()
+            )
+        );
+        apply_bot_patch(
+            &db,
+            1,
+            BotPatch {
+                name: Some("  renamed ".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(row(&db).0, "renamed");
+    }
+
+    #[test]
+    fn a_rejected_patch_writes_nothing() {
+        let db = db_with_bot("");
+        let bad_name = BotPatch {
+            name: Some("  ".into()),
+            title: Some("bad".into()),
+            ..Default::default()
+        };
+        assert!(apply_bot_patch(&db, 1, bad_name).is_err());
+        let bad_tool = BotPatch {
+            title: Some("bad".into()),
+            tools: Some(vec!["no_such_tool".into()]),
+            ..Default::default()
+        };
+        assert!(apply_bot_patch(&db, 1, bad_tool).is_err());
+        let bad_model = BotPatch {
+            title: Some("bad".into()),
+            model: Some("no-slash".into()),
+            ..Default::default()
+        };
+        assert!(apply_bot_patch(&db, 1, bad_model).is_err());
+        assert_eq!(row(&db).1, "");
         assert!(
             apply_bot_patch(
                 &db,
-                1,
+                2,
                 BotPatch {
-                    name: Some("  ".into()),
-                    title: Some("bad".into()),
+                    title: Some("x".into()),
                     ..Default::default()
                 }
             )
             .is_err()
         );
-        let title: String = db
-            .with(|c| Ok(c.query_row("SELECT title FROM bots WHERE id = 1", [], |r| r.get(0))?))
-            .unwrap();
-        assert_eq!(title, "new title");
     }
 
     #[test]
-    fn patch_and_avatar_updates_do_not_overwrite_each_other() {
-        let db = core_lib::db::Db::open_in_memory().unwrap();
-        db.with(|c| {
-            c.execute(
-                "INSERT INTO bots(name, model, created_at) VALUES ('bot', 'p/m', 0)",
-                [],
-            )?;
-            Ok(())
-        })
-        .unwrap();
+    fn a_concurrent_avatar_write_is_kept() {
+        let db = db_with_bot("");
         let other = db.clone();
         let worker = std::thread::spawn(move || {
-            for _ in 0..100 {
+            for i in 0..100 {
                 apply_bot_patch(
                     &other,
                     1,
                     BotPatch {
-                        title: Some("edited".into()),
+                        title: Some(format!("edit {i}")),
+                        model: Some("p/m2".into()),
                         ..Default::default()
                     },
                 )
@@ -424,22 +506,11 @@ mod patch_tests {
             }
         });
         for _ in 0..100 {
-            db.with(|c| {
-                c.execute("UPDATE bots SET avatar = 'drawn' WHERE id = 1", [])?;
-                Ok(())
-            })
-            .unwrap();
+            db.with(|c| Ok(c.execute("UPDATE bots SET avatar = 'drawn' WHERE id = 1", [])?))
+                .unwrap();
         }
         worker.join().unwrap();
-        let values: (String, String) = db
-            .with(|c| {
-                Ok(
-                    c.query_row("SELECT title, avatar FROM bots WHERE id = 1", [], |r| {
-                        Ok((r.get(0)?, r.get(1)?))
-                    })?,
-                )
-            })
-            .unwrap();
-        assert_eq!(values, ("edited".into(), "drawn".into()));
+        let (_, title, avatar, _) = row(&db);
+        assert_eq!((title.as_str(), avatar.as_str()), ("edit 99", "drawn"));
     }
 }

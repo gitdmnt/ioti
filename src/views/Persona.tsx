@@ -1,39 +1,66 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type PersonaFile } from "../api";
-import { Icon, useUi } from "../components";
+import { Icon } from "../components";
 import { t } from "../i18n";
-import { attempt, useAsync } from "../util";
+import { useAutoSave } from "../fields";
+import { useAsync } from "../util";
 
-/** Editor for a Markdown file that is rendered verbatim into the prompt (SOUL.md, USER.md). */
+/** Editor for a Markdown file that is rendered verbatim into the prompt (SOUL.md, USER.md). It saves once typing
+ *  pauses and when it is left; an edit made elsewhere since loading (the bot, the memory update) is not overwritten. */
 function PersonaEditor({ title, hint, load, save, deps, max }: { title: string; hint: string; load: () => Promise<PersonaFile>; save: (text: string) => Promise<void>; deps: unknown[]; max?: number }) {
   const file = useAsync(load, deps);
   const [text, setText] = useState("");
-  const ui = useUi();
-  useEffect(() => { if (file.data) setText(file.data.text); }, [file.data]);
+  /** The file's text as last loaded or saved here. */
+  const base = useRef<string | null>(null);
+  /** The file's text written elsewhere, while this edit waits for Reload or Overwrite. */
+  const [conflict, setConflict] = useState<string | null>(null);
+  const q = useAutoSave<string>(async (next) => {
+    const current = (await load()).text;
+    // Shown under the field until Reload or Overwrite (not in the error banner too).
+    if (current !== base.current && current !== next) return setConflict(current);
+    await save(next);
+    base.current = next;
+  }, { keep: false });
+  useEffect(() => {
+    if (!file.data) return;
+    setText(file.data.text);
+    base.current = file.data.text;
+    setConflict(null);
+  }, [file.data]);
   if (file.error) return <div className="error">{file.error}</div>;
   const f = file.data;
   if (!f) return <div className="muted">{t.common.loading}</div>;
   const n = [...text].length;
   const limit = max ?? f.max_chars;
   const over = limit != null && n > limit;
-  const submit = () =>
-    attempt(async () => {
-      await save(text);
-      file.setData({ ...f, text });
-    }, ui.error);
+  const change = (next: string) => {
+    setText(next);
+    if (conflict == null) q.schedule(next);
+  };
+  const leave = () => {
+    if (conflict == null && text !== base.current) q.stage(text);
+    void q.flush();
+  };
+  const overwrite = () => {
+    base.current = conflict;
+    setConflict(null);
+    q.stage(text);
+    void q.flush();
+  };
+  const reload = () => void q.flush().then(file.reload);
   return (
     <div className="card form">
       <h4>{title}</h4>
       <p className="muted small">{hint} <code>{f.path}</code></p>
-      <textarea rows={14} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} className="mono" />
+      <textarea rows={14} spellCheck={false} value={text} onChange={(e) => change(e.target.value)} onBlur={leave} className="mono" />
+      {conflict != null && <p className="error">{t.persona.conflict}</p>}
       <div className="row">
         <span className={over ? "small attention" : "muted small"}>
           {t.persona.chars(n, limit ?? null)}{over ? t.persona.over : ""}
         </span>
         <div className="spacer" />
-        <button className="ghost" disabled={text === f.text} onClick={() => setText(f.text)}><Icon name="undo" /> {t.persona.revert}</button>
-        <button className="ghost" onClick={file.reload}><Icon name="refresh" /> {t.persona.reload}</button>
-        <button disabled={text === f.text} onClick={submit}><Icon name="disk" /> {t.common.save}</button>
+        {conflict != null && <button onClick={overwrite}><Icon name="disk" /> {t.persona.overwrite}</button>}
+        <button className="ghost" onClick={conflict != null ? () => { q.discard(); file.reload(); } : reload}><Icon name="refresh" /> {t.persona.reload}</button>
       </div>
     </div>
   );
