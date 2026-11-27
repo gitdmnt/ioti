@@ -161,6 +161,7 @@ export const en = {
       projects: "projects",
       skills: "skills",
       "budgets & tasks": "budgets & tasks",
+      mcp: "MCP",
       telemetry: "telemetry",
       appearance: "appearance",
       about: "about",

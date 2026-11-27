@@ -8,14 +8,16 @@ import { DEFAULT_APPEARANCE, TEXT_MAX, TEXT_MIN, textSize, type Appearance as Lo
 import { UserMdEditor } from "./Persona";
 import { ProjectsSettings } from "./Projects";
 import { SkillsSettings } from "./Skills";
+import { McpSettings } from "./McpSettings";
 
-const TABS = ["providers", "custom models", "user", "notifications", "projects", "skills", "budgets & tasks", "telemetry", "appearance", "about"] as const;
+const TABS = ["providers", "custom models", "user", "notifications", "projects", "mcp", "skills", "budgets & tasks", "telemetry", "appearance", "about"] as const;
 const TAB_ICON: Record<(typeof TABS)[number], string> = {
   providers: "key",
   user: "user",
   "custom models": "cube",
   notifications: "bell",
   projects: "folder",
+  mcp: "link",
   skills: "bulb",
   "budgets & tasks": "coins",
   telemetry: "chart-line-up",
@@ -39,6 +41,7 @@ export function SettingsView({ onProjectsChanged, onOpenTask }: { onProjectsChan
         {tab === "user" && <UserProfile />}
         {tab === "notifications" && <Notifications />}
         {tab === "projects" && <ProjectsSettings onChanged={onProjectsChanged} />}
+        {tab === "mcp" && <McpSettings />}
         {tab === "skills" && <SkillsSettings onOpenTask={onOpenTask} />}
         {tab === "budgets & tasks" && <BudgetsTasks />}
         {tab === "telemetry" && <Telemetry />}

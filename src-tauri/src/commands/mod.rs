@@ -6,6 +6,7 @@ mod embed;
 mod fonts;
 mod forget;
 mod images;
+mod mcp;
 mod projects;
 mod reports;
 mod router;
@@ -107,6 +108,10 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             projects::project_create,
             projects::project_update,
             projects::project_delete,
+            mcp::mcp_default_discovery_path,
+            mcp::mcp_config_get,
+            mcp::mcp_config_set,
+            mcp::mcp_test,
             forget::forget_start,
             forget::forget_list,
             forget::forget_get,

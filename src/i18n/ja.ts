@@ -159,6 +159,7 @@ export const ja: Messages = {
       projects: "プロジェクト",
       skills: "スキル",
       "budgets & tasks": "予算とタスク",
+      mcp: "MCP",
       telemetry: "テレメトリ",
       appearance: "表示",
       about: "情報",
