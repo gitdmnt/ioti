@@ -37,6 +37,7 @@ macOS 向けの Tauri v2 デスクトップアプリで、LLM の Bot を常駐�
 | `src` | React。`App.tsx` (ルーティングと右側のタスク一覧)、`api.ts` (型とコマンド)、`components.tsx`、`views/`、`i18n/` (UI の文言、日本語と英語) |
 | `src/App.css` | 見た目のすべて。先頭の 3 つのかたまり (物差し、色と影、役割) がデザイントークンで、部品はトークンだけを読む。色や角や余白を直すときは、部品ではなくトークンの値を変える。決まりと理由は `docs/design-theme.md` (5 節、9 節、10 節)。表示の設定 (色あい、差し色、壁紙、フォント、ぼかし) は `appearance.ts` と `util.ts` の `applyTheme` が `<html>` に書く |
 | `docs/design-skills.md` | スキルの設計、決定 (K1 から K11、N1 から N8)、実装の記録 (11.1) |
+| `docs/design-connectors.md` | 接続先 (MCP を共通の境界にした外部サービスとの連携) の設計。未実装 |
 | `docs/roadmap.md` | 決定事項、マイルストーン、未決事項 |
 
 各 Rust ファイルの先頭に `OWNER:` の記載があるものは、並列作業のときの担当の目印である。単独で作業するなら気にしなくてよい。
