@@ -249,6 +249,7 @@ pub fn memory_trigger_add(
         target,
         event,
         action,
+        ..Default::default()
     };
     Ok(memory::add_trigger(&state.core, memory_id, &t)?)
 }

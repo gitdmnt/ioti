@@ -261,6 +261,7 @@ pub fn selftest(app: AppHandle, core: Arc<Core>) {
             body: "OS notification + Dock badge check".into(),
             link: Some("harness://stats".into()),
             bot_id: None,
+            ..Default::default()
         }));
         core.emit(CoreEvent::Badge { count: 3 });
         pause().await;
