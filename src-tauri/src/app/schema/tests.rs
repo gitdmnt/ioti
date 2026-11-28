@@ -661,7 +661,8 @@ fn migrates_a_real_copy() {
         // A copy of the current shape: the start changes neither a table nor a row (S6 split the schema).
         let current = s4.is_none()
             && !db::has_column(&c, "threads", "kind").unwrap()
-            && db::has_column(&c, "bots", "effort").unwrap();
+            && db::has_column(&c, "bots", "effort").unwrap()
+            && db::has_column(&c, "requests", "cost_known").unwrap();
         let (shape, tables) = (schema_sql(&c), table_counts(&c));
         (s4, current.then_some(shape), current.then_some(tables))
     };
