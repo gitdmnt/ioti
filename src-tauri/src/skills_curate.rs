@@ -8,13 +8,14 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
-use anyhow::{anyhow, bail, ensure};
-use rusqlite::{Connection, OptionalExtension, params};
+use anyhow::ensure;
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-use crate::skills::{self, Kind, Scope, Skill};
+use crate::skills::{self, Kind, PASS, Scope, Skill, move_event, restore_in_group, stash_target};
+
+pub use crate::skills::restore;
 use ioti_core::{Core, now_ms};
 
 /// Settings: opportunity days unused before a skill is marked stale, and before it is put away (8.2).
@@ -26,9 +27,6 @@ pub const ARCHIVE_DAYS_DEFAULT: i64 = 40;
 pub const STATUS_KEY: &str = "skills_curation";
 /// An idle pass runs at most this often (8.1).
 pub const INTERVAL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
-
-/// One pass at a time, the button's and the idle one's.
-static PASS: Mutex<()> = Mutex::new(());
 
 /// What a pass did (or, dry, would do) to one skill.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -208,34 +206,6 @@ fn is_link(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
 }
 
-/// Where an archived skill goes: managed ones under `skills-managed/.archive/<scope>/`, the user's under
-/// `skills-stash/<skill id>/`, as the directory name it had. Something there already (a skill whose creation was
-/// undone into the same place) gets a time suffix.
-pub(crate) fn stash_target(data_dir: &Path, s: &Skill, now: i64) -> anyhow::Result<PathBuf> {
-    let from = Path::new(&s.dir);
-    let name = from
-        .file_name()
-        .ok_or_else(|| anyhow!("bad skill directory {}", s.dir))?
-        .to_string_lossy()
-        .into_owned();
-    let parent = match (s.kind, s.scope()) {
-        (Kind::Managed, Scope::Project(id)) => skills::managed_dir(data_dir)
-            .join(".archive")
-            .join(format!("project-{id}")),
-        (Kind::Managed, Scope::Bot(id)) => skills::managed_dir(data_dir)
-            .join(".archive")
-            .join(format!("bot-{id}")),
-        (Kind::Managed, Scope::All) => skills::managed_dir(data_dir).join(".archive"),
-        _ => data_dir.join("skills-stash").join(s.id.to_string()),
-    };
-    let to = parent.join(&name);
-    Ok(if to.exists() {
-        parent.join(format!("{name}-{now}"))
-    } else {
-        to
-    })
-}
-
 /// Projects still registered (the rest have had their managed skills put away, 8.2).
 fn live_projects(c: &Connection) -> rusqlite::Result<Vec<i64>> {
     c.prepare("SELECT id FROM projects WHERE archived_at IS NULL")?
@@ -368,21 +338,6 @@ pub fn run_at(core: &Core, now: i64, dry_run: bool) -> anyhow::Result<Report> {
     Ok(report)
 }
 
-fn insert_event(
-    c: &Connection,
-    s: &Skill,
-    action: &str,
-    actor: &str,
-    group: Option<&str>,
-    summary: &str,
-) -> rusqlite::Result<usize> {
-    c.execute(
-        "INSERT INTO skill_events (ts, skill_id, name, action, actor, group_id, summary, opened_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, CASE ?5 WHEN 'user' THEN ?1 END)",
-        params![now_ms(), s.id, s.name, action, actor, group, summary],
-    )
-}
-
 /// Stale stays in the list; the history gets one line, so the user can see it coming (8.4).
 fn mark_stale(
     core: &Core,
@@ -402,7 +357,7 @@ fn mark_stale(
             "UPDATE skills SET state = 'stale' WHERE id = ?1 AND state = 'active'",
             [s.id],
         )?;
-        insert_event(&tx, s, "stale", "curator", Some(group), &summary)?;
+        move_event(&tx, s, "stale", "curator", Some(group), &summary)?;
         tx.commit()?;
         Ok(())
     })
@@ -459,7 +414,7 @@ fn archive(core: &Core, s: &Skill, put: &PutAway) -> anyhow::Result<()> {
         } else {
             "archived"
         };
-        insert_event(&tx, s, action, "curator", Some(put.group), put.summary)?;
+        move_event(&tx, s, action, "curator", Some(put.group), put.summary)?;
         std::fs::rename(&from, to)?;
         if let Err(e) = tx.commit() {
             let _ = std::fs::rename(to, &from);
@@ -467,79 +422,6 @@ fn archive(core: &Core, s: &Skill, put: &PutAway) -> anyhow::Result<()> {
         }
         Ok(())
     })
-}
-
-/// Puts an archived skill back where it was (8.4): refused while something is at that place (the user made the
-/// skill again, say), the parent is made again if it is gone, and the clock starts from now.
-pub fn restore(core: &Core, skill_id: i64) -> anyhow::Result<Skill> {
-    restore_with(core, skill_id, None)
-}
-
-fn restore_with(core: &Core, skill_id: i64, group: Option<&str>) -> anyhow::Result<Skill> {
-    let _pass = PASS.lock().unwrap_or_else(|e| e.into_inner());
-    let s = core
-        .db
-        .with(|c| skills::get(c, skill_id))?
-        .ok_or_else(|| anyhow!("no skill #{skill_id}"))?;
-    ensure!(s.state == "archived", "`{}` is not put away", s.name);
-    let origin = PathBuf::from(
-        s.origin_dir
-            .as_deref()
-            .ok_or_else(|| anyhow!("`{}` has no place to go back to", s.name))?,
-    );
-    let stash = PathBuf::from(&s.dir);
-    ensure!(
-        stash.is_dir(),
-        "`{}` is not in {} any more",
-        s.name,
-        stash.display()
-    );
-    if std::fs::symlink_metadata(&origin).is_ok() {
-        bail!(
-            "{} already exists (made again?); move or remove it, then restore `{}`",
-            origin.display(),
-            s.name
-        );
-    }
-    std::fs::create_dir_all(origin.parent().expect("a skill directory has a parent"))?;
-    let summary = format!("put back to {}", origin.display());
-    core.db.with(|c| {
-        let tx = c.transaction()?;
-        // A merged skill takes back what it handed over: its name and its reads (8.3).
-        if let Some(into) = s.merged_into {
-            tx.execute(
-                "DELETE FROM skill_aliases WHERE skill_id = ?1 AND alias = ?2 AND reason = 'merged'",
-                params![into, s.name],
-            )?;
-            tx.execute(
-                "UPDATE skills SET read_count = MAX(read_count - ?2, 0) WHERE id = ?1",
-                params![into, s.read_count],
-            )?;
-        }
-        tx.execute(
-            "UPDATE skills SET state = 'active', archived_at = NULL, archive_reason = NULL, origin_dir = NULL,
-               stash_dir = NULL, dir = ?2, missing_at = NULL, merged_into = NULL
-             WHERE id = ?1",
-            params![s.id, origin.to_string_lossy()],
-        )?;
-        insert_event(&tx, &s, "restored", "user", group, &summary)?;
-        std::fs::rename(&stash, &origin)?;
-        if let Err(e) = tx.commit() {
-            let _ = std::fs::rename(&origin, &stash);
-            return Err(e.into());
-        }
-        Ok(())
-    })?;
-    // The per-skill stash folder is left empty; an empty folder is not worth keeping.
-    if let Some(parent) = stash.parent()
-        && parent.starts_with(core.data_dir.join("skills-stash"))
-    {
-        let _ = std::fs::remove_dir(parent);
-    }
-    skills::sync(core)?;
-    core.db
-        .with(|c| skills::get(c, skill_id))?
-        .ok_or_else(|| anyhow!("the skill is gone"))
 }
 
 /// Restores every skill one pass put away (`group_id` of its history lines) that is still put away. Returns
@@ -555,7 +437,7 @@ pub fn restore_group(core: &Core, group_id: &str) -> anyhow::Result<Vec<Failed>>
     })?;
     let mut failed = Vec::new();
     for id in ids {
-        if let Err(e) = restore_with(core, id, Some(group_id)) {
+        if let Err(e) = restore_in_group(core, id, Some(group_id)) {
             let name = core
                 .db
                 .with(|c| skills::get(c, id))?
@@ -569,17 +451,6 @@ pub fn restore_group(core: &Core, group_id: &str) -> anyhow::Result<Vec<Failed>>
         }
     }
     Ok(failed)
-}
-
-/// The skill an `archived` history line is about, when it is still put away (the line can be undone).
-pub fn archived_line(c: &Connection, event_id: i64) -> anyhow::Result<Option<i64>> {
-    Ok(c.query_row(
-        "SELECT s.id FROM skill_events e JOIN skills s ON s.id = e.skill_id
-         WHERE e.id = ?1 AND e.action = 'archived' AND s.state = 'archived'",
-        [event_id],
-        |r| r.get(0),
-    )
-    .optional()?)
 }
 
 pub mod merge;

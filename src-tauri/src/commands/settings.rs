@@ -68,8 +68,14 @@ fn validate(key: &str, value: &Value) -> anyhow::Result<()> {
     }
     let c: ioti_core::sandbox::Config = serde_json::from_value(value.clone())
         .map_err(|e| anyhow::anyhow!("invalid sandbox setting: {e}"))?;
-    anyhow::ensure!(!c.podman.trim().is_empty(), "sandbox podman must not be empty");
-    anyhow::ensure!(!c.image.trim().is_empty(), "sandbox image must not be empty");
+    anyhow::ensure!(
+        !c.podman.trim().is_empty(),
+        "sandbox podman must not be empty"
+    );
+    anyhow::ensure!(
+        !c.image.trim().is_empty(),
+        "sandbox image must not be empty"
+    );
     anyhow::ensure!(c.pids >= 1, "sandbox pids must be 1 or more");
     let mem = c.memory.trim_end_matches(['b', 'k', 'm', 'g']);
     anyhow::ensure!(
@@ -77,7 +83,9 @@ fn validate(key: &str, value: &Value) -> anyhow::Result<()> {
         "sandbox memory must look like 512m"
     );
     anyhow::ensure!(
-        c.cpus.parse::<f64>().is_ok_and(|v| v.is_finite() && v > 0.0),
+        c.cpus
+            .parse::<f64>()
+            .is_ok_and(|v| v.is_finite() && v > 0.0),
         "sandbox cpus must be a positive number"
     );
     Ok(())
@@ -142,7 +150,9 @@ mod tests {
         use serde_json::json;
         let ok = |v| super::validate("sandbox", &v).is_ok();
         assert!(ok(json!({})));
-        assert!(ok(json!({"backend": "podman", "memory": "1g", "cpus": "0.5", "pids": 64, "network": true})));
+        assert!(ok(
+            json!({"backend": "podman", "memory": "1g", "cpus": "0.5", "pids": 64, "network": true})
+        ));
         assert!(!ok(json!({"backend": "docker"})));
         assert!(!ok(json!({"memory": "lots"})));
         assert!(!ok(json!({"cpus": "0"})));

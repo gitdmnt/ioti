@@ -1,6 +1,37 @@
+mod app;
+mod bot_icon;
+mod bots;
+mod build_env;
+mod calendar;
 mod commands;
+mod forget;
+mod forms;
+mod heatmap;
+mod i18n;
+mod legwork;
 mod login;
+mod notify;
+mod project_backfill;
+mod projects;
+mod relocate;
+mod report_images;
+mod reports;
+mod roles;
+mod routines;
+mod scope;
 mod shell;
+mod skills;
+mod skills_curate;
+mod skills_review;
+mod slash;
+mod stats;
+mod target_size;
+mod tasks;
+#[cfg(test)]
+mod testutil;
+mod tools;
+mod unread;
+mod worktree;
 
 use std::sync::Arc;
 
@@ -123,10 +154,13 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
         catalog.clone(),
         auth.clone(),
         tauri::async_runtime::handle().inner().clone(),
-        &[&ioti_discord::SCHEMA],
+        &[&ioti_discord::SCHEMA, &app::SCHEMA],
+        |core| {
+            ioti_discord::register(core, Arc::new(bots::Connections));
+            app::register(core);
+        },
     )?;
-    ioti_discord::register(&core);
-    crate::build_env::init(&core);
+    build_env::init(&core);
     Ok(AppState {
         core,
         auth,

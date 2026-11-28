@@ -14,13 +14,16 @@ use futures::future::BoxFuture;
 use ioti_router::{Content, Message, StopReason};
 use tokio_util::sync::CancellationToken;
 
-use ioti_core::agent::Attribution;
 use crate::bots::{self, Bot};
-use ioti_core::events::RecvError;
 use crate::i18n::{self, Msg};
 use crate::tools::Turn;
 use crate::{forms, notify, roles, skills, skills_curate, tasks, tools, unread};
-use ioti_core::{AfterTurn, Core, CoreEvent, Notification, NotificationKind, Setup, TurnHooks, TurnSetup, judge, limits, memory, now_ms, thread};
+use ioti_core::agent::Attribution;
+use ioti_core::events::RecvError;
+use ioti_core::{
+    AfterTurn, Core, CoreEvent, Notification, NotificationKind, Setup, TurnHooks, TurnSetup, judge,
+    limits, memory, now_ms, thread,
+};
 
 pub(crate) use schema::SCHEMA;
 
@@ -49,6 +52,11 @@ impl Setup for App {
 
     fn conversations(&self, core: &Core) -> anyhow::Result<Vec<i64>> {
         bots::conversation_threads(core)
+    }
+
+    /// A connection of the app is a bot: its default conversation.
+    fn main_thread(&self, core: &Core, connection: i64) -> anyhow::Result<i64> {
+        Ok(bots::get(core, connection)?.thread_id)
     }
 }
 

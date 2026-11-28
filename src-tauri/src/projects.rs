@@ -7,9 +7,9 @@ use anyhow::{Context as _, bail};
 use rusqlite::{OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
-use ioti_core::scopes::{ScopeKind, ScopeRef, Section, Use, Visible};
 use crate::tools::Turn;
 use crate::worktree::git;
+use ioti_core::scopes::{ScopeKind, ScopeRef, Section, Use, Visible};
 use ioti_core::{Core, now_ms};
 
 pub const INTEGRATE: [&str; 2] = ["local", "pr"];
@@ -957,7 +957,7 @@ pub fn delete(core: &Core, id: i64) -> anyhow::Result<()> {
 
 /// The scope kind of a project (design-crate-split 5.3): its memory (seen by its lead bot), its skills and its tool
 /// list (seen by the turns of its tasks).
-pub const KIND: &str = "project";
+pub const KIND: &str = ioti_core::scopes::PROJECT;
 
 /// The project's scope.
 pub fn scope(project_id: i64) -> ScopeRef {
@@ -1025,6 +1025,20 @@ impl ScopeKind for ProjectScope {
             Ok(rows)
         })?;
         Ok(crate::skills::project_roots(&core.data_dir, &projects))
+    }
+
+    fn check(&self, core: &Core, id: i64) -> anyhow::Result<()> {
+        get(core, id).map(drop)
+    }
+
+    /// The user's switch for the project (`skills::repo_autofix`, design-skills 7.7).
+    fn repo_autofix(&self, core: &Core, id: i64) -> anyhow::Result<bool> {
+        core.db.with(|c| crate::skills::repo_autofix(c, id))
+    }
+
+    /// The worktree of the task whose thread it is (`skills::thread_tree`).
+    fn worktree(&self, core: &Core, thread_id: i64) -> anyhow::Result<Option<crate::skills::Tree>> {
+        core.db.with(|c| crate::skills::thread_tree(c, thread_id))
     }
 }
 

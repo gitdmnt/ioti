@@ -19,7 +19,8 @@ use tokio_util::sync::CancellationToken;
 
 use ioti_core::agent::{self, Attribution, LoopParams, Tool, ToolCx, ToolOutput};
 use ioti_core::memory::FullText;
-use ioti_core::{Core, CoreEvent, now_ms, thread};
+use ioti_core::thread::{self, index_text};
+use ioti_core::{Core, CoreEvent, now_ms};
 
 mod skills;
 
@@ -956,18 +957,6 @@ fn rewrite_body(kind: &str, body: &str, text: &str) -> anyhow::Result<String> {
         }
         other => bail!("cannot rewrite an event of kind {other}"),
     }
-}
-
-/// The text events_fts holds for an event body.
-pub(crate) fn index_text(kind: &str, body: &str) -> anyhow::Result<String> {
-    Ok(match kind {
-        "message" => thread::plain_text(&serde_json::from_str(body)?),
-        "summary" => serde_json::from_str::<Value>(body)?["text"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string(),
-        _ => String::new(),
-    })
 }
 
 /// `tool-outputs/<relative path>` references (spill files are referenced by absolute path in tool results).

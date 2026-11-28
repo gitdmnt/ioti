@@ -162,7 +162,13 @@ pub fn skills_settings(state: State<'_, AppState>) -> Res<SkillsSettings> {
     Ok(SkillsSettings {
         external: skills::external_dir_choices(core)?,
         lock_new_external: skills::lock_new_external(core)?,
-        sizes: skills::list_sizes(core)?,
+        sizes: skills::list_sizes(
+            core,
+            &crate::bots::list(core)?
+                .iter()
+                .map(|b| b.id)
+                .collect::<Vec<_>>(),
+        )?,
         list_budget: skills::LIST_BUDGET_CHARS,
     })
 }

@@ -12,10 +12,10 @@ use std::time::Duration;
 use ioti_router::Message;
 use tokio_util::sync::CancellationToken;
 
-use ioti_core::agent::Attribution;
 use crate::bots::Bot;
 use crate::reports::Decision;
 use crate::{bots, roles, tasks};
+use ioti_core::agent::Attribution;
 use ioti_core::{Core, judge, memory, thread};
 
 /// Who is asking: a bot in its own thread or a sub-agent task.
@@ -246,11 +246,11 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use ioti_core::agent::{Tool, ToolCx, ToolOutput};
-    use crate::testutil;
     use crate::bots::BotInput;
+    use crate::testutil;
     use crate::tools::reports::{AskUser, BotReport};
     use crate::{forms, reports};
+    use ioti_core::agent::{Tool, ToolCx, ToolOutput};
 
     const YES_REPLY: &str = r#"{"exempt":false,"doable":true,"tried":false}"#;
     const NO_REPLY: &str = r#"{"exempt":false,"doable":false,"tried":true}"#;

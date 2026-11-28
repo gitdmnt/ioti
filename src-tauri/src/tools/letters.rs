@@ -14,9 +14,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::parse;
+use crate::bots::{self, Bot};
 use ioti_core::Core;
 use ioti_core::agent::{Tool, ToolCx, ToolOutput};
-use crate::bots::{self, Bot};
 
 pub const LIST: &str = "bot_list";
 pub const MESSAGE: &str = "bot_message";
@@ -177,8 +177,8 @@ mod tests {
     use ioti_router::ScriptedLlm;
 
     use super::*;
-    use crate::testutil::{self, eventually};
     use crate::bots::BotInput;
+    use crate::testutil::{self, eventually};
     use ioti_core::thread;
 
     const NOOP: &str = "NOOP";

@@ -13,9 +13,9 @@ use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
+use crate::{roles, skills, tools};
 use ioti_core::agent;
 use ioti_core::scopes::{ScopeKind, ScopeRef, Section, Use, Visible};
-use crate::{roles, skills, tools};
 use ioti_core::{Core, CoreEvent, TurnSetup, consolidate, now_ms, persona, thread};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -448,18 +448,9 @@ pub fn conversations(core: &Core, bot_id: i64) -> anyhow::Result<Vec<Conversatio
     })
 }
 
-/// Every bot's conversations.
-pub fn all_conversations(core: &Core) -> anyhow::Result<Vec<Conversation>> {
-    core.db.with(|c| {
-        let mut st = c.prepare(&format!("{CONVERSATION} ORDER BY t.id"))?;
-        let rows = st.query_map([], conversation_row)?;
-        let all: Vec<Option<Conversation>> = rows.collect::<rusqlite::Result<_>>()?;
-        Ok(all.into_iter().flatten().collect())
-    })
-}
-
 /// The bot's conversation on `channel.platform` at `channel.address` (`thread::ensure_channel`); an error when it is
 /// another bot's.
+#[cfg(test)]
 pub fn ensure_channel(
     core: &Core,
     bot_id: i64,
@@ -526,6 +517,7 @@ pub fn send_user_input(
 }
 
 /// A message in a channel to the conversation on `thread_id` (`turns::send_channel_input`).
+#[cfg(test)]
 pub fn send_channel_input(
     core: &Arc<Core>,
     thread_id: i64,
@@ -535,21 +527,8 @@ pub fn send_channel_input(
     ioti_core::turns::send_channel_input(core, thread_id, content, speaker)
 }
 
-/// Compacts the conversation on `thread_id` now (`turns::compact`).
-pub async fn compact_thread(
-    core: &Arc<Core>,
-    thread_id: i64,
-    focus: Option<String>,
-) -> anyhow::Result<bool> {
-    ioti_core::turns::compact(core, thread_id, focus).await
-}
-
-/// Stops the running turn of a conversation with a channel.
-pub fn cancel_channel(core: &Arc<Core>, thread_id: i64) -> anyhow::Result<()> {
-    ioti_core::turns::cancel(core, thread_id)
-}
-
 /// The status of a conversation with a channel (the values of `Bot.status`); `idle` before its first turn.
+#[cfg(test)]
 pub fn channel_status(core: &Arc<Core>, thread_id: i64) -> anyhow::Result<String> {
     ioti_core::turns::status(core, thread_id)
 }
@@ -572,16 +551,11 @@ pub fn unqueue(core: &Core, bot_id: i64, id: Option<i64>) -> anyhow::Result<Vec<
 
 /// The scope kind of a bot (design-crate-split 5.3): its memory, its skills and its tool list, seen by every
 /// thread of the bot (its conversations and its tasks').
-pub const KIND: &str = "bot";
+pub const KIND: &str = ioti_core::scopes::BOT;
 
 /// The bot's scope.
 pub fn scope(bot_id: i64) -> ScopeRef {
     ScopeRef::new(KIND, bot_id)
-}
-
-/// The bot of a bot's scope.
-pub fn scope_bot(scope: ScopeRef) -> Option<i64> {
-    (scope.kind == KIND).then_some(scope.id)
 }
 
 /// The bot a thread belongs to (the app's `threads.bot_id`); None for a thread of no bot.
@@ -598,22 +572,6 @@ pub fn of_thread(core: &Core, thread_id: i64) -> Option<i64> {
         })
         .ok()
         .flatten()
-}
-
-/// The bot whose consolidation brings the scope's memory under its budget: the bot's own, a project's lead bot.
-pub fn consolidating_bot(core: &Core, scope: ScopeRef) -> anyhow::Result<Option<i64>> {
-    if scope.kind == crate::projects::KIND {
-        return core.db.with(|c| {
-            Ok(c.query_row(
-                "SELECT bot_id FROM projects WHERE id = ?1",
-                [scope.id],
-                |r| r.get::<_, Option<i64>>(0),
-            )
-            .optional()?
-            .flatten())
-        });
-    }
-    Ok(scope_bot(scope))
 }
 
 pub(crate) struct BotScope;
@@ -643,6 +601,27 @@ impl ScopeKind for BotScope {
     /// `bots/<id>/skills` and `skills-managed/bot-<id>` of every bot that has one.
     fn skill_roots(&self, core: &Core) -> anyhow::Result<Vec<skills::Root>> {
         Ok(skills::bot_roots(&core.data_dir))
+    }
+
+    fn check(&self, core: &Core, id: i64) -> anyhow::Result<()> {
+        get(core, id).map(drop)
+    }
+}
+
+/// Discord's connections are the bots (`ioti_discord::Connections`).
+pub(crate) struct Connections;
+
+impl ioti_discord::Connections for Connections {
+    fn ids(&self, core: &Core) -> anyhow::Result<Vec<i64>> {
+        Ok(list(core)?.into_iter().map(|b| b.id).collect())
+    }
+
+    fn profile(&self, core: &Core, id: i64) -> anyhow::Result<ioti_discord::Profile> {
+        let bot = get(core, id)?;
+        Ok(ioti_discord::Profile {
+            name: bot.name,
+            avatar: bot.avatar,
+        })
     }
 }
 
@@ -703,12 +682,6 @@ pub async fn prewarm(core: &Arc<Core>, bot_id: i64) -> anyhow::Result<()> {
 /// (`turns::consolidate`).
 pub async fn consolidate(core: &Arc<Core>, bot_id: i64) -> anyhow::Result<consolidate::Report> {
     ioti_core::turns::consolidate(core, main_thread(core, bot_id)?).await
-}
-
-/// Compacts the bot's default conversation now (`/compact`, `focus`: what the summary should keep). Ok(false):
-/// nothing to compact.
-pub async fn compact(core: &Arc<Core>, bot_id: i64, focus: Option<String>) -> anyhow::Result<bool> {
-    ioti_core::turns::compact(core, main_thread(core, bot_id)?, focus).await
 }
 
 /// The setup of the conversation on `thread_id` from its bot's row (`Setup` of the ioti app, `app.rs`): the bot's
@@ -795,11 +768,11 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use crate::testutil::{self, eventually};
     use crate::app::{ACTION_JUDGE_PROMPT, action_check_needed};
+    use crate::testutil::{self, eventually};
     use ioti_core::channel;
     use ioti_core::turns::{Input, handle, run_turn, turn_opts, user};
-    use ioti_core::{Notification, NotificationKind, judge, prefix};
+    use ioti_core::{Notification, NotificationKind, judge};
 
     const NOOP: &str = r#"{"ops":[]}"#;
 
@@ -1800,8 +1773,8 @@ for line in sys.stdin:
 #[cfg(test)]
 mod u1_golden {
     use super::*;
-    use ioti_core::agent::Tool;
     use crate::testutil;
+    use ioti_core::agent::Tool;
     use ioti_core::prefix;
 
     #[test]
@@ -1903,8 +1876,8 @@ mod u1_golden {
 #[cfg(test)]
 mod s2_golden {
     use super::*;
-    use ioti_core::agent::Tool;
     use crate::testutil;
+    use ioti_core::agent::Tool;
     use ioti_core::prefix;
 
     #[test]

@@ -47,24 +47,6 @@ pub fn git(dir: &Path, args: &[&str]) -> anyhow::Result<String> {
     Ok(git_raw(dir, args)?.trim().to_string())
 }
 
-/// Runs `program args` in `dir` without blocking the runtime; stdout on success.
-pub async fn cmd(dir: &Path, program: &str, args: &[&str]) -> anyhow::Result<String> {
-    let out = tokio::process::Command::new(program)
-        .args(args)
-        .current_dir(dir)
-        .kill_on_drop(true)
-        .output()
-        .await?;
-    if !out.status.success() {
-        bail!(
-            "{program} {}: {}",
-            args.first().unwrap_or(&""),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
 pub fn branch_name(task_id: i64) -> String {
     format!("harness/task-{task_id}")
 }
@@ -1110,8 +1092,8 @@ pub(crate) mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::testutil;
     use crate::bots::{self, BotInput};
+    use crate::testutil;
 
     struct Fix {
         core: Arc<Core>,

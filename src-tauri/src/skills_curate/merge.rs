@@ -15,10 +15,10 @@ use anyhow::{anyhow, bail, ensure};
 use ioti_router::{Content, Context, Message, Model, SystemBlock};
 use serde::{Deserialize, Serialize};
 
-use super::{Change, Failed, PASS, PutAway, Report, STATUS_KEY, archive, counted, movable, status};
-use ioti_core::agent::{self, Attribution};
-use crate::skills::{self, Actor, Kind, Scope, Skill, Target};
+use super::{Change, Failed, PutAway, Report, STATUS_KEY, archive, counted, movable, status};
 use crate::roles;
+use crate::skills::{self, Actor, Kind, PASS, Scope, Skill, Target};
+use ioti_core::agent::{self, Attribution};
 use ioti_core::{Core, now_ms, thread};
 
 /// Setting: false switches merging off (10.1). Finding nothing and asking no model is the same as off.
@@ -494,7 +494,7 @@ fn apply(
         skills::write_file(core, actor, &target, &r.file, &r.content)?;
     }
     for s in &from {
-        let to = super::stash_target(&core.data_dir, s, now_ms())?;
+        let to = skills::stash_target(&core.data_dir, s, now_ms())?;
         let summary = format!("merged into {}; moved to {}", target.name, to.display());
         let put = PutAway {
             reason: "merged",

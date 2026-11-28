@@ -81,6 +81,10 @@ pub fn init(core: &Core) {
         None => tracing::info!("sccache not found: builds are not cached across worktrees"),
     }
     *POOL.lock().unwrap() = Some(pool);
+    ioti_core::tools::shell::set_command_env(|| {
+        let r = enter();
+        (r.vars.clone(), Box::new(r))
+    });
 }
 
 /// Applies a changed `build_jobs`: at once when no command runs, else when the last one ends.

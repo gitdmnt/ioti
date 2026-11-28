@@ -3014,6 +3014,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "similar",
+ "tempfile",
  "tokio",
  "tokio-util",
  "tracing",
@@ -3796,12 +3797,21 @@ name = "my-harness"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
+ "chrono",
  "futures",
+ "globset",
+ "image",
  "ioti-core",
  "ioti-discord",
  "ioti-router",
+ "libc",
  "objc2-core-foundation",
  "objc2-core-text",
+ "rand 0.10.4",
+ "regex",
+ "reqwest",
+ "rusqlite",
  "serde",
  "serde_json",
  "tauri",
@@ -3809,9 +3819,12 @@ dependencies = [
  "tauri-plugin-deep-link",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
+ "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "urlencoding",
 ]
 
 [[package]]

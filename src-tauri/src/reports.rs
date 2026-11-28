@@ -1030,11 +1030,11 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::testutil::{self, eventually};
-    use ioti_core::agent::{Tool, ToolCx};
     use crate::bots::BotInput;
     use crate::tasks::TaskInput;
+    use crate::testutil::{self, eventually};
     use crate::tools;
+    use ioti_core::agent::{Tool, ToolCx};
 
     const NOOP: &str = r#"{"ops":[]}"#;
 

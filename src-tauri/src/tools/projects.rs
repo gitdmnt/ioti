@@ -11,11 +11,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::parse;
+use crate::bots;
+use crate::projects::{self, Patch, Project, ProjectRow};
+use ioti_core::Core;
 use ioti_core::agent::{Tool, ToolCx, ToolOutput};
 use ioti_core::memory;
-use crate::projects::{self, Patch, Project, ProjectRow};
-use crate::bots;
-use ioti_core::Core;
 
 pub const NAMES: [&str; 3] = ["project_create", "project_list", "project_update"];
 

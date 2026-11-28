@@ -27,9 +27,9 @@ use std::sync::{Arc, Weak};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use ioti_core::events::RecvError;
 use crate::i18n::{self, Lang, Msg};
 use crate::{bots, notify, reports};
+use ioti_core::events::RecvError;
 use ioti_core::{Core, CoreEvent, now_ms, thread};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -731,10 +731,10 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::testutil::{self, eventually};
-    use ioti_core::agent::{Tool, ToolCx};
     use crate::bots::BotInput;
     use crate::reports::{Author, Body, Decision};
+    use crate::testutil::{self, eventually};
+    use ioti_core::agent::{Tool, ToolCx};
 
     const NOOP: &str = r#"{"ops":[]}"#;
 

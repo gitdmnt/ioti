@@ -1,7 +1,7 @@
 //! The skill review after a task turn (design-skills 6.4, 6.5, 7.7; SK-R2). `skills::judge` says, by numbers,
 //! that a turn goes to review; `after_turn` runs that review once, after the report and before the integration:
 //!
-//! - The cost gate (6.5): the switch `skill_review_mode`, the quota left, one review at a time (`Core::skill_review`).
+//! - The cost gate (6.5): the switch `skill_review_mode`, the quota left, one review at a time (`Slot`).
 //! - Fork (the default): a new thread of kind `skill` sends the task's own context (the same prompt, tools,
 //!   conversation, `session_id` and effort, so the request reads the task from the prompt cache) plus one
 //!   instruction. Every tool but `skill`, `skill_manage`, `memory_search` and `memory_get` is refused when called.
@@ -28,17 +28,26 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use ioti_core::agent::{self, Attribution, LoopParams, Tool, ToolCx, ToolOutput};
 use crate::bots::{self, Bot};
 use crate::reports::Body;
 use crate::skills::{self, Judgement, Kind, View};
 use crate::tasks::Task;
 use crate::tools::{self, Refused};
 use crate::{roles, stats};
+use ioti_core::agent::{self, Attribution, LoopParams, Tool, ToolCx, ToolOutput};
 use ioti_core::{Core, now_ms, thread};
 
 /// Setting: `"off"`, `"summary"` (never fork) or `"auto"` (the default).
 pub const MODE_KEY: &str = "skill_review_mode";
+
+/// One skill review runs at a time (6.5), in `Core::state`.
+pub(crate) struct Slot(pub(crate) Arc<tokio::sync::Semaphore>);
+
+impl Default for Slot {
+    fn default() -> Self {
+        Self(Arc::new(tokio::sync::Semaphore::new(1)))
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -180,7 +189,7 @@ async fn start(core: &Arc<Core>, turn: Turn<'_>) -> anyhow::Result<Outcome> {
     };
     // The slot is waited for as long as a fork could still start warm (7.7: at most 4 minutes).
     let wait = (WARM_MS - since_last(core, task.thread_id)?).max(0) as u64;
-    let slot = core.skill_review.clone().acquire_owned();
+    let slot = core.state::<Slot>().0.clone().acquire_owned();
     let permit = tokio::select! {
         _ = cancel.cancelled() => return Ok(Outcome::Stopped),
         permit = tokio::time::timeout(Duration::from_millis(wait), slot) => permit,
@@ -192,7 +201,7 @@ async fn start(core: &Arc<Core>, turn: Turn<'_>) -> anyhow::Result<Outcome> {
         let row = review.record(Method::Summary)?;
         // Not the turn's: the turn ends before this runs.
         review.cancel = CancellationToken::new();
-        let slots = core.skill_review.clone();
+        let slots = core.state::<Slot>().0.clone();
         tokio::spawn(async move {
             if let Ok(_permit) = slots.acquire_owned().await {
                 review.run(row, None).await;

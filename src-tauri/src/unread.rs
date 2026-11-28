@@ -6,6 +6,8 @@
 
 use rusqlite::{OptionalExtension, params};
 
+use std::sync::Mutex;
+
 use crate::bots::Bot;
 use crate::i18n::Msg;
 use ioti_core::{Core, CoreEvent, Notification, NotificationKind};
@@ -14,6 +16,7 @@ use ioti_core::{Core, CoreEvent, Notification, NotificationKind};
 const BODY_LINES: usize = 3;
 const BODY_CHARS: usize = 200;
 
+/// Which bot conversation is on screen, in `Core::state`.
 #[derive(Default)]
 pub struct Screen {
     open: Option<i64>,
@@ -28,14 +31,16 @@ impl Screen {
 
 /// The UI shows this bot's conversation (`None`: some other view).
 pub fn set_open(core: &Core, bot_id: Option<i64>) -> anyhow::Result<()> {
-    let mut s = core.screen.lock().unwrap();
+    let screen = core.state::<Mutex<Screen>>();
+    let mut s = screen.lock().unwrap();
     s.open = bot_id;
     read_on_screen(core, &s)
 }
 
 /// The main window gained or lost focus.
 pub fn set_focused(core: &Core, focused: bool) -> anyhow::Result<()> {
-    let mut s = core.screen.lock().unwrap();
+    let screen = core.state::<Mutex<Screen>>();
+    let mut s = screen.lock().unwrap();
     s.focused = focused;
     read_on_screen(core, &s)
 }
@@ -71,7 +76,8 @@ fn update(core: &Core, bot_id: i64, to: &str) -> anyhow::Result<()> {
 /// (no one else tells the user, as Discord or a routine result does), sends a notification.
 pub(crate) async fn reply_ended(core: &Core, bot: &Bot, answer: &str, failed: bool, notify: bool) {
     {
-        let s = core.screen.lock().unwrap();
+        let screen = core.state::<Mutex<Screen>>();
+        let s = screen.lock().unwrap();
         if s.on_screen() == Some(bot.id) {
             return;
         }
@@ -112,8 +118,8 @@ pub(crate) async fn reply_ended(core: &Core, bot: &Bot, answer: &str, failed: bo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil;
     use crate::bots::{self, BotInput};
+    use crate::testutil;
 
     fn unread(core: &Core, id: i64) -> u32 {
         bots::get(core, id).unwrap().unread

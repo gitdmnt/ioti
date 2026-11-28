@@ -1,9 +1,9 @@
 //! Bots, threads, memory and routines.
 
 use crate::bots::{self, Bot, BotInput};
+use crate::routines::{self, Routine, RoutineInput};
 use ioti_core::memory::{self, Memory, Scope};
 use ioti_core::persona;
-use crate::routines::{self, Routine, RoutineInput};
 use ioti_core::thread::{self, EventRow};
 use tauri::State;
 

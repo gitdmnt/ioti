@@ -34,10 +34,10 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 
-use ioti_core::agent::{self, Attribution, LoopParams, Tool, ToolCx};
 use crate::scope::{Change, Scope};
-use ioti_core::slots::{Slots, TurnSlot};
 use crate::{bots, projects, reports, roles, tools, worktree};
+use ioti_core::agent::{self, Attribution, LoopParams, Tool, ToolCx};
+use ioti_core::slots::{Slots, TurnSlot};
 use ioti_core::{Core, CoreEvent, compaction, now_ms, prefix, thread};
 
 const MAX_STEPS: usize = 200;
@@ -1898,8 +1898,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::testutil::{self, eventually};
     use crate::bots::{Bot, BotInput};
+    use crate::testutil::{self, eventually};
 
     const NOOP: &str = r#"{"ops":[]}"#;
     /// The legwork review's verdict that lets a request with decisions through (`legwork.rs`).
@@ -2296,10 +2296,18 @@ mod tests {
         // The reset passed and every slot is taken: queued, the wait no longer shown.
         eventually(|| status_is(&core, a.id, "queued")).await;
         assert_eq!(get(&core, a.id).unwrap().limit_wait, None);
-        assert!(ioti_core::limits::get(&core, a.thread_id).unwrap().is_some());
+        assert!(
+            ioti_core::limits::get(&core, a.thread_id)
+                .unwrap()
+                .is_some()
+        );
         drop(held);
         eventually(|| status_is(&core, a.id, "done")).await;
-        assert!(ioti_core::limits::get(&core, a.thread_id).unwrap().is_none());
+        assert!(
+            ioti_core::limits::get(&core, a.thread_id)
+                .unwrap()
+                .is_none()
+        );
         eventually(|| slots.available() == 1).await;
     }
 
@@ -2315,7 +2323,12 @@ mod tests {
         assert_eq!(slots.available(), 1);
         cancel(&core, a.id).unwrap();
         eventually(|| status_is(&core, a.id, "cancelled")).await;
-        eventually(|| ioti_core::limits::get(&core, a.thread_id).unwrap().is_none()).await;
+        eventually(|| {
+            ioti_core::limits::get(&core, a.thread_id)
+                .unwrap()
+                .is_none()
+        })
+        .await;
         assert_eq!(slots.available(), 1);
 
         // Cancelled while queued for the slot after the reset.
@@ -2329,7 +2342,12 @@ mod tests {
         eventually(|| status_is(&core, a.id, "queued")).await;
         cancel(&core, a.id).unwrap();
         eventually(|| status_is(&core, a.id, "cancelled")).await;
-        eventually(|| ioti_core::limits::get(&core, a.thread_id).unwrap().is_none()).await;
+        eventually(|| {
+            ioti_core::limits::get(&core, a.thread_id)
+                .unwrap()
+                .is_none()
+        })
+        .await;
         drop(held);
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(slots.available(), 1);

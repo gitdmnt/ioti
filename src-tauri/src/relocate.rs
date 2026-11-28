@@ -275,7 +275,7 @@ fn rewrite_paths(c: &Connection, from: &str, to: &str) -> anyhow::Result<BTreeMa
                 Ok((r.get(0)?, r.get(1)?))
             })?;
         // An event the indexer cannot read keeps its old index entry.
-        let Ok(text) = crate::forget::index_text(&kind, &body) else {
+        let Ok(text) = ioti_core::thread::index_text(&kind, &body) else {
             continue;
         };
         c.execute("DELETE FROM events_fts WHERE rowid = ?1", [id])?;
@@ -367,7 +367,7 @@ mod tests {
                     "INSERT INTO events(id, thread_id, epoch, kind, body, created_at) VALUES (?1, 1, 0, 'message', ?2, 0)",
                     params![id, body],
                 )?;
-                let text = crate::forget::index_text("message", &body)?;
+                let text = ioti_core::thread::index_text("message", &body)?;
                 c.execute("INSERT INTO events_fts(rowid, text) VALUES (?1, ?2)", params![id, text])?;
             }
             c.execute(

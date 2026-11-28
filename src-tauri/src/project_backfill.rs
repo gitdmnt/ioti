@@ -464,7 +464,8 @@ mod tests {
             Arc::new(ioti_router::Catalog::from_models(vec![])),
             Arc::new(ioti_router::AuthStore::in_memory()),
             rt.handle().clone(),
-            &[&crate::testutil::SPEAKERS],
+            &[&ioti_discord::SCHEMA, &crate::app::SCHEMA],
+            crate::app::register,
         )
         .unwrap();
         let plan = infer_task_projects(&core, false).unwrap();

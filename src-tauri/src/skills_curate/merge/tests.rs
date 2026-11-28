@@ -5,9 +5,9 @@ use ioti_router::ScriptedLlm;
 use serde_json::json;
 
 use super::*;
-use crate::testutil;
 use crate::skills::{SKILL_FILE, View};
 use crate::skills_curate::{Status, restore, run};
+use crate::testutil;
 
 struct Env {
     core: Arc<Core>,

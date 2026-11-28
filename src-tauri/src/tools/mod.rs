@@ -1,0 +1,120 @@
+//! OWNER: CoreBots. The ioti app's tools beside core's (`crate::tools`, re-exported here): the task tools over
+//! the bot's own tasks, report and ask_user, the project tools, bot_list and bot_message, and the tools of a task's
+//! sub-agent.
+
+pub mod letters;
+pub mod projects;
+pub mod reports;
+pub mod tasks;
+
+use std::sync::Arc;
+
+use ioti_core::Core;
+use ioti_core::agent::Tool;
+
+pub use ioti_core::tools::*;
+
+/// Registers the app's tools on `reg` after core's (`register_base`): task_create, task_list, task_get, task_message,
+/// task_cancel, task_move, task_merge over the bot's own tasks, report (report cards with answer forms), ask_user
+/// (quick forms for what must be asked right away), the project tools, and bot_list and bot_message (letters to the
+/// user's other bots). image_generate is registered again so it records for the bot of the thread and takes the
+/// bot's image model.
+pub fn register_app(reg: &ToolRegistry) {
+    for name in tasks::NAMES {
+        reg.register(
+            name,
+            make(move |core, turn| {
+                Some(Arc::new(tasks::Orchestrate {
+                    core: core.clone(),
+                    bot_id: bot_of(core, turn)?,
+                    name,
+                }))
+            }),
+        );
+    }
+    reg.register(
+        "report",
+        make(|core, turn| {
+            Some(Arc::new(reports::BotReport {
+                core: core.clone(),
+                bot_id: bot_of(core, turn)?,
+            }))
+        }),
+    );
+    reg.register(
+        "ask_user",
+        make(|core, turn| {
+            Some(Arc::new(reports::AskUser {
+                core: core.clone(),
+                bot_id: bot_of(core, turn)?,
+            }))
+        }),
+    );
+    for name in projects::NAMES {
+        reg.register(
+            name,
+            make(move |core, turn| {
+                Some(Arc::new(projects::Projects {
+                    core: core.clone(),
+                    bot_id: bot_of(core, turn)?,
+                    name,
+                }))
+            }),
+        );
+    }
+    reg.register(
+        "bot_list",
+        make(|core, turn| {
+            Some(Arc::new(letters::BotList {
+                core: core.clone(),
+                bot_id: bot_of(core, turn)?,
+            }))
+        }),
+    );
+    reg.register(
+        "bot_message",
+        make(|core, turn| {
+            Some(Arc::new(letters::BotMessage {
+                core: core.clone(),
+                bot_id: bot_of(core, turn)?,
+            }))
+        }),
+    );
+    reg.register(
+        image::NAME,
+        make(|core, turn| {
+            let bot = bot_of(core, turn).unwrap_or_default();
+            Some(Arc::new(image::ImageGenerate {
+                core: core.clone(),
+                scope: Some(crate::bots::scope(bot)),
+                roles: Box::new(move |core| Ok(crate::bots::get(core, bot)?.model_roles)),
+            }))
+        }),
+    );
+}
+
+/// The bot of the turn's thread (the app's `threads.bot_id`). The app's tools are not made for a thread of no bot.
+fn bot_of(core: &Core, turn: &Turn<'_>) -> Option<i64> {
+    crate::bots::of_thread(core, turn.thread_id)
+}
+
+/// memory_search, memory_get over the memory the task's thread sees (the owner bot's), task_progress, report and
+/// task_report for its task (sub-agents).
+pub fn sub_agent_tools(core: &Arc<Core>, task_id: i64) -> Vec<Arc<dyn Tool>> {
+    vec![
+        Arc::new(memory::Search { core: core.clone() }),
+        Arc::new(memory::Get { core: core.clone() }),
+        Arc::new(tasks::Progress {
+            core: core.clone(),
+            task_id,
+        }),
+        Arc::new(reports::TaskMidReport {
+            core: core.clone(),
+            task_id,
+        }),
+        Arc::new(reports::TaskReport {
+            core: core.clone(),
+            task_id,
+        }),
+    ]
+}

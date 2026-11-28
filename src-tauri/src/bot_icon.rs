@@ -5,8 +5,8 @@ use std::sync::Arc;
 use rand::TryRng;
 use rusqlite::params;
 
-use crate::tools::image::{self, image_model};
 use crate::bots;
+use crate::tools::image::{self, image_model};
 use ioti_core::{Core, CoreEvent};
 
 /// Side of the stored icon, as the avatar picker crops it.
@@ -136,7 +136,7 @@ pub fn prompt(creature: &str, c: &Colour) -> String {
 
 /// After a bot is created without an image: draws its icon in the background when it has an image model.
 pub fn on_created(core: &Arc<Core>, bot: &bots::Bot) {
-    if !bot.avatar.is_empty() || image_model(bot).is_none() {
+    if !bot.avatar.is_empty() || image_model(&bot.model_roles).is_none() {
         return;
     }
     let subject = match pick(core).and_then(|s| set_subject(core, bot.id, &s).map(|()| s)) {
@@ -219,7 +219,7 @@ fn set_subject(core: &Core, bot_id: i64, subject: &str) -> anyhow::Result<()> {
 
 /// Generates the icon with the bot's image model; returns it as a PNG data URI.
 async fn draw(core: &Core, bot: &bots::Bot, subject: &str) -> anyhow::Result<String> {
-    let model_ref = image_model(bot)
+    let model_ref = image_model(&bot.model_roles)
         .ok_or_else(|| anyhow::anyhow!("no model is set for the bot's `image` role"))?;
     let model = core.catalog.get(&model_ref).ok_or_else(|| {
         anyhow::anyhow!("the `image` role's model `{model_ref}` is not in the catalog")
@@ -232,7 +232,7 @@ async fn draw(core: &Core, bot: &bots::Bot, subject: &str) -> anyhow::Result<Str
         cancel: None,
     };
     let result = core.llm.generate_image(&model, &req).await;
-    image::record(core, bot.id, &model, &result);
+    image::record(core, Some(bots::scope(bot.id)), &model, &result);
     let out = result?;
     let img = out
         .images

@@ -149,8 +149,12 @@ mod tests {
             std::thread::current().id()
         ));
         let llm = Arc::new(ioti_router::ScriptedLlm::default());
-        crate::testutil::open(dir, llm, Arc::new(ioti_router::Catalog::from_models(vec![])))
-            .unwrap()
+        crate::testutil::open(
+            dir,
+            llm,
+            Arc::new(ioti_router::Catalog::from_models(vec![])),
+        )
+        .unwrap()
     }
 
     fn http(name: &str, token: Option<&str>) -> Config {

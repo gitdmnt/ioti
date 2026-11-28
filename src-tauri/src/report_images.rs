@@ -19,8 +19,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use ioti_core::Core;
 use crate::reports::Body;
+use ioti_core::Core;
 
 /// Larger images are left as they are (not copied, the link unchanged).
 const MAX_BYTES: u64 = 64 << 20;

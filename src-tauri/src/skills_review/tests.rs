@@ -2,9 +2,9 @@ use futures::stream;
 use ioti_router::{Event, EventStream, RequestMetrics, ScriptedLlm, Usage};
 
 use super::*;
-use crate::testutil::{self, eventually};
 use crate::bots::BotInput;
 use crate::tasks::{self, TaskInput};
+use crate::testutil::{self, eventually};
 
 const NOOP: &str = r#"{"ops":[]}"#;
 
@@ -480,7 +480,13 @@ async fn a_review_waits_for_the_one_slot_and_then_runs_as_a_summary() {
     let t = idle_task(&core, &bot);
     // 300 ms of warmth are left.
     requested(&core, t.thread_id, WARM_MS - 300);
-    let other = core.skill_review.clone().acquire_owned().await.unwrap();
+    let other = core
+        .state::<Slot>()
+        .0
+        .clone()
+        .acquire_owned()
+        .await
+        .unwrap();
     assert_eq!(review_of(&core, &t).await, Outcome::Deferred);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(llm.seen.lock().unwrap().is_empty());

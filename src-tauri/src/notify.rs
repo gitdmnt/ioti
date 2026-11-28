@@ -178,7 +178,10 @@ pub(crate) fn quota_alert(
 
 /// A turn started waiting for a usage limit (`limits.rs`). Shares the dedupe key of `quota_alert`'s
 /// exhausted alert, so a window that stops several turns (or that the alert loop saw first) notifies once.
-pub(crate) async fn limit_wait(core: &Core, w: &ioti_core::limits::LimitWait) -> anyhow::Result<()> {
+pub(crate) async fn limit_wait(
+    core: &Core,
+    w: &ioti_core::limits::LimitWait,
+) -> anyhow::Result<()> {
     let lang = i18n::lang(core);
     let now = now_ms();
     let resumes = w.resets_at.map(|r| {

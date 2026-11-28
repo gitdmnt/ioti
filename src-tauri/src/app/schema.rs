@@ -326,3 +326,6 @@ fn drop_draft_reports(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch("DROP TABLE IF EXISTS questions;")?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
