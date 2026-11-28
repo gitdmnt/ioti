@@ -293,6 +293,9 @@ fn u1_folds_places_into_threads() {
 
         assert_eq!(n("SELECT thread_id FROM bots WHERE id = 1"), 1);
         assert_eq!(n("SELECT thread_id FROM bots WHERE id = 2"), 8);
+        let main_links = n("SELECT COUNT(*) FROM thread_scopes s JOIN bots b ON s.thread_id = b.thread_id
+             AND s.scope_kind = 'bot' AND s.scope_id = b.id");
+        assert_eq!(main_links, 2, "each bot's default conversation is in its scope");
         let lists: Vec<(String, i64, String)> = c
             .prepare("SELECT scope_kind, scope_id, tools FROM tool_lists ORDER BY scope_id")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?

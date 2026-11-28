@@ -99,7 +99,18 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
     m16_drop_issues(conn)?;
     u1_copy(conn)?;
     s4_copy_to_threads(conn)?;
-    s6_fill_origins(conn)
+    s6_fill_origins(conn)?;
+    link_main_threads(conn)
+}
+
+/// A bot's default conversation (`bots.thread_id`) is in the bot's scope, so `conversation_search` finds it. Core's
+/// backfill leaves it out (no platform); `bots::create` links the ones made later. Idempotent.
+fn link_main_threads(conn: &Connection) -> anyhow::Result<()> {
+    conn.execute_batch(
+        "INSERT OR IGNORE INTO thread_scopes (thread_id, scope_kind, scope_id)
+         SELECT thread_id, 'bot', id FROM bots WHERE thread_id IS NOT NULL",
+    )?;
+    Ok(())
 }
 
 /// S6: core no longer reads the app's tables to infer the origin of a user row stored without one (`thread::events`),

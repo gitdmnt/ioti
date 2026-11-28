@@ -126,7 +126,7 @@ pub fn create(core: &Core, input: &BotInput) -> anyhow::Result<Bot> {
     }
     let input = &input;
     let (tools, model, model_roles) = validate(input)?;
-    let id = core.db.with(|c| {
+    let (id, thread) = core.db.with(|c| {
         let tx = c.transaction()?;
         tx.execute(
             "INSERT INTO bots(name, title, avatar, role_prompt, model, tools, tools_tasks_only, model_roles, created_at, sort_order, effort) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM bots), ?10)",
@@ -135,10 +135,13 @@ pub fn create(core: &Core, input: &BotInput) -> anyhow::Result<Bot> {
         let id = tx.last_insert_rowid();
         // The default conversation: no channel, no tool list (design-thread-unification 3.4.4).
         tx.execute("INSERT INTO threads(bot_id, created_at) VALUES (?1, ?2)", params![id, now_ms()])?;
-        tx.execute("UPDATE bots SET thread_id = ?1 WHERE id = ?2", params![tx.last_insert_rowid(), id])?;
+        let thread = tx.last_insert_rowid();
+        tx.execute("UPDATE bots SET thread_id = ?1 WHERE id = ?2", params![thread, id])?;
         tx.commit()?;
-        Ok(id)
+        Ok((id, thread))
     })?;
+    // In the bot's scope, so `conversation_search` finds it (the main thread has no platform to infer it from).
+    thread::link_scope(core, thread, ScopeRef::new(KIND, id))?;
     get(core, id)
 }
 
@@ -1406,10 +1409,11 @@ for line in sys.stdin:
             .collect()
     }
 
-    const ORCHESTRATION: [&str; 26] = [
+    const ORCHESTRATION: [&str; 27] = [
         "ask_user",
         "bot_list",
         "bot_message",
+        "conversation_search",
         "memory_add",
         "memory_get",
         "memory_remove",
@@ -1434,6 +1438,23 @@ for line in sys.stdin:
         "task_message",
         "task_move",
     ];
+
+    #[test]
+    fn a_new_bots_default_conversation_is_in_its_scope() {
+        let (core, _llm, _dir) = testutil::core(vec![], 200_000);
+        let bot = new_bot(&core);
+        let linked: i64 = core
+            .db
+            .with(|c| {
+                Ok(c.query_row(
+                    "SELECT COUNT(*) FROM thread_scopes WHERE thread_id = ?1 AND scope_kind = 'bot' AND scope_id = ?2",
+                    params![bot.thread_id, bot.id],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap();
+        assert_eq!(linked, 1);
+    }
 
     #[test]
     fn bot_thread_gets_configured_tools_with_memory_and_task_tools() {

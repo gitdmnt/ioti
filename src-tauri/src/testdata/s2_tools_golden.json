@@ -6,6 +6,7 @@
         "bash",
         "bot_list",
         "bot_message",
+        "conversation_search",
         "edit",
         "glob",
         "grep",
@@ -38,7 +39,7 @@
         "web_search",
         "write"
       ],
-      "hash": "73f872df8b0320c2"
+      "hash": "d71c24bd989ec5ca"
     },
     "channel_listed": {
       "names": [
@@ -51,7 +52,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "58cdf0b1ee2e12a0"
+      "hash": "e0cbcae85ec3f62d"
     },
     "channel_full": {
       "names": [
@@ -59,6 +60,7 @@
         "bash",
         "bot_list",
         "bot_message",
+        "conversation_search",
         "edit",
         "glob",
         "grep",
@@ -91,7 +93,7 @@
         "web_search",
         "write"
       ],
-      "hash": "e25e1052450dd032"
+      "hash": "fc0a8fdd5f31e373"
     },
     "channel_narrowed": {
       "names": [
@@ -118,6 +120,7 @@
         "ask_user",
         "bot_list",
         "bot_message",
+        "conversation_search",
         "memory_add",
         "memory_get",
         "memory_remove",
@@ -142,7 +145,7 @@
         "task_message",
         "task_move"
       ],
-      "hash": "63d8f62c280e5482"
+      "hash": "14f21bae6bde2612"
     },
     "channel_listed": {
       "names": [
@@ -155,13 +158,14 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "58cdf0b1ee2e12a0"
+      "hash": "e0cbcae85ec3f62d"
     },
     "channel_full": {
       "names": [
         "ask_user",
         "bot_list",
         "bot_message",
+        "conversation_search",
         "memory_add",
         "memory_get",
         "memory_remove",
@@ -188,7 +192,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "fccd09a8088b81f2"
+      "hash": "f479e4713162b063"
     },
     "channel_narrowed": {
       "names": [
@@ -213,6 +217,7 @@
         "bash",
         "bot_list",
         "bot_message",
+        "conversation_search",
         "edit",
         "memory_add",
         "memory_get",
@@ -239,7 +244,7 @@
         "task_move",
         "web_fetch"
       ],
-      "hash": "e75cc421d74fe8ac"
+      "hash": "5c4a4b5a625be98c"
     },
     "channel_listed": {
       "names": [
@@ -252,7 +257,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "58cdf0b1ee2e12a0"
+      "hash": "e0cbcae85ec3f62d"
     },
     "channel_full": {
       "names": [
@@ -260,6 +265,7 @@
         "bash",
         "bot_list",
         "bot_message",
+        "conversation_search",
         "edit",
         "memory_add",
         "memory_get",
@@ -287,7 +293,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "6a434d3da5caab97"
+      "hash": "6aecfc60ee0c20d0"
     },
     "channel_narrowed": {
       "names": [
@@ -314,6 +320,7 @@
         "ask_user",
         "bot_list",
         "bot_message",
+        "conversation_search",
         "image_generate",
         "memory_add",
         "memory_get",
@@ -339,7 +346,7 @@
         "task_message",
         "task_move"
       ],
-      "hash": "b51be5b0a52deb8a"
+      "hash": "7705191783c9eaea"
     },
     "channel_listed": {
       "names": [
@@ -352,13 +359,14 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "58cdf0b1ee2e12a0"
+      "hash": "e0cbcae85ec3f62d"
     },
     "channel_full": {
       "names": [
         "ask_user",
         "bot_list",
         "bot_message",
+        "conversation_search",
         "image_generate",
         "memory_add",
         "memory_get",
@@ -386,7 +394,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "7a4cde3146c3f2fa"
+      "hash": "f91be2ea0c231cdb"
     },
     "channel_narrowed": {
       "names": [
@@ -410,6 +418,7 @@
         "ask_user",
         "bot_list",
         "bot_message",
+        "conversation_search",
         "memory_add",
         "memory_get",
         "memory_remove",
@@ -434,7 +443,7 @@
         "task_message",
         "task_move"
       ],
-      "hash": "63d8f62c280e5482"
+      "hash": "14f21bae6bde2612"
     },
     "channel_listed": {
       "names": [
@@ -447,13 +456,14 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "58cdf0b1ee2e12a0"
+      "hash": "e0cbcae85ec3f62d"
     },
     "channel_full": {
       "names": [
         "ask_user",
         "bot_list",
         "bot_message",
+        "conversation_search",
         "memory_add",
         "memory_get",
         "memory_remove",
@@ -480,7 +490,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "fccd09a8088b81f2"
+      "hash": "f479e4713162b063"
     },
     "channel_narrowed": {
       "names": [

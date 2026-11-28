@@ -9,7 +9,7 @@
       "hashes": {
         "skills": "9430be5910ea8144",
         "soul": "fec6ac84f47bee0f",
-        "system": "bc8cdd2ae4826979"
+        "system": "98815f0321e7a4a5"
       },
       "tools": {
         "names": [
@@ -17,6 +17,7 @@
           "bash",
           "bot_list",
           "bot_message",
+          "conversation_search",
           "edit",
           "glob",
           "grep",
@@ -49,7 +50,7 @@
           "web_search",
           "write"
         ],
-        "hash": "73f872df8b0320c2"
+        "hash": "d71c24bd989ec5ca"
       }
     },
     "channel": {
@@ -74,7 +75,7 @@
           "web_fetch",
           "web_search"
         ],
-        "hash": "58cdf0b1ee2e12a0"
+        "hash": "e0cbcae85ec3f62d"
       }
     }
   },
@@ -88,13 +89,14 @@
       "hashes": {
         "skills": "9430be5910ea8144",
         "soul": "fec6ac84f47bee0f",
-        "system": "c3dcf4a450e4018b"
+        "system": "31f1ed452bd5708f"
       },
       "tools": {
         "names": [
           "ask_user",
           "bot_list",
           "bot_message",
+          "conversation_search",
           "memory_add",
           "memory_get",
           "memory_remove",
@@ -119,7 +121,7 @@
           "task_message",
           "task_move"
         ],
-        "hash": "63d8f62c280e5482"
+        "hash": "14f21bae6bde2612"
       }
     },
     "channel": {
@@ -144,7 +146,7 @@
           "web_fetch",
           "web_search"
         ],
-        "hash": "58cdf0b1ee2e12a0"
+        "hash": "e0cbcae85ec3f62d"
       }
     }
   }
