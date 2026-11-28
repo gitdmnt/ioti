@@ -752,6 +752,7 @@ table.projects .tag { margin-left: var(--s2); background: var(--tint); }
 .hm .l4, .hm .l4:hover { background: var(--data); }
 /* not reported (before the first record, or still ahead): an empty outline, never the colour of 0 */
 .hm .none, .hm .none:hover { background: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
+.hm .unknown, .hm .unknown:hover { background: var(--hm-0); box-shadow: inset 0 0 0 1px var(--fg); }
 .hm-cell.hover { outline: 1.5px solid var(--fg); outline-offset: 0; }
 .hm .legend i.hm-key { width: 10px; height: 10px; margin: 0; border-radius: 2px; }
 .hm-key-row { display: inline-flex; align-items: center; gap: 3px; font-family: var(--mono); }

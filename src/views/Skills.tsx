@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type CurationReport, type SkillEntry } from "../api";
 import { Icon, Table, useUi } from "../components";
 import { t } from "../i18n";
-import { attempt, fmtDate, fmtInt, fmtTime, fmtUsd, useAsync } from "../util";
+import { attempt, fmtDate, fmtInt, fmtTime, formatAggregateCost, useAsync } from "../util";
 import { CommitInput, useAutoSave, whole } from "../fields";
 import { SkillsHistory } from "./SkillsHistory";
 
@@ -273,9 +273,9 @@ function SkillsOptions() {
       <div className="card form">
         <h4>{t.skills.reviewTitle}</h4>
         {stats.error && <div className="error">{stats.error}</div>}
-        {s && (s.reviews == null || s.cost_usd == null
+        {s && (s.reviews == null
           ? <p className="muted">{t.skills.reviewNone}</p>
-          : <p>{t.skills.reviewLine(s.tasks_done, s.reviews, share)}<br />{t.skills.reviewCost(fmtUsd(s.cost_usd))}</p>)}
+          : <p>{t.skills.reviewLine(s.tasks_done, s.reviews, share)}<br />{t.skills.reviewCost(s.cost_usd == null ? t.common.unknownCost : formatAggregateCost(s.cost_usd, (s.cost_known_count ?? 0) + (s.cost_unknown_count ?? 0), s.cost_unknown_count))}</p>)}
         <Thresholds />
       </div>
       <div className="card">

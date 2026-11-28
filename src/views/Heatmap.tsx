@@ -4,11 +4,11 @@ import { Icon } from "../components";
 import { dayStart } from "../dates";
 import { layout, levelOf, RANGES, SPAN, type Range } from "../heatmap";
 import { locale, t } from "../i18n";
-import { fmtDay, fmtHM, fmtInt, fmtNum, fmtUsd, useAsync, useNow } from "../util";
+import { fmtDay, fmtHM, fmtInt, fmtNum, fmtUsd, formatAggregateCost, useAsync, useNow } from "../util";
 
 type Metric = "agents" | "tokens" | "cost" | "requests";
 const METRICS: Metric[] = ["agents", "tokens", "cost", "requests"];
-const valueOf: Record<Metric, (c: HeatCell) => number> = { agents: (c) => c.agents, tokens: (c) => c.tokens, cost: (c) => c.cost, requests: (c) => c.requests };
+const valueOf: Record<Metric, (c: HeatCell) => number> = { agents: (c) => c.agents, tokens: (c) => c.tokens, cost: (c) => c.cost ?? 0, requests: (c) => c.requests };
 const fmtOf: Record<Metric, (v: number) => string> = {
   agents: (v) => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v),
   tokens: fmtNum,
@@ -40,11 +40,11 @@ export function Heatmap({ f, onPick }: { f: StatsFilter; onPick: (day: number, s
   const value = valueOf[metric];
   const fmt = fmtOf[metric];
   const reported = cells.filter((c) => c.reported);
-  const nz = reported.map(value).filter((v) => v > 0).sort((a, b) => a - b);
+  const nz = reported.filter((c) => metric !== "cost" || (c.cost != null && !c.cost_unknown_count)).map(value).filter((v) => v > 0).sort((a, b) => a - b);
   const max = nz[nz.length - 1] ?? 0;
   const step = (n: number) => setAnchor(dayStart(anchor, n * SPAN[range]));
   const when = (c: HeatCell) => (range === "month" ? fmtDay(c.start) : `${fmtDay(c.start)} ${t.calendar.span(fmtHM(c.start), fmtHM(c.end))}`);
-  const read = (c: HeatCell) => `${when(c)}  ${c.reported ? `${t.heatmap.metrics[metric]} ${fmt(value(c))}` : t.heatmap.notReported}`;
+  const read = (c: HeatCell) => `${when(c)}  ${c.reported ? `${t.heatmap.metrics[metric]} ${metric === "cost" ? formatAggregateCost(c.cost, c.requests, c.cost_unknown_count) : fmt(value(c))}` : t.heatmap.notReported}`;
 
   return (
     <>
@@ -73,7 +73,7 @@ export function Heatmap({ f, onPick }: { f: StatsFilter; onPick: (day: number, s
             return (
               <button
                 key={c.start}
-                className={`hm-cell ${c.reported ? `l${levelOf(value(c), nz)}` : "none"} ${hover?.start === c.start ? "hover" : ""}`}
+                className={`hm-cell ${!c.reported ? "none" : metric === "cost" && (c.cost == null || c.cost_unknown_count) ? "unknown" : `l${levelOf(value(c), nz)}`} ${hover?.start === c.start ? "hover" : ""}`}
                 style={{ gridRow: r + 2, gridColumn: col + 2 }}
                 aria-label={read(c)}
                 onPointerEnter={() => setHover(c)}
@@ -87,6 +87,7 @@ export function Heatmap({ f, onPick }: { f: StatsFilter; onPick: (day: number, s
           <span className="hm-read">{hover && read(hover)}</span>
           <div className="spacer" />
           {cells.some((c) => !c.reported) && <span className="hm-key-row"><i className="hm-key none" /> {t.heatmap.notReported}</span>}
+          {metric === "cost" && cells.some((c) => c.reported && (c.cost == null || c.cost_unknown_count)) && <span className="hm-key-row"><i className="hm-key unknown" /> {t.common.unknownCost}</span>}
           <span className="hm-key-row">
             {fmt(0)} {[0, 1, 2, 3, 4].map((l) => <i key={l} className={`hm-key l${l}`} />)} {fmt(max)}
           </span>

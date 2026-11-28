@@ -3,7 +3,7 @@ import { api, type CalendarInterval, type StatsFilter } from "../api";
 import { Icon, Table } from "../components";
 import { dayStart, weekStart } from "../dates";
 import { t } from "../i18n";
-import { fmtDay, fmtHM, fmtNum, fmtUsd, useAsync, useNow } from "../util";
+import { fmtDay, fmtHM, fmtNum, formatAggregateCost, useAsync, useNow } from "../util";
 import { Heatmap } from "./Heatmap";
 
 export type OpenTarget = (kind: "task" | "bot", id: number) => void;
@@ -132,7 +132,7 @@ export function Calendar({ f, onOpen }: { f: StatsFilter; onOpen?: OpenTarget })
         { h: t.calendar.colTitle, f: (r) => r.title },
         { h: t.calendar.colDuration, f: (r) => fmtDur(r.end - r.start), num: true },
         { h: t.calendar.colStatus, f: (r) => (r.running ? <span className="tag state-running">{t.calendar.running}</span> : r.status === "failed" ? <span className="tag bad">{statusLabel(r.status)}</span> : statusLabel(r.status)) },
-        { h: t.calendar.colCost, f: (r) => fmtUsd(r.cost), num: true },
+        { h: t.calendar.colCost, f: (r) => formatAggregateCost(r.cost, r.requests, r.cost_unknown_count), num: true },
       ]} />
     </>
   );
@@ -219,7 +219,7 @@ function Detail({ iv, onOpen, onClose }: { iv: CalendarInterval; onOpen?: OpenTa
     [t.calendar.rowModel, [iv.model, iv.role && t.calendar.role(iv.role)].filter(Boolean).join(", ") || "—"],
     [t.calendar.rowRequests, fmtNum(iv.requests)],
     [t.calendar.rowTokens, `${fmtNum(iv.input_tokens)} / ${fmtNum(iv.output_tokens)}`],
-    [t.calendar.rowCost, fmtUsd(iv.cost)],
+    [t.calendar.rowCost, formatAggregateCost(iv.cost, iv.requests, iv.cost_unknown_count)],
   ];
   return (
     <div className="card cal-detail">

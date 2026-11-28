@@ -13,3 +13,9 @@ export function formatCosts(values: readonly (number | null | undefined)[], form
   const sum = sumCosts(values);
   return sum.unknown ? (sum.knownCount ? partial(format(sum.known)) : unknown) : format(sum.known);
 }
+
+export function aggregateCosts(known: number | null, requests: number, unknown: number | undefined): (number | null)[] {
+  if (known == null) return [null];
+  if (!unknown) return [known];
+  return requests > unknown ? [known, null] : [null];
+}

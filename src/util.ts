@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onCoreEvent, type CoreEvent } from "./api";
 import { BODY_PT, DEFAULT_APPEARANCE, fontStack, parseAppearance, veilAlpha, type Appearance, type RGB } from "./appearance";
-import { formatCosts } from "./cost";
+import { aggregateCosts, formatCosts } from "./cost";
 import { locale, t } from "./i18n";
 
 // Number and date formats follow the UI language (`locale` is a live binding, read at call time).
@@ -11,6 +11,8 @@ export const fmtUsd = (v: number | null | undefined) =>
   v == null ? "—" : nf({ style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", ...fixed(v >= 100 ? 0 : v >= 1 || v === 0 ? 2 : 4) }).format(v);
 export const formatCostSum = (values: readonly (number | null | undefined)[]) =>
   formatCosts(values, fmtUsd, t.common.unknownCost, t.common.partialCost);
+export const formatAggregateCost = (known: number | null, requests: number, unknown: number | undefined) =>
+  formatCostSum(aggregateCosts(known, requests, unknown));
 /** Compact counts: 1.2K / 3.4M in every UI language (en-US notation, not the locale's own, so Japanese is not 万). */
 export const fmtNum = (v: number | null | undefined) =>
   v == null ? "—" : Math.abs(v) >= 1e3 ? new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(v) : nf({ maximumFractionDigits: 2, useGrouping: false }).format(v);

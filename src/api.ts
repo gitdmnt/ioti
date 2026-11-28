@@ -46,7 +46,7 @@ export type Content =
   | { type: "thinking"; thinking: string; signature?: string; redacted: boolean }
   | { type: "image"; mime_type: string; data: string }
   | { type: "tool_call"; id: string; name: string; arguments: unknown };
-export interface Cost { input: number; output: number; cache_read: number; cache_write: number; total: number | null }
+export interface Cost { input: number | null; output: number | null; cache_read: number | null; cache_write: number | null; total: number | null }
 export interface Usage { input: number; output: number; cache_read: number; cache_write: number; cost: Cost }
 export type StopReason = "stop" | "length" | "tool_use" | "error" | "aborted";
 export type Message =
@@ -302,7 +302,7 @@ export interface SkillEvent {
  * `since` = the file changed again after that line (what it left to now). */
 export interface SkillFileDiff { rel: string; change: string | null; since: string | null }
 /** `reviews` and `cost_usd` null: no review was ever recorded (nothing to report, not zero). */
-export interface SkillReviewStats { since: number; tasks_done: number; reviews: number | null; cost_usd: number | null }
+export interface SkillReviewStats { since: number; tasks_done: number; reviews: number | null; cost_usd: number | null; cost_unknown_count?: number; cost_known_count?: number }
 export interface SkillProjectSwitch { id: number; name: string; repo_autofix: boolean }
 export interface SkillEntry {
   id: number; kind: SkillKind; scope_kind: "project" | "bot" | "all"; scope_id: number | null; name: string; dir: string; description: string;
@@ -545,11 +545,11 @@ export interface CalendarInterval {
   kind: "task" | "main"; bot_id: number | null; bot_name: string | null; project_id: number | null; project_name: string | null;
   task_id: number | null; title: string; start: number; end: number; span_start: number; span_end: number;
   status: string; running: boolean; model: string | null; role: string | null;
-  requests: number; input_tokens: number; output_tokens: number; cost: number;
+  requests: number; input_tokens: number; output_tokens: number; cost: number | null; cost_unknown_count?: number;
 }
 /** Heatmap cell between two of the edges sent (unix ms). `reported`: false outside the first record to now. */
 export interface HeatCell {
-  start: number; end: number; reported: boolean; agents: number; tokens: number; cost: number; requests: number;
+  start: number; end: number; reported: boolean; agents: number; tokens: number; cost: number | null; requests: number; cost_unknown_count?: number;
 }
 export interface StatsFilter {
   from?: number | null; to?: number | null; project_id?: number | null; bot_id?: number | null;
@@ -557,10 +557,10 @@ export interface StatsFilter {
 }
 export interface Totals {
   requests: number; errors: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number;
-  cost: number; cost_no_cache: number; cache_savings: number; cache_read_rate: number; error_rate: number;
+  cost: number | null; cost_unknown_count?: number; cost_no_cache: number | null; cache_savings: number | null; cache_read_rate: number; error_rate: number;
   avg_ttft_ms: number | null; avg_duration_ms: number | null; output_tokens_per_s: number; premium_equivalent: number;
   /** Parts of `cost`. */
-  cost_input: number; cost_output: number; cost_cache_read: number; cost_cache_write: number;
+  cost_input: number | null; cost_output: number | null; cost_cache_read: number | null; cost_cache_write: number | null;
 }
 export type SeriesPoint = Totals & { ts: number };
 export type BreakdownBy = "model" | "provider" | "project" | "bot" | "thread_kind";
@@ -580,12 +580,12 @@ export interface ProjectCompareRow extends Totals {
 export interface LeaderboardRow {
   model: string; effort: string | null; tasks: number; done: number; failed: number; cancelled: number;
   success_rate: number; avg_duration_ms: number | null; measured: number; avg_requests: number | null;
-  avg_input_tokens: number | null; avg_output_tokens: number | null; avg_cost: number | null;
+  avg_input_tokens: number | null; avg_output_tokens: number | null; avg_cost: number | null; cost_unknown_count?: number;
 }
 export interface CacheDiagnostics {
-  breaks: { section: string; count: number; miss_cost: number }[];
-  miss_cost_total: number;
-  by_epoch: { bot_id: number | null; thread_id: number | null; epoch: number | null; requests: number; cache_read_rate: number; miss_cost: number }[];
+  breaks: { section: string; count: number; miss_cost: number | null }[];
+  miss_cost_total: number | null;
+  by_epoch: { bot_id: number | null; thread_id: number | null; epoch: number | null; requests: number; cache_read_rate: number; miss_cost: number | null }[];
   compactions: { request_id: number; thread_id: number; ts: number; gap_ms: number | null; warm: boolean }[];
 }
 export interface ContextPoint {
@@ -613,14 +613,14 @@ export interface RateLimitWindow {
 export interface RateLimitStatus { provider: string; model: string; windows: RateLimitWindow[] }
 export interface UsageLimits { quota: QuotaStatus[]; rate_limits: RateLimitStatus[] }
 export interface TargetOver { name: string; path: string; gb: number; limit_gb: number }
-export interface BudgetStatus { scope: "daily" | "monthly"; period_start: number; limit_usd: number; spent_usd: number; exceeded: boolean }
+export interface BudgetStatus { scope: "daily" | "monthly"; period_start: number; limit_usd: number; spent_usd: number | null; exceeded: boolean | null; cost_unknown_count?: number; cost_known_count?: number }
 export interface MemoryStats { ops: { op: string; layer: string | null; n: number }[]; layers: [string, number][]; search_hit_rate: number; forget_runs: number }
 export interface RequestRow {
   id: number; ts: number; thread_id: number | null; epoch: number | null; thread_kind: string; bot_id: number | null; project_id: number | null;
   provider: string; model: string; api: string; stop_reason: string; error_kind: string | null;
   http_status: number | null; retries: number; duration_ms: number; ttft_ms: number | null; input_tokens: number; output_tokens: number;
-  cache_read_tokens: number; cache_write_tokens: number; cost_input: number; cost_output: number; cost_cache_read: number;
-  cost_cache_write: number; cost_total: number | null; cost_no_cache: number; context_window: number; sections: Record<string, number>;
-  prefix_hashes: Record<string, string>; cache_break: string | null; cache_miss_cost: number;
+  cache_read_tokens: number; cache_write_tokens: number; cost_input: number | null; cost_output: number | null; cost_cache_read: number | null;
+  cost_cache_write: number | null; cost_total: number | null; cost_no_cache: number | null; context_window: number; sections: Record<string, number>;
+  prefix_hashes: Record<string, string>; cache_break: string | null; cache_miss_cost: number | null;
 }
 export interface ToolCallRow { id: number; ts: number; tool: string; duration_ms: number; is_error: boolean; args_chars: number; result_chars: number; truncated: boolean }

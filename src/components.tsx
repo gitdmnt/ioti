@@ -5,7 +5,7 @@ import { BUNDLED_MONO, BUNDLED_UI, fontStack } from "./appearance";
 import { locale, t } from "./i18n";
 import { paceDelta, quotaPace, unreported, type Pace } from "./pace";
 import { isSidebarQuota, sidebarQuotaGroup, sidebarQuotaRows, sidebarQuotaWindow } from "./quotaMeters";
-import { errText, fmtCountdown, fmtDate, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useCoreEvent, useNow } from "./util";
+import { errText, fmtCountdown, fmtDate, fmtNum, fmtPct, fmtTime, fmtUsd, formatAggregateCost, formatCostSum, useAsync, useCoreEvent, useNow } from "./util";
 
 // ---------- errors + confirm ----------
 // window.confirm is not available in the macOS webview, so confirmations are rendered here.
@@ -81,7 +81,7 @@ export function AlertsBar({ onOpenStats }: { onOpenStats: () => void }) {
     <div className="alerts-bar" role="status" aria-label={t.app.alerts}>
       {exceeded.map((b) => (
         <div key={b.scope} className="alert-row link" onClick={onOpenStats}>
-          <Icon name="exclamation" /> <b>{t.app.alertBudget(t.stats.scope[b.scope], fmtUsd(b.spent_usd), fmtUsd(b.limit_usd))}</b>
+          <Icon name="exclamation" /> <b>{t.app.alertBudget(t.stats.scope[b.scope], formatAggregateCost(b.spent_usd, (b.cost_known_count ?? 0) + (b.cost_unknown_count ?? 0), b.cost_unknown_count), fmtUsd(b.limit_usd))}</b>
         </div>
       ))}
     </div>
@@ -284,7 +284,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 
 // ---------- model picker ----------
 const modelMeta = (m: ModelInfo) =>
-  t.picker.meta(fmtNum(m.context_window), fmtUsd(m.cost.input), fmtUsd(m.cost.output), fmtUsd(m.cost.cache_read));
+  t.picker.meta(fmtNum(m.context_window), formatCostSum([m.cost.input]), formatCostSum([m.cost.output]), formatCostSum([m.cost.cache_read]));
 
 /** Fixed position for a popover under `btn` (above it when there is more room there), clamped to the viewport;
  *  a mouse press outside both calls `close`. */
