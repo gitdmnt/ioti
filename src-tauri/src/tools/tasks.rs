@@ -47,6 +47,7 @@ struct IdArgs {
 struct CreateArgs {
     title: String,
     goal: String,
+    impact: String,
     scope: Scope,
     acceptance: String,
     solution_space: String,
@@ -112,6 +113,7 @@ impl Orchestrate {
                 "properties": {
                     "title": { "type": "string", "description": "Short title shown to the user." },
                     "goal": { "type": "string", "description": "What the work is for and what it is, self-contained: the sub-agent starts blank, so give the context it needs." },
+                    "impact": { "type": "string", "description": "Required. Write it after you looked at the real data, never without: what the change does to existing data (DB rows, settings, stored values) and to existing screens or output, with the concrete facts you found (counts, actual values, how often). For a read-only task (`worktree: false`), what you checked to be sure it has no side effect. Empty or just \"none\" is refused." },
                     "scope": {
                         "type": "object",
                         "description": "What the task may change and what must stay as it is. For a task in a project the harness checks the task's branch against `paths` and `may_delete` before it merges: a file added or changed outside `paths`, or a file deleted outside `may_delete`, holds the merge and the user decides on a report card when the user turned the scope check on in the settings (`scope_check`); with it off (the default) the branch is merged and the merge line of the handover lists those files.",
@@ -131,7 +133,7 @@ impl Orchestrate {
                     "after": { "type": "array", "items": { "type": "integer" }, "description": "Ids of your tasks this one waits for. It is created waiting: no worktree, no run. When a task it waits for ends, the report lists the tasks that come after it and whether each can start; you start one with `task_start` once every task it waits for is done and merged. The first turn then cuts the worktree from the default branch as it is by then, and the results of those tasks follow the instruction. A prerequisite that fails, is cancelled or is not merged leaves it waiting." },
                     "skills": { "type": "array", "items": { "type": "string" }, "description": "Names of skills (your Skills list, or the project's) the sub-agent must read before it starts; it is told so in front of the instruction. Do not copy a skill's text into the other fields." }
                 },
-                "required": ["title", "goal", "scope", "acceptance", "solution_space"]
+                "required": ["title", "goal", "impact", "scope", "acceptance", "solution_space"]
             }),
             "task_list" => json!({
                 "type": "object",
@@ -175,8 +177,9 @@ impl Orchestrate {
                 "Start a sub-agent task that does the work (code, files, shell, research). Returns its id; \
                  when a turn finishes, its structured report arrives as <system-input>, or, when it carries \
                  decisions for the user, is shown to the user as a report card (`report`). For work in a repository pass \
-                 `project` (find its id or name with `project_list`). The instruction has four parts, all \
-                 required and none empty: `goal`, `scope` (the files it may change, as globs the harness \
+                 `project` (find its id or name with `project_list`). The instruction has five parts, all \
+                 required and none empty: `goal`, `impact` (what it does to existing data and screens, with \
+                 facts from real data you looked up before; do not write it unchecked), `scope` (the files it may change, as globs the harness \
                  enforces at the merge, and the invariants), `acceptance` and `solution_space`. The sub-agent \
                  gets them under one heading each."
             }
@@ -237,9 +240,12 @@ impl Orchestrate {
                     Some(v) => Some(self.project(v).await?),
                     None => None,
                 };
+                tasks::check_impact(&a.impact)
+                    .map_err(|e| ToolOutput::error(format!("{} failed: {e:#}", self.name)))?;
                 let input = TaskInput {
                     title: a.title,
                     goal: a.goal,
+                    impact: a.impact,
                     scope: a.scope,
                     acceptance: a.acceptance,
                     solution_space: a.solution_space,

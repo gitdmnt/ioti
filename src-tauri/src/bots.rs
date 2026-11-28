@@ -327,7 +327,7 @@ fn owner_role_prompt(core: &Core, bot: &Bot) -> String {
     }
     s.push_str(
         " with `task_create`, giving a clear title and a \
-         self-contained instruction in its four required parts: `goal`, `scope` (globs of the files the task \
+         self-contained instruction in its five required parts: `goal`, `impact` (what it does to existing data and screens, with facts from real data you checked first), `scope` (globs of the files the task \
          may change or delete, and the invariants), `acceptance`, `solution_space`. For work in a repository, \
          pass it as `project` (an id or name: registered projects are not listed here, so look them up with \
          `project_list`; or the repository's absolute path) instead of writing the path into the instruction: \
