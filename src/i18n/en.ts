@@ -52,6 +52,7 @@ export const en = {
     limited: "waiting for limit",
   } satisfies Record<BotStatus, string>,
   taskStatus: {
+    waiting: "waiting for prerequisites",
     queued: "queued",
     thinking: "thinking",
     working: "working",

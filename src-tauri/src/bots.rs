@@ -1409,7 +1409,7 @@ for line in sys.stdin:
             .collect()
     }
 
-    const ORCHESTRATION: [&str; 27] = [
+    const ORCHESTRATION: [&str; 28] = [
         "ask_user",
         "bot_list",
         "bot_message",
@@ -1437,6 +1437,7 @@ for line in sys.stdin:
         "task_merge",
         "task_message",
         "task_move",
+        "task_start",
     ];
 
     #[test]

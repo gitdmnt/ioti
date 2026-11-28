@@ -9,6 +9,7 @@ import { QueueRows, useOpenEntries } from "./Queue";
 import { Composer, ThreadLog } from "./Transcript";
 
 const STATUS_ICON: Record<TaskStatus, string> = {
+  waiting: "hourglass-end",
   queued: "hourglass-start",
   thinking: "brain",
   working: "hammer",

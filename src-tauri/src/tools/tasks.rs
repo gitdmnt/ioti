@@ -1,5 +1,5 @@
 //! Orchestrator task tools (task_create, task_list, task_get, task_message, task_cancel, task_move,
-//! task_merge) and the sub-agent's task_progress.
+//! task_merge, task_start) and the sub-agent's task_progress.
 //!
 //! Projects are not in the bot's prompt: `project` takes an id or a name the bot looked up with
 //! `project_list`, or the path of a repository, which is registered on the spot.
@@ -19,7 +19,7 @@ use crate::{bots, roles, worktree};
 use ioti_core::Core;
 use ioti_core::agent::{Tool, ToolCx, ToolOutput};
 
-pub const NAMES: [&str; 7] = [
+pub const NAMES: [&str; 8] = [
     "task_cancel",
     "task_create",
     "task_get",
@@ -27,6 +27,7 @@ pub const NAMES: [&str; 7] = [
     "task_merge",
     "task_message",
     "task_move",
+    "task_start",
 ];
 pub const PROGRESS: &str = "task_progress";
 
@@ -60,6 +61,8 @@ struct CreateArgs {
     worktree: Option<bool>,
     #[serde(default)]
     skills: Vec<String>,
+    #[serde(default)]
+    after: Vec<i64>,
 }
 
 #[derive(Deserialize)]
@@ -125,6 +128,7 @@ impl Orchestrate {
                     "model": { "type": "string", "description": "`provider/id`; overrides the role's model. Rarely needed." },
                     "project": { "type": ["integer", "string"], "description": format!("Work in this project's repository. {PROJECT} The task gets its own git worktree and branch, and the harness merges its commits into the default branch when a turn ends. Do not write the repository's path into the other fields. Default: your workspace.") },
                     "worktree": { "type": "boolean", "description": "With `project`: false runs the task in the project's main checkout, without a worktree or branch, for reading and research only (it must not change files there). Default true." },
+                    "after": { "type": "array", "items": { "type": "integer" }, "description": "Ids of your tasks this one waits for. It is created waiting: no worktree, no run. When a task it waits for ends, the report lists the tasks that come after it and whether each can start; you start one with `task_start` once every task it waits for is done and merged. The first turn then cuts the worktree from the default branch as it is by then, and the results of those tasks follow the instruction. A prerequisite that fails, is cancelled or is not merged leaves it waiting." },
                     "skills": { "type": "array", "items": { "type": "string" }, "description": "Names of skills (your Skills list, or the project's) the sub-agent must read before it starts; it is told so in front of the instruction. Do not copy a skill's text into the other fields." }
                 },
                 "required": ["title", "goal", "scope", "acceptance", "solution_space"]
@@ -152,6 +156,7 @@ impl Orchestrate {
                 },
                 "required": ["id", "project"]
             }),
+            "task_start" => id_schema(),
             "task_merge" => json!({
                 "type": "object",
                 "properties": {
@@ -204,7 +209,12 @@ impl Orchestrate {
                  settings, a branch that changes files outside the task's `scope` is not merged here either: the \
                  user decides on the task's report card."
             }
-            _ => "Cancel a queued or running task.",
+            "task_start" => {
+                "Begin a task made with `after` that is waiting: refused while a task it waits for is not done \
+                 and merged. Their results are sent to it after its instruction. Nothing starts such a task but \
+                 this call."
+            }
+            _ => "Cancel a waiting, queued or running task.",
         }
     }
 
@@ -238,11 +248,18 @@ impl Orchestrate {
                     project_id: project.as_ref().map(|(p, _)| p.id),
                     worktree: a.worktree,
                     skills: a.skills,
+                    after: a.after,
                 };
                 let t = tasks::create(&self.core, self.bot_id, &input).map_err(fail)?;
                 let mut s = String::new();
                 if let Some((p, true)) = &project {
                     s.push_str(&registered(p));
+                }
+                if t.status == "waiting" {
+                    s.push_str(&format!(
+                        "Task #{} \"{}\" is waiting for {:?}: nothing runs until you call task_start, which the report of the last of them offers. ",
+                        t.id, t.title, input.after
+                    ));
                 }
                 s.push_str(&format!(
                     "Created task #{} \"{}\" ({}, role {}, model {}, effort {}){}. Its report arrives as <system-input>.",
@@ -321,6 +338,15 @@ impl Orchestrate {
                 tasks::merge(&self.core, a.id, a.integrate.as_deref())
                     .await
                     .map_err(fail)
+            }
+            "task_start" => {
+                let a: IdArgs = parse(self.name, args, &schema)?;
+                self.own(a.id)?;
+                tasks::begin(&self.core, a.id).map_err(fail)?;
+                Ok(format!(
+                    "Task #{} started; its report arrives as <system-input>.",
+                    a.id
+                ))
             }
             _ => {
                 let a: IdArgs = parse(self.name, args, &schema)?;
@@ -432,6 +458,26 @@ fn line(t: &Task, projects: &[Project]) -> String {
 /// `task_get`: the task, plus its project and how its branch stands (design 5.9).
 fn details(core: &Core, t: &Task) -> anyhow::Result<Value> {
     let mut v = serde_json::to_value(t)?;
+    let after: Vec<Value> = tasks::prerequisites(core, t.id)?
+        .iter()
+        .map(|p| json!({ "id": p.id, "title": p.title, "status": p.status, "merge_state": p.merge_state }))
+        .collect();
+    if !after.is_empty() {
+        v["after"] = json!(after);
+    }
+    let dependents = tasks::dependents(core, t.id)?;
+    if !dependents.is_empty() {
+        v["dependents"] = json!(
+            dependents
+                .iter()
+                .map(|d| {
+                    let mut o = serde_json::to_value(d).unwrap_or_default();
+                    o["ready"] = json!(d.ready());
+                    o
+                })
+                .collect::<Vec<_>>()
+        );
+    }
     if let Some(pid) = t.project_id {
         let p = projects::get(core, pid)?;
         v["project"] = json!({

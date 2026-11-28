@@ -161,8 +161,8 @@ export interface Routine { id: number; bot_id: number; cron: string; prompt: str
 export interface RoutineInput { bot_id: number; cron: string; prompt: string; enabled: boolean }
 
 /** A sub-agent task delegated by a bot's orchestrator. `instruction` = first user message; `result` = last assistant text. */
-export type TaskStatus = "queued" | "thinking" | "working" | "done" | "failed" | "cancelled";
-export const isTaskActive = (s: TaskStatus) => s === "queued" || s === "thinking" || s === "working";
+export type TaskStatus = "waiting" | "queued" | "thinking" | "working" | "done" | "failed" | "cancelled";
+export const isTaskActive = (s: TaskStatus) => s === "waiting" || s === "queued" || s === "thinking" || s === "working";
 export interface Task {
   id: number; bot_id: number; thread_id: number; project_id: number | null; title: string; model: string; status: TaskStatus;
   /** Model role named at creation (null before roles); effort null = no reasoning request. */

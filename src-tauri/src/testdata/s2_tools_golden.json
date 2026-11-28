@@ -35,11 +35,12 @@
         "task_merge",
         "task_message",
         "task_move",
+        "task_start",
         "web_fetch",
         "web_search",
         "write"
       ],
-      "hash": "d71c24bd989ec5ca"
+      "hash": "699e5317f441c1bb"
     },
     "channel_listed": {
       "names": [
@@ -89,11 +90,12 @@
         "task_merge",
         "task_message",
         "task_move",
+        "task_start",
         "web_fetch",
         "web_search",
         "write"
       ],
-      "hash": "fc0a8fdd5f31e373"
+      "hash": "031c7bfeb1349d2c"
     },
     "channel_narrowed": {
       "names": [
@@ -143,9 +145,10 @@
         "task_list",
         "task_merge",
         "task_message",
-        "task_move"
+        "task_move",
+        "task_start"
       ],
-      "hash": "14f21bae6bde2612"
+      "hash": "8b812acd9d1d0541"
     },
     "channel_listed": {
       "names": [
@@ -189,10 +192,11 @@
         "task_merge",
         "task_message",
         "task_move",
+        "task_start",
         "web_fetch",
         "web_search"
       ],
-      "hash": "f479e4713162b063"
+      "hash": "0d9ff02363747f92"
     },
     "channel_narrowed": {
       "names": [
@@ -242,9 +246,10 @@
         "task_merge",
         "task_message",
         "task_move",
+        "task_start",
         "web_fetch"
       ],
-      "hash": "5c4a4b5a625be98c"
+      "hash": "2bd731c823751207"
     },
     "channel_listed": {
       "names": [
@@ -290,10 +295,11 @@
         "task_merge",
         "task_message",
         "task_move",
+        "task_start",
         "web_fetch",
         "web_search"
       ],
-      "hash": "6aecfc60ee0c20d0"
+      "hash": "28a3724fbf50b9d3"
     },
     "channel_narrowed": {
       "names": [
@@ -344,9 +350,10 @@
         "task_list",
         "task_merge",
         "task_message",
-        "task_move"
+        "task_move",
+        "task_start"
       ],
-      "hash": "7705191783c9eaea"
+      "hash": "9ce80ebe99f29c69"
     },
     "channel_listed": {
       "names": [
@@ -391,10 +398,11 @@
         "task_merge",
         "task_message",
         "task_move",
+        "task_start",
         "web_fetch",
         "web_search"
       ],
-      "hash": "f91be2ea0c231cdb"
+      "hash": "25e92615a14f9e7a"
     },
     "channel_narrowed": {
       "names": [
@@ -441,9 +449,10 @@
         "task_list",
         "task_merge",
         "task_message",
-        "task_move"
+        "task_move",
+        "task_start"
       ],
-      "hash": "14f21bae6bde2612"
+      "hash": "8b812acd9d1d0541"
     },
     "channel_listed": {
       "names": [
@@ -487,10 +496,11 @@
         "task_merge",
         "task_message",
         "task_move",
+        "task_start",
         "web_fetch",
         "web_search"
       ],
-      "hash": "f479e4713162b063"
+      "hash": "0d9ff02363747f92"
     },
     "channel_narrowed": {
       "names": [

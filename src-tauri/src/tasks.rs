@@ -50,7 +50,8 @@ const REPORT_REMINDERS: usize = 2;
 const MERGE_RETRIES: usize = 2;
 /// First line of the report step's input; `hydrate` skips the replies to it when it looks for the result.
 const REPORT_STEP: &str = "<system-input>\n[report step]";
-const ACTIVE: &str = "('queued','thinking','working')";
+/// The unfinished tasks `list` shows: those that wait for their `after` tasks and those with a turn.
+const OPEN: &str = "('waiting','queued','thinking','working')";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Task {
@@ -64,7 +65,7 @@ pub struct Task {
     pub role: Option<String>,
     /// low|medium|high; None = no reasoning request.
     pub effort: Option<String>,
-    /// queued|thinking|working|done|failed|cancelled
+    /// waiting (for its `after` tasks)|queued|thinking|working|done|failed|cancelled
     pub status: String,
     pub note: String,
     pub percent: Option<i64>,
@@ -123,6 +124,9 @@ pub struct TaskInput {
     /// Skills the sub-agent is told to read before it starts (design-skills 5.3): names it sees.
     #[serde(default)]
     pub skills: Vec<String>,
+    /// Ids of the bot's tasks this one waits for (`task_start` begins it once they are done and merged).
+    #[serde(default)]
+    pub after: Vec<i64>,
 }
 
 impl TaskInput {
@@ -344,6 +348,19 @@ pub fn create(core: &Arc<Core>, bot_id: i64, input: &TaskInput) -> anyhow::Resul
         &input.skills,
         &input.instruction(crate::scope::checked(core)),
     )?;
+    let mut after = input.after.clone();
+    after.sort_unstable();
+    after.dedup();
+    // A new task is no one's prerequisite yet, so these edges cannot close a cycle; an id must exist and be
+    // the bot's own.
+    for &a in &after {
+        let p = get(core, a).map_err(|_| anyhow::anyhow!("`after`: task #{a} does not exist"))?;
+        anyhow::ensure!(
+            p.bot_id == bot_id,
+            "`after`: task #{a} is not one of your tasks"
+        );
+    }
+    let waiting = !after.is_empty();
     let isolation = if input.worktree == Some(false) {
         "none"
     } else {
@@ -358,17 +375,167 @@ pub fn create(core: &Arc<Core>, bot_id: i64, input: &TaskInput) -> anyhow::Resul
         )?;
         let thread_id = tx.last_insert_rowid();
         tx.execute(
-            "INSERT INTO tasks(bot_id, thread_id, project_id, isolation, title, model, role, effort, scope, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
-            params![bot_id, thread_id, input.project_id, isolation, title, model, role, effort, serde_json::to_string(&input.scope)?, now],
+            "INSERT INTO tasks(bot_id, thread_id, project_id, isolation, title, model, role, effort, scope, status, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
+            params![bot_id, thread_id, input.project_id, isolation, title, model, role, effort, serde_json::to_string(&input.scope)?, if waiting { "waiting" } else { "queued" }, now],
         )?;
         let id = tx.last_insert_rowid();
+        for a in &after {
+            tx.execute(
+                "INSERT INTO task_deps(task_id, depends_on) VALUES (?1, ?2)",
+                params![id, a],
+            )?;
+        }
         tx.commit()?;
         Ok((id, thread_id))
     })?;
     thread::append_input(core, thread_id, &user(instruction), "bot")?;
-    emit(core, id, bot_id, "queued");
-    handle(core, id, bot_id).send(Input::Start)?;
+    if waiting {
+        // No turn, slot or worktree until `task_start`.
+        emit(core, id, bot_id, "waiting");
+    } else {
+        emit(core, id, bot_id, "queued");
+        handle(core, id, bot_id).send(Input::Start)?;
+    }
     get(core, id)
+}
+
+/// Why `t`, a task another one waits for, does not release it yet: it is not done, or its branch is not in
+/// the default branch yet. None: done and merged (or nothing to merge).
+fn unmet(t: &Task) -> Option<String> {
+    match (t.status.as_str(), t.merge_state.as_str()) {
+        ("done", "merged" | "none") => None,
+        ("done", merge) => Some(format!("done, but its merge is {merge}")),
+        (status, _) => Some(status.to_owned()),
+    }
+}
+
+/// The tasks `id` waits for.
+pub(crate) fn prerequisites(core: &Core, id: i64) -> anyhow::Result<Vec<Task>> {
+    let ids: Vec<i64> = core.db.with(|c| {
+        Ok(
+            c.prepare("SELECT depends_on FROM task_deps WHERE task_id = ?1 ORDER BY depends_on")?
+                .query_map([id], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?,
+        )
+    })?;
+    ids.into_iter().map(|p| get(core, p)).collect()
+}
+
+/// A task that comes `after` another, as the owner bot sees it when that task ends or is read.
+#[derive(Clone, Debug, Serialize)]
+pub struct Dependent {
+    pub id: i64,
+    pub title: String,
+    pub status: String,
+    /// The task this is about is done and merged. False: `task_start` would refuse, and the task stays waiting.
+    pub prerequisite_met: bool,
+    /// Why not, when it is not met.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prerequisite_state: Option<String>,
+    /// Its other prerequisites that are not met: `#id (state)`.
+    pub other_unmet: Vec<String>,
+}
+
+impl Dependent {
+    /// `task_start` can begin it now.
+    pub fn ready(&self) -> bool {
+        self.status == "waiting" && self.prerequisite_met && self.other_unmet.is_empty()
+    }
+}
+
+/// The tasks that wait for `id` (or were made after it).
+pub fn dependents(core: &Core, id: i64) -> anyhow::Result<Vec<Dependent>> {
+    let this = get(core, id)?;
+    let state = unmet(&this);
+    let ids: Vec<i64> = core.db.with(|c| {
+        Ok(
+            c.prepare("SELECT task_id FROM task_deps WHERE depends_on = ?1 ORDER BY task_id")?
+                .query_map([id], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?,
+        )
+    })?;
+    ids.into_iter()
+        .map(|d| {
+            let t = get(core, d)?;
+            let other_unmet = prerequisites(core, d)?
+                .iter()
+                .filter(|p| p.id != id)
+                .filter_map(|p| unmet(p).map(|s| format!("#{} ({s})", p.id)))
+                .collect();
+            Ok(Dependent {
+                id: d,
+                title: t.title,
+                status: t.status,
+                prerequisite_met: state.is_none(),
+                prerequisite_state: state.clone(),
+                other_unmet,
+            })
+        })
+        .collect()
+}
+
+/// The lines for the owner bot after task `id`'s turn: what each task that waits for it can do now.
+fn dependents_note(core: &Core, id: i64) -> Option<String> {
+    let deps = dependents(core, id).ok()?;
+    if deps.is_empty() {
+        return None;
+    }
+    let mut s = String::from("Tasks that come after this one:");
+    for d in deps {
+        s.push_str(&format!("\n- #{} \"{}\" ({}): ", d.id, d.title, d.status));
+        if d.status != "waiting" {
+            s.push_str("already started.");
+        } else if let Some(state) = &d.prerequisite_state {
+            s.push_str(&format!(
+                "this task is not complete ({state}), so it stays waiting."
+            ));
+        } else if !d.other_unmet.is_empty() {
+            s.push_str(&format!("still waits for {}.", d.other_unmet.join(", ")));
+        } else {
+            s.push_str(&format!(
+                "all its prerequisites are done and merged; start it with task_start {{\"id\": {}}}.",
+                d.id
+            ));
+        }
+    }
+    Some(s)
+}
+
+/// `task_start`: begins a waiting task whose `after` tasks are all done and merged. The first turn makes the
+/// worktree, so it is cut from the default branch as it is now, with the prerequisites merged. Their results
+/// follow the instruction as a message.
+pub(crate) fn begin(core: &Arc<Core>, id: i64) -> anyhow::Result<()> {
+    let t = get(core, id)?;
+    anyhow::ensure!(
+        t.status == "waiting",
+        "task #{id} is not waiting (it is {})",
+        t.status
+    );
+    let before = prerequisites(core, id)?;
+    let unmet: Vec<String> = before
+        .iter()
+        .filter_map(|p| unmet(p).map(|s| format!("#{} ({s})", p.id)))
+        .collect();
+    anyhow::ensure!(
+        unmet.is_empty(),
+        "task #{id} stays waiting: its prerequisites are not done and merged yet: {}",
+        unmet.join(", ")
+    );
+    let mut text =
+        String::from("The tasks this one comes after are done and merged. What they reported:");
+    for p in &before {
+        let result = p.result.as_deref().unwrap_or("(no result text)");
+        let cut: String = result.chars().take(REPORT_CHARS).collect();
+        let more = if cut.len() < result.len() { "…" } else { "" };
+        text.push_str(&format!("\n\n#{} \"{}\":\n{cut}{more}", p.id, p.title));
+    }
+    let h = handle(core, id, t.bot_id);
+    h.send(Input::Message {
+        text,
+        origin: "bot",
+    })?;
+    set_status(core, id, t.bot_id, "queued")?;
+    Ok(())
 }
 
 /// The first message of a task given `skills`: a line naming them to read first, then the instruction. Only
@@ -474,12 +641,12 @@ pub fn get(core: &Core, id: i64) -> anyhow::Result<Task> {
     })
 }
 
-/// include_finished=false: queued/thinking/working only. true: all, active first then newest, max 200.
+/// include_finished=false: waiting/queued/thinking/working only. true: all, active first then newest, max 200.
 pub fn list(core: &Core, bot_id: Option<i64>, include_finished: bool) -> anyhow::Result<Vec<Task>> {
     core.db.with(|c| {
         let sql = format!(
-            "{SELECT} WHERE (?1 IS NULL OR bot_id = ?1) AND (?2 OR status IN {ACTIVE})
-             ORDER BY status IN {ACTIVE} DESC, id DESC LIMIT 200"
+            "{SELECT} WHERE (?1 IS NULL OR bot_id = ?1) AND (?2 OR status IN {OPEN})
+             ORDER BY status IN {OPEN} DESC, id DESC LIMIT 200"
         );
         let tasks: Vec<Task> = c
             .prepare(&sql)?
@@ -513,6 +680,10 @@ fn skill_view(t: &Task) -> crate::skills::View {
 pub(crate) fn send_as(core: &Arc<Core>, id: i64, text: String, human: bool) -> anyhow::Result<()> {
     anyhow::ensure!(!text.trim().is_empty(), "message is empty");
     let t = get(core, id)?;
+    anyhow::ensure!(
+        t.status != "waiting",
+        "task #{id} is waiting for its prerequisites and has not started; task_start begins it"
+    );
     let text = match human.then(|| crate::slash::parse_in(core, skill_view(&t), &text, false)) {
         Some(Some(crate::slash::Command::Skill(name, _))) => {
             crate::slash::expand(core, skill_view(&t), Some(t.thread_id), name, &text)
@@ -557,7 +728,8 @@ pub fn cancel(core: &Arc<Core>, id: i64) -> anyhow::Result<()> {
         turn.cancel();
         turn
     });
-    if is_active(&status(core, id)?) {
+    let status = status(core, id)?;
+    if is_active(&status) || status == "waiting" {
         set_status(core, id, t.bot_id, "cancelled")?;
     }
     Ok(())
@@ -770,7 +942,10 @@ pub(crate) async fn merge(
     if let Err(e) = worktree::settle(core, id) {
         tracing::warn!("task {id} worktree clean-up: {e:#}");
     }
-    Ok(line)
+    Ok(match dependents_note(core, id) {
+        Some(d) => format!("{line}\n{d}"),
+        None => line,
+    })
 }
 
 /// App start: resumes tasks interrupted by the last shutdown; active tasks with nothing to resume fail.
@@ -793,7 +968,8 @@ pub fn start(core: Arc<Core>) {
         .into_iter()
         .map(|(id, _)| id)
         .collect();
-    for t in tasks {
+    // A waiting task has no turn to resume.
+    for t in tasks.into_iter().filter(|t| t.status != "waiting") {
         let unfinished = thread::load_live(&core, t.thread_id)
             .map(|(_, m)| ioti_core::turns::needs_model(&m))
             .unwrap_or(false);
@@ -1829,6 +2005,11 @@ fn report(
         text.push_str(" (this turn followed a direct instruction from the human)");
     }
     let result = t.result.unwrap_or_else(|| "(no result text)".into());
+    // Only a task's own turn ends here; what waits for it is told with the report, in either form.
+    let merge = match (merge, dependents_note(core, id)) {
+        (Some(m), Some(d)) => Some(format!("{m}\n{d}")),
+        (m, d) => m.or(d),
+    };
     match filed {
         Some(mut body) if !body.decisions.is_empty() => {
             if human {
@@ -2806,6 +2987,8 @@ for line in sys.stdin:
             ))),
             "{texts:?}"
         );
+        // The entry is queued a moment before its note reaches the thread.
+        eventually(|| bot_inputs(&core, &bot).len() == 3).await;
         let inputs = bot_inputs(&core, &bot);
         assert_eq!(
             inputs.len(),
@@ -3821,6 +4004,202 @@ for line in sys.stdin:
         assert!(input.instruction(false).contains(
             "# Scope and invariants\nInvariants:\nThe public API stays.\n\n# Acceptance\n"
         ));
+    }
+
+    const SCOPE: &str = r#"{"paths": ["**"], "invariants": "none"}"#;
+
+    async fn create_after(
+        core: &Arc<Core>,
+        bot: &Bot,
+        title: &str,
+        after: serde_json::Value,
+        project: Option<i64>,
+    ) -> (String, bool) {
+        let mut args = json!({"title": title, "goal": "g", "scope": serde_json::from_str::<serde_json::Value>(SCOPE).unwrap(), "acceptance": "a", "solution_space": "s", "after": after});
+        if let Some(p) = project {
+            args["project"] = json!(p);
+        }
+        call_tool(core, bot, "task_create", args).await
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn after_refuses_unknown_and_foreign_ids_and_waits_without_running() {
+        let (core, _llm, _dir) = testutil::core(noops(20), 200_000);
+        let bot = new_bot(&core);
+        let other = bots::create(
+            &core,
+            &BotInput {
+                name: "Bob".into(),
+                model: "test/m".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let foreign = new_task(&core, &other, "Foreign");
+        let (out, err) = create_after(&core, &bot, "W", json!([99]), None).await;
+        assert!(err && out.contains("task #99 does not exist"), "{out}");
+        let (out, err) = create_after(&core, &bot, "W", json!([foreign.id]), None).await;
+        assert!(err && out.contains("is not one of your tasks"), "{out}");
+        let tasks_made = || list(&core, None, true).unwrap().len();
+        assert_eq!(tasks_made(), 1, "a refused task leaves nothing behind");
+
+        // A prerequisite that is cancelled never releases the task.
+        let q = new_task(&core, &bot, "Q");
+        cancel(&core, q.id).unwrap();
+        let (out, err) = create_after(&core, &bot, "W", json!([q.id]), None).await;
+        assert!(!err && out.contains("is waiting for [2]"), "{out}");
+        let w = get(&core, 3).unwrap();
+        assert_eq!(w.status, "waiting");
+        assert!(w.worktree.is_none() && w.limit_wait.is_none());
+        assert_eq!(
+            list(&core, Some(bot.id), false)
+                .unwrap()
+                .iter()
+                .map(|t| t.id)
+                .collect::<Vec<_>>(),
+            [3],
+            "a waiting task is listed as unfinished"
+        );
+        let (out, err) = call_tool(&core, &bot, "task_start", json!({"id": w.id})).await;
+        assert!(
+            err && out.contains("stays waiting") && out.contains("#2 (cancelled)"),
+            "{out}"
+        );
+        let (out, _) = call_tool(&core, &bot, "task_get", json!({"id": q.id})).await;
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["dependents"][0]["id"], 3);
+        assert_eq!(v["dependents"][0]["status"], "waiting");
+        assert_eq!(v["dependents"][0]["prerequisite_met"], false);
+        assert_eq!(v["dependents"][0]["prerequisite_state"], "cancelled");
+        assert_eq!(v["dependents"][0]["ready"], false);
+        let (out, _) = call_tool(&core, &bot, "task_get", json!({"id": w.id})).await;
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["after"][0]["id"], 2);
+        // It takes no instruction before it starts, and it can be cancelled.
+        assert!(send(&core, w.id, "go".into()).is_err());
+        cancel(&core, w.id).unwrap();
+        assert!(status_is(&core, w.id, "cancelled"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_task_after_another_starts_on_task_start_from_the_merged_main_with_its_result() {
+        let script = |commit: &str, said: &str, outcome: &str| {
+            vec![
+                bash("c", commit),
+                ScriptedLlm::text(said),
+                filed(outcome),
+                ScriptedLlm::text("Reported."),
+                ScriptedLlm::text("Relayed"),
+                ScriptedLlm::text(NOOP),
+            ]
+        };
+        let mut steps = script(
+            "echo x > a.txt && git add -A && git commit -qm a",
+            "Wrote a.txt with x",
+            "wrote a",
+        );
+        steps.extend(script(
+            "cat a.txt > b.txt && git add -A && git commit -qm b",
+            "Copied it",
+            "copied a",
+        ));
+        let (core, _llm, _dir) = testutil::core(steps, 200_000);
+        let bot = new_bot(&core);
+        let (repo, alpha) = named_project(&core, "alpha");
+        let (out, err) = create_after(&core, &bot, "First", json!([]), Some(alpha.id)).await;
+        assert!(!err, "{out}");
+        let (out, err) = create_after(&core, &bot, "Second", json!([1]), Some(alpha.id)).await;
+        assert!(!err && out.contains("waiting"), "{out}");
+        assert!(status_is(&core, 2, "waiting"));
+
+        // The first one ends: its report lists the second as startable. Nothing starts it by itself.
+        eventually(|| bot_inputs(&core, &bot).len() == 1).await;
+        let report = bot_inputs(&core, &bot).remove(0);
+        assert!(
+            report.contains("Tasks that come after this one:")
+                && report
+                    .contains("#2 \"Second\" (waiting): all its prerequisites are done and merged")
+                && report.contains("task_start {\"id\": 2}"),
+            "{report}"
+        );
+        assert!(status_is(&core, 2, "waiting"));
+        assert!(repo.path().join("a.txt").exists());
+        // `main` moves on before the start: the worktree is cut from it as it is then.
+        crate::worktree::tests::sh(
+            repo.path(),
+            "echo y > c.txt && git add -A && git commit -qm c",
+        );
+
+        let (out, err) = call_tool(&core, &bot, "task_start", json!({"id": 2})).await;
+        assert!(!err, "{out}");
+        eventually(|| status_is(&core, 2, "done")).await;
+        let texts: Vec<String> = thread::load_live(&core, get(&core, 2).unwrap().thread_id)
+            .unwrap()
+            .1
+            .iter()
+            .map(thread::visible_text)
+            .collect();
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("#1 \"First\":\nWrote a.txt with x")),
+            "{texts:?}"
+        );
+        let show = |f: &str| worktree::git(repo.path(), &["show", &format!("main:{f}")]).unwrap();
+        assert_eq!((show("b.txt").as_str(), show("c.txt").as_str()), ("x", "y"));
+        assert!(get(&core, 2).unwrap().merge_state == "merged");
+        let (out, err) = call_tool(&core, &bot, "task_start", json!({"id": 2})).await;
+        assert!(err && out.contains("is not waiting"), "{out}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_prerequisite_that_is_held_or_waits_for_another_keeps_the_task_waiting() {
+        let (core, _llm, _dir) = testutil::core(
+            vec![
+                bash("c1", "echo x > a.txt && git add -A && git commit -qm a"),
+                ScriptedLlm::text("Done"),
+                ScriptedLlm::tool_call(
+                    "report",
+                    "task_report",
+                    json!({"outcome": "not yet", "decisions": [], "hold_merge": true}),
+                ),
+                ScriptedLlm::text("Reported."),
+                ScriptedLlm::text("Relayed"),
+                ScriptedLlm::text(NOOP),
+            ],
+            200_000,
+        );
+        let bot = new_bot(&core);
+        let (_repo, alpha) = named_project(&core, "alpha");
+        let (_, err) = create_after(&core, &bot, "Held", json!([]), Some(alpha.id)).await;
+        assert!(!err);
+        let (_, err) = create_after(&core, &bot, "After", json!([1]), Some(alpha.id)).await;
+        assert!(!err);
+        let (_, err) = create_after(&core, &bot, "Both", json!([1, 2]), Some(alpha.id)).await;
+        assert!(!err);
+        eventually(|| bot_inputs(&core, &bot).len() == 1).await;
+        let report = bot_inputs(&core, &bot).remove(0);
+        assert!(get(&core, 1).unwrap().merge_state == "held");
+        assert!(
+            report.contains("#2 \"After\" (waiting): this task is not complete (done, but its merge is held), so it stays waiting.")
+                && report.contains("#3 \"Both\" (waiting): this task is not complete"),
+            "{report}"
+        );
+        let (out, err) = call_tool(&core, &bot, "task_start", json!({"id": 2})).await;
+        assert!(
+            err && out.contains("#1 (done, but its merge is held)"),
+            "{out}"
+        );
+        assert!(status_is(&core, 2, "waiting") && status_is(&core, 3, "waiting"));
+
+        // Merged: #2 can start, #3 still waits for #2.
+        let (out, err) = call_tool(&core, &bot, "task_merge", json!({"id": 1})).await;
+        assert!(!err, "{out}");
+        assert!(
+            out.contains("#2 \"After\" (waiting): all its prerequisites are done and merged")
+                && out.contains("#3 \"Both\" (waiting): still waits for #2 (waiting)"),
+            "{out}"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]

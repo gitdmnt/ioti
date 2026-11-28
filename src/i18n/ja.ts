@@ -51,6 +51,7 @@ export const ja: Messages = {
     limited: "制限待ち",
   },
   taskStatus: {
+    waiting: "先行の完了待ち",
     queued: "順番待ち",
     thinking: "思考中",
     working: "作業中",
