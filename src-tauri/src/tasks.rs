@@ -105,10 +105,6 @@ pub struct TaskInput {
     pub title: String,
     /// What the work is for and what it is.
     pub goal: String,
-    /// What the change does to existing data and screens, checked on real data before the work. Empty for
-    /// tasks the app itself makes; `task_create` requires it (`check_impact`).
-    #[serde(default)]
-    pub impact: String,
     /// What the task may change and what must stay as it is.
     pub scope: Scope,
     /// The observable results that make the work done.
@@ -131,30 +127,6 @@ pub struct TaskInput {
     /// Ids of the bot's tasks this one waits for (`task_start` begins it once they are done and merged).
     #[serde(default)]
     pub after: Vec<i64>,
-}
-
-/// Err: `impact` is empty, a bare "none" or too short to name a result and a fact found in real data.
-pub fn check_impact(impact: &str) -> anyhow::Result<()> {
-    let t = impact.trim();
-    let bare = [
-        "なし",
-        "特になし",
-        "影響なし",
-        "変更なし",
-        "none",
-        "n/a",
-        "no impact",
-        "nothing",
-    ];
-    let core = t.trim_end_matches(['。', '.', '!']).to_lowercase();
-    anyhow::ensure!(
-        t.chars().count() >= 10 && !bare.contains(&core.as_str()),
-        "`impact` is empty or says only \"none\". Before creating the task, look at the real data and write \
-         (1) what the change does to existing data (DB rows, settings, stored values) and to existing screens \
-         or output, and (2) the concrete facts you found (counts, actual values, how often). For a read-only \
-         task, write what you checked to be sure the research has no side effect."
-    );
-    Ok(())
 }
 
 impl TaskInput {
@@ -187,11 +159,7 @@ impl TaskInput {
                 .map(|g| format!("- `{}`\n", g.trim()))
                 .collect::<String>()
         };
-        let mut s = format!("# Goal\n{}\n\n", self.goal.trim());
-        if !self.impact.trim().is_empty() {
-            s.push_str(&format!("# Impact\n{}\n\n", self.impact.trim()));
-        }
-        s.push_str("# Scope and invariants\n");
+        let mut s = format!("# Goal\n{}\n\n# Scope and invariants\n", self.goal.trim());
         if !scope.paths.is_empty() || !scope.may_delete.is_empty() {
             s.push_str(&format!(
                 "You may add or change files that match these globs (relative to the repository root):\n{}",
@@ -3689,7 +3657,7 @@ for line in sys.stdin:
             &core,
             &bot,
             "task_create",
-            json!({"title": "Edit", "goal": "edit it", "scope": {"paths": ["**"], "invariants": "none"}, "impact": "no rows change; 3 tasks checked", "acceptance": "done", "solution_space": "one fix", "project": "Alpha"}),
+            json!({"title": "Edit", "goal": "edit it", "scope": {"paths": ["**"], "invariants": "none"}, "acceptance": "done", "solution_space": "one fix", "project": "Alpha"}),
         )
         .await;
         assert!(
@@ -3701,7 +3669,7 @@ for line in sys.stdin:
             &core,
             &bot,
             "task_create",
-            json!({"title": "Read", "goal": "read it", "scope": {"paths": ["**"], "invariants": "none"}, "impact": "no rows change; 3 tasks checked", "acceptance": "done", "solution_space": "one fix", "project": p.id, "worktree": false}),
+            json!({"title": "Read", "goal": "read it", "scope": {"paths": ["**"], "invariants": "none"}, "acceptance": "done", "solution_space": "one fix", "project": p.id, "worktree": false}),
         )
         .await;
         assert!(
@@ -3712,7 +3680,7 @@ for line in sys.stdin:
             &core,
             &bot,
             "task_create",
-            json!({"title": "X", "goal": "x", "scope": {"paths": ["**"], "invariants": "none"}, "impact": "no rows change; 3 tasks checked", "acceptance": "done", "solution_space": "one fix", "project": "nope"}),
+            json!({"title": "X", "goal": "x", "scope": {"paths": ["**"], "invariants": "none"}, "acceptance": "done", "solution_space": "one fix", "project": "nope"}),
         )
         .await;
         assert!(
@@ -3723,7 +3691,7 @@ for line in sys.stdin:
             &core,
             &bot,
             "task_create",
-            json!({"title": "X", "goal": "x", "scope": {"paths": ["**"], "invariants": "none"}, "impact": "no rows change; 3 tasks checked", "acceptance": "done", "solution_space": "one fix", "worktree": false}),
+            json!({"title": "X", "goal": "x", "scope": {"paths": ["**"], "invariants": "none"}, "acceptance": "done", "solution_space": "one fix", "worktree": false}),
         )
         .await;
         assert!(
@@ -3788,7 +3756,7 @@ for line in sys.stdin:
             &core,
             &bot,
             "task_create",
-            json!({"title": "Try", "goal": "try it", "scope": {"paths": ["**"], "invariants": "none"}, "impact": "no rows change; 3 tasks checked", "acceptance": "done", "solution_space": "one fix", "project": alpha.id}),
+            json!({"title": "Try", "goal": "try it", "scope": {"paths": ["**"], "invariants": "none"}, "acceptance": "done", "solution_space": "one fix", "project": alpha.id}),
         )
         .await;
         assert!(!err, "{out}");
@@ -3983,18 +3951,6 @@ for line in sys.stdin:
     }
 
     #[test]
-    fn the_impact_goes_under_its_own_heading_after_the_goal() {
-        let input = TaskInput {
-            goal: "g".into(),
-            impact: " 12 rows keep their value. ".into(),
-            ..TaskInput::brief("T", "g")
-        };
-        assert!(input.instruction(false).starts_with(
-            "# Goal\ng\n\n# Impact\n12 rows keep their value.\n\n# Scope and invariants\n"
-        ));
-    }
-
-    #[test]
     fn the_instruction_has_its_four_parts_under_headings() {
         let mut input = TaskInput {
             title: "T".into(),
@@ -4059,7 +4015,7 @@ for line in sys.stdin:
         after: serde_json::Value,
         project: Option<i64>,
     ) -> (String, bool) {
-        let mut args = json!({"title": title, "goal": "g", "impact": "none of the 4 rows change", "scope": serde_json::from_str::<serde_json::Value>(SCOPE).unwrap(), "acceptance": "a", "solution_space": "s", "after": after});
+        let mut args = json!({"title": title, "goal": "g", "scope": serde_json::from_str::<serde_json::Value>(SCOPE).unwrap(), "acceptance": "a", "solution_space": "s", "after": after});
         if let Some(p) = project {
             args["project"] = json!(p);
         }
@@ -4252,7 +4208,7 @@ for line in sys.stdin:
         let bot = new_bot(&core);
         let (_repo, _p) = named_project(&core, "alpha");
         let full = json!({
-            "title": "T", "goal": "g", "impact": "none of the 4 rows change", "acceptance": "a", "solution_space": "s", "project": "alpha",
+            "title": "T", "goal": "g", "acceptance": "a", "solution_space": "s", "project": "alpha",
             "scope": {"paths": ["src/**"], "invariants": "inv"},
         });
         let refused = |args: serde_json::Value, what: String| {
@@ -4263,23 +4219,15 @@ for line in sys.stdin:
                 out
             }
         };
-        for part in ["goal", "impact", "scope", "acceptance", "solution_space"] {
+        for part in ["goal", "scope", "acceptance", "solution_space"] {
             let mut args = full.clone();
             args.as_object_mut().unwrap().remove(part);
             refused(args, format!("without {part}")).await;
-            if part != "scope" && part != "impact" {
+            if part != "scope" {
                 let mut args = full.clone();
                 args[part] = json!("  ");
                 let out = refused(args, format!("empty {part}")).await;
                 assert!(out.contains(&format!("`{part}` is empty")), "{out}");
-            }
-            if part == "impact" {
-                for bad in ["  ", "なし", "特になし。", "影響なし", "None"] {
-                    let mut args = full.clone();
-                    args["impact"] = json!(bad);
-                    let out = refused(args, format!("impact {bad:?}")).await;
-                    assert!(out.contains("real data"), "{out}");
-                }
             }
         }
         let mut args = full.clone();
