@@ -1,6 +1,6 @@
 //! Sub-agent tasks delegated by a bot's orchestrator.
 
-use ioti_core::tasks::{self, Task};
+use crate::tasks::{self, Task};
 use tauri::State;
 
 use super::Res;

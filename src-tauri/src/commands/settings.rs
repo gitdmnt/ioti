@@ -42,7 +42,7 @@ const KEYS: &[&str] = &[
     "discord_bots",
     // Warn when a repo's target dir exceeds this many GB (default 20, 0 = off), see target_size
     "target_size_warn_gb",
-    // Skills: the difficulty thresholds of the skill review (design-skills 6.2), see ioti_core::skills::THRESHOLDS_KEY
+    // Skills: the difficulty thresholds of the skill review (design-skills 6.2), see crate::skills::THRESHOLDS_KEY
     "skill_review_thresholds",
     // Subscription usage endpoint poll interval in minutes (default 10, 0 = at start only), see commands::stats::start_quota_poll
     "quota_poll_min",
@@ -52,7 +52,7 @@ const KEYS: &[&str] = &[
     // CoreTools execution backend of the bash tool (JSON object, unset = host), see ioti_core::sandbox::KEY
     "sandbox",
     // UI language ("ja", "en" or "system"; unset = system), read by the webview (src/i18n) and by
-    // ioti_core::i18n (notifications, Discord, the tray menu)
+    // crate::i18n (notifications, Discord, the tray menu)
     "ui_language",
 ];
 
@@ -99,14 +99,14 @@ pub fn settings_set(
     check(&key)?;
     validate(&key, &value)?;
     state.core.db.set_setting(&key, &value)?;
-    if key == ioti_core::i18n::LANG_KEY {
+    if key == crate::i18n::LANG_KEY {
         crate::shell::refresh_tray(&app);
     }
-    if key == ioti_core::build_env::JOBS_KEY {
-        ioti_core::build_env::apply(&state.core);
+    if key == crate::build_env::JOBS_KEY {
+        crate::build_env::apply(&state.core);
     }
     if key == "max_concurrent_tasks" {
-        ioti_core::tasks::apply_concurrency(&state.core);
+        crate::tasks::apply_concurrency(&state.core);
     }
     Ok(())
 }
@@ -129,11 +129,11 @@ mod tests {
         }
         assert!(super::KEYS.contains(&ioti_core::invalidate::INTERVAL_KEY));
         assert!(super::KEYS.contains(&ioti_core::persona::USER_MAX_KEY));
-        assert!(super::KEYS.contains(&ioti_core::i18n::LANG_KEY));
-        assert!(super::KEYS.contains(&ioti_core::worktree::ROOT_KEY));
-        assert!(super::KEYS.contains(&ioti_core::build_env::JOBS_KEY));
+        assert!(super::KEYS.contains(&crate::i18n::LANG_KEY));
+        assert!(super::KEYS.contains(&crate::worktree::ROOT_KEY));
+        assert!(super::KEYS.contains(&crate::build_env::JOBS_KEY));
         assert!(super::KEYS.contains(&ioti_discord::CONFIG_KEY));
-        assert!(super::KEYS.contains(&ioti_core::scope::CHECK_KEY));
+        assert!(super::KEYS.contains(&crate::scope::CHECK_KEY));
         assert!(super::KEYS.contains(&ioti_core::sandbox::KEY));
     }
 

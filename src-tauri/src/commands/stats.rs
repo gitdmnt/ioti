@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use ioti_core::stats::{
+use crate::stats::{
     self, BreakdownPoint, BreakdownRow, BudgetStatus, CacheDiagnostics, ContextPoint, Filter,
     LeaderboardRow, MemoryStats, ProjectCompareRow, ProviderHealth, QuotaStatus, RequestRow,
     SeriesPoint, ToolCallRow, ToolStats, Totals, UsageLimits,
@@ -18,8 +18,8 @@ pub fn stats_calendar(
     state: State<'_, AppState>,
     from: i64,
     to: i64,
-) -> Res<Vec<ioti_core::calendar::Interval>> {
-    Ok(ioti_core::calendar::calendar(&state.core, from, to)?)
+) -> Res<Vec<crate::calendar::Interval>> {
+    Ok(crate::calendar::calendar(&state.core, from, to)?)
 }
 
 /// Activity heatmap cells between consecutive `edges` (unix ms); `filter` attributes, not its range.
@@ -28,8 +28,8 @@ pub fn stats_heatmap(
     state: State<'_, AppState>,
     filter: Filter,
     edges: Vec<i64>,
-) -> Res<Vec<ioti_core::heatmap::Cell>> {
-    Ok(ioti_core::heatmap::heatmap(&state.core, &filter, &edges)?)
+) -> Res<Vec<crate::heatmap::Cell>> {
+    Ok(crate::heatmap::heatmap(&state.core, &filter, &edges)?)
 }
 
 #[tauri::command]
@@ -119,8 +119,8 @@ pub fn stats_usage_limits(state: State<'_, AppState>) -> Res<UsageLimits> {
 
 /// Cargo `target` directories over the size limit at the last check (an in-app alert).
 #[tauri::command]
-pub fn target_size_over(state: State<'_, AppState>) -> Res<Vec<ioti_core::target_size::Over>> {
-    Ok(ioti_core::target_size::over(&state.core)?)
+pub fn target_size_over(state: State<'_, AppState>) -> Res<Vec<crate::target_size::Over>> {
+    Ok(crate::target_size::over(&state.core)?)
 }
 
 #[tauri::command]
@@ -215,7 +215,7 @@ pub fn start_quota_poll(app: AppHandle) {
 /// `channel`: os | discord. The OS test goes through the real CoreEvent path (toast if focused).
 #[tauri::command]
 pub async fn notify_test(state: State<'_, AppState>, channel: String) -> Res<()> {
-    Ok(ioti_core::notify::test_send(&state.core, &channel).await?)
+    Ok(crate::notify::test_send(&state.core, &channel).await?)
 }
 
 /// Debug: sets the Dock badge directly (the next refresh_badge overwrites it).

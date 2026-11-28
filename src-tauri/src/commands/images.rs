@@ -10,7 +10,7 @@ use crate::AppState;
 /// bot folders (`bots`) that replies link as Markdown images. Nothing else is served.
 #[tauri::command]
 pub fn tool_output_image(state: State<'_, AppState>, path: String) -> Res<Response> {
-    Ok(Response::new(ioti_core::tools::image::read_output(
+    Ok(Response::new(crate::tools::image::read_output(
         &state.core,
         &path,
     )?))

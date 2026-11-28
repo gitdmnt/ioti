@@ -3,11 +3,11 @@
 //! away skills, restoring them); the history with its diffs and undo, deleting a put away skill for good, and the
 //! settings tab's review numbers and per-project switch.
 
-use ioti_core::skills::{
+use crate::skills::{
     self, Actor, Entry, Event, ExternalDir, FileDiff, ListSize, Peek, ProjectSwitch, ReviewStats,
     Target,
 };
-use ioti_core::skills_curate;
+use crate::skills_curate;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
@@ -94,22 +94,22 @@ pub fn slash_commands(
     state: State<'_, AppState>,
     bot_id: i64,
     task_id: Option<i64>,
-) -> Res<Vec<ioti_core::slash::Entry>> {
+) -> Res<Vec<crate::slash::Entry>> {
     let core = &state.core;
     skills::sync(core)?;
     let view = match task_id {
         Some(id) => {
-            let t = ioti_core::tasks::get(core, id)?;
+            let t = crate::tasks::get(core, id)?;
             skills::View {
                 bot: Some(t.bot_id),
                 project: t.project_id,
                 ..Default::default()
             }
         }
-        None => ioti_core::bots::skill_view(bot_id),
+        None => crate::bots::skill_view(bot_id),
     };
     let all = core.db.with(|c| skills::list(c))?;
-    Ok(ioti_core::slash::entries(&all, view, task_id.is_none()))
+    Ok(crate::slash::entries(&all, view, task_id.is_none()))
 }
 
 #[tauri::command]

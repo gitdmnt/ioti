@@ -1,6 +1,6 @@
 //! Project commands (docs/design-projects.md 9.1).
 
-use ioti_core::projects::{self, Check, Created, Patch, Project, ProjectRow};
+use crate::projects::{self, Check, Created, Patch, Project, ProjectRow};
 use tauri::State;
 
 use super::Res;

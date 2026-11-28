@@ -1,9 +1,9 @@
 //! Bots, threads, memory and routines.
 
-use ioti_core::bots::{self, Bot, BotInput};
+use crate::bots::{self, Bot, BotInput};
 use ioti_core::memory::{self, Memory, Scope};
 use ioti_core::persona;
-use ioti_core::routines::{self, Routine, RoutineInput};
+use crate::routines::{self, Routine, RoutineInput};
 use ioti_core::thread::{self, EventRow};
 use tauri::State;
 
@@ -29,7 +29,7 @@ pub fn bot_get(state: State<'_, AppState>, id: i64) -> Res<Bot> {
 #[tauri::command]
 pub async fn bot_create(state: State<'_, AppState>, input: BotInput) -> Res<Bot> {
     let bot = bots::create(&state.core, &input)?;
-    ioti_core::bot_icon::on_created(&state.core, &bot);
+    crate::bot_icon::on_created(&state.core, &bot);
     Ok(bot)
 }
 
@@ -53,7 +53,7 @@ pub struct BotPatch {
     effort: Option<Option<ioti_router::Effort>>,
     tools: Option<Vec<String>>,
     tools_tasks_only: Option<bool>,
-    model_roles: Option<ioti_core::roles::Roles>,
+    model_roles: Option<crate::roles::Roles>,
 }
 
 fn deserialize_effort_patch<'de, D: serde::Deserializer<'de>>(
@@ -99,8 +99,8 @@ fn apply_bot_patch(db: &ioti_core::db::Db, id: i64, patch: BotPatch) -> anyhow::
             let model = patch.model.unwrap_or(model);
             let roles = patch
                 .model_roles
-                .unwrap_or_else(|| ioti_core::roles::decode(roles.as_deref()));
-            let (roles, model) = ioti_core::roles::normalize(&roles, model.trim())?;
+                .unwrap_or_else(|| crate::roles::decode(roles.as_deref()));
+            let (roles, model) = crate::roles::normalize(&roles, model.trim())?;
             if has_model {
                 set("model", model)?;
             }
@@ -115,7 +115,7 @@ fn apply_bot_patch(db: &ioti_core::db::Db, id: i64, patch: BotPatch) -> anyhow::
             )?;
         }
         if let Some(tools) = patch.tools {
-            let known = ioti_core::tools::names();
+            let known = crate::tools::names();
             if let Some(bad) = tools.iter().find(|t| !known.contains(t)) {
                 anyhow::bail!("unknown tool `{bad}`; valid: {}", known.join(", "));
             }
@@ -151,7 +151,7 @@ pub fn bot_patch(state: State<'_, AppState>, id: i64, patch: BotPatch) -> Res<Bo
 /// Draws the bot's icon again: the same creature, or `new_subject` a newly drawn one.
 #[tauri::command]
 pub async fn bot_icon_redraw(state: State<'_, AppState>, id: i64, new_subject: bool) -> Res<Bot> {
-    Ok(ioti_core::bot_icon::redraw(&state.core, id, new_subject).await?)
+    Ok(crate::bot_icon::redraw(&state.core, id, new_subject).await?)
 }
 
 #[tauri::command]
@@ -168,12 +168,12 @@ pub async fn bot_send(
     id: i64,
     text: String,
     mode: bots::SendMode,
-) -> Res<Option<ioti_core::slash::Done>> {
-    if mode == bots::SendMode::Queue && ioti_core::slash::builtin(&text).is_none() {
+) -> Res<Option<crate::slash::Done>> {
+    if mode == bots::SendMode::Queue && crate::slash::builtin(&text).is_none() {
         bots::queue_user_message(&state.core, id, text)?;
         return Ok(None);
     }
-    Ok(ioti_core::slash::submit(&state.core, id, text).await?)
+    Ok(crate::slash::submit(&state.core, id, text).await?)
 }
 
 /// Stops the running turn and takes back the queued messages, as omp's Esc does: their typed texts, oldest
@@ -200,7 +200,7 @@ pub fn bot_unqueue(state: State<'_, AppState>, id: i64, queued_id: i64) -> Res<O
 /// The UI shows this bot's conversation (`None`: another view); it is read while the window is focused.
 #[tauri::command]
 pub fn bot_open(state: State<'_, AppState>, id: Option<i64>) -> Res<()> {
-    Ok(ioti_core::unread::set_open(&state.core, id)?)
+    Ok(crate::unread::set_open(&state.core, id)?)
 }
 
 #[tauri::command]
@@ -220,7 +220,7 @@ pub async fn memory_consolidate(
 /// Selectable built-in tool names (Bot.tools empty = all).
 #[tauri::command]
 pub fn tool_names() -> Vec<String> {
-    ioti_core::tools::names()
+    crate::tools::names()
 }
 
 /// Newest `limit` events with id < `before_id`, ascending.
@@ -414,7 +414,7 @@ mod patch_tests {
     use super::*;
 
     fn db_with_bot(extra: &str) -> ioti_core::db::Db {
-        let db = ioti_core::db::Db::open_in_memory().unwrap();
+        let db = crate::testutil::db_in_memory().unwrap();
         db.with(|c| {
             c.execute(&format!("INSERT INTO bots(name, model, avatar, created_at{extra}) VALUES ('bot', 'p/m', 'old-avatar', 0{})", if extra.is_empty() { "" } else { ", '[\"gone_tool\"]'" }), [])?;
             Ok(())
@@ -539,7 +539,7 @@ mod patch_tests {
             )?;
             assert_eq!(model, "p/new");
             assert_eq!(effort, "high");
-            let roles = ioti_core::roles::decode(Some(&roles));
+            let roles = crate::roles::decode(Some(&roles));
             assert_eq!(roles["default"].model.as_deref(), Some("p/other"));
             assert_eq!(roles["slow"].model.as_deref(), Some("p/slow"));
             Ok(())

@@ -149,7 +149,7 @@ mod tests {
             std::thread::current().id()
         ));
         let llm = Arc::new(ioti_router::ScriptedLlm::default());
-        ioti_core::Core::open_in_memory(dir, llm, Arc::new(ioti_router::Catalog::from_models(vec![])))
+        crate::testutil::open(dir, llm, Arc::new(ioti_router::Catalog::from_models(vec![])))
             .unwrap()
     }
 

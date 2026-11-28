@@ -1,8 +1,8 @@
-//! The report queue (`ioti_core::reports`) and the answer forms (`ioti_core::forms`): report cards in the chat
+//! The report queue (`crate::reports`) and the answer forms (`crate::forms`): report cards in the chat
 //! and the form panel of the task tray.
 
-use ioti_core::forms::{self, Answer, Ask, Form};
-use ioti_core::reports::{self, Entry};
+use crate::forms::{self, Answer, Ask, Form};
+use crate::reports::{self, Entry};
 use tauri::State;
 
 use super::Res;
@@ -30,7 +30,7 @@ pub async fn report_dismiss(state: State<'_, AppState>, id: i64) -> Res<Entry> {
     Ok(reports::dismiss(&state.core, None, id)?)
 }
 
-/// Submits a report card's form; the answers go on to the task or the bot (`ioti_core::reports::answered`).
+/// Submits a report card's form; the answers go on to the task or the bot (`crate::reports::answered`).
 #[tauri::command]
 pub async fn form_answer(state: State<'_, AppState>, id: i64, answers: Vec<Answer>) -> Res<Form> {
     Ok(forms::answer(&state.core, id, &answers)?)

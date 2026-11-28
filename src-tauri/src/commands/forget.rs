@@ -1,6 +1,6 @@
 //! Forget jobs: target -> search -> preview -> apply (hard delete) or discard.
 
-use ioti_core::forget::{self, Job, PreviewItem};
+use crate::forget::{self, Job, PreviewItem};
 use tauri::State;
 
 use super::Res;

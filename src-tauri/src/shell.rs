@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use ioti_core::i18n::{self, Lang, Msg};
+use crate::i18n::{self, Lang, Msg};
 use ioti_core::{Core, CoreEvent, Notification};
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem};
@@ -100,7 +100,7 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
                 refresh_tray(app);
             }
             if let Some(s) = app.try_state::<crate::AppState>()
-                && let Err(e) = ioti_core::unread::set_focused(&s.core, *focused)
+                && let Err(e) = crate::unread::set_focused(&s.core, *focused)
             {
                 tracing::warn!("unread focus: {e:#}");
             }

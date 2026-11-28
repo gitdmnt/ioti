@@ -20,7 +20,7 @@ pub struct AppState {
 }
 
 /// The identifier before the app became IOTI. Its data dir, Keychain service and WebKit data are copied
-/// to the current identifier's on the first start (see `ioti_core::relocate`); the originals stay.
+/// to the current identifier's on the first start (see `crate::relocate`); the originals stay.
 const OLD_IDENTIFIER: &str = "com.naot.myharness";
 /// The identifier that took it over. A build run under any other identifier (a test instance started
 /// with `--config`) starts on its own data and copies nothing.
@@ -47,7 +47,7 @@ fn data_home(
             .map(|a| format!("keychain item {a}"))
             .collect())
     };
-    Ok(match ioti_core::relocate::run(&old, &new, keychain) {
+    Ok(match crate::relocate::run(&old, &new, keychain) {
         Ok(None) => (new, id, None),
         Ok(Some(s)) => {
             tracing::info!(
@@ -90,7 +90,7 @@ fn carry_webview_data(identifier: &str) {
         let Some(new) = new else { continue };
         let (old, new) = (webkit.join(old), webkit.join(new));
         if old.is_dir() && !new.exists() {
-            match ioti_core::relocate::copy_tree(&old, &new) {
+            match crate::relocate::copy_tree(&old, &new) {
                 Ok(_) => tracing::info!(
                     "webview data copied from {} to {}",
                     old.display(),
@@ -126,7 +126,7 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
         &[&ioti_discord::SCHEMA],
     )?;
     ioti_discord::register(&core);
-    ioti_core::build_env::init(&core);
+    crate::build_env::init(&core);
     Ok(AppState {
         core,
         auth,
@@ -142,7 +142,7 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
 fn start_core(core: Arc<Core>) {
     tauri::async_runtime::spawn(async move {
         let c = core.clone();
-        match tauri::async_runtime::spawn_blocking(move || ioti_core::project_backfill::run_once(&c))
+        match tauri::async_runtime::spawn_blocking(move || crate::project_backfill::run_once(&c))
             .await
         {
             Ok(Ok(Some(done))) => tracing::info!(
@@ -156,13 +156,13 @@ fn start_core(core: Arc<Core>) {
             Ok(Err(e)) => tracing::error!("project backfill: {e:#}"),
             Err(e) => tracing::error!("project backfill: {e}"),
         }
-        ioti_core::bots::start(core.clone());
-        ioti_core::tasks::start(core.clone());
-        ioti_core::routines::start(core.clone());
-        ioti_core::stats::start_otlp(core.clone());
-        ioti_core::target_size::start(core.clone());
+        crate::bots::start(core.clone());
+        crate::tasks::start(core.clone());
+        crate::routines::start(core.clone());
+        crate::stats::start_otlp(core.clone());
+        crate::target_size::start(core.clone());
         ioti_discord::start(core.clone());
-        ioti_core::notify::start(core);
+        crate::notify::start(core);
     });
 }
 
@@ -195,14 +195,14 @@ pub fn run() {
             }
             app.manage(state);
             // Focus events before `manage` found no state.
-            if let Err(e) = ioti_core::unread::set_focused(&core, shell::window_focused(&handle)) {
+            if let Err(e) = crate::unread::set_focused(&core, shell::window_focused(&handle)) {
                 tracing::warn!("unread focus: {e:#}");
             }
             shell::setup_tray(&handle)?;
             shell::forward_events(handle.clone(), core.clone());
             shell::setup_deep_links(&handle);
             shell::setup_notification_clicks(&handle);
-            if let Err(e) = ioti_core::forget::recover(&core) {
+            if let Err(e) = crate::forget::recover(&core) {
                 tracing::error!("forget recover: {e:#}");
             }
             #[cfg(debug_assertions)]
