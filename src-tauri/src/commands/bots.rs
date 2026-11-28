@@ -49,9 +49,17 @@ pub struct BotPatch {
     avatar: Option<String>,
     role_prompt: Option<String>,
     model: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_effort_patch")]
+    effort: Option<Option<ioti_router::Effort>>,
     tools: Option<Vec<String>>,
     tools_tasks_only: Option<bool>,
     model_roles: Option<ioti_core::roles::Roles>,
+}
+
+fn deserialize_effort_patch<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<ioti_router::Effort>>, D::Error> {
+    Ok(Some(serde::Deserialize::deserialize(deserializer)?))
 }
 
 /// Writes only the columns in `patch`, in one transaction under the connection lock, so a write elsewhere (a
@@ -86,17 +94,25 @@ fn apply_bot_patch(db: &ioti_core::db::Db, id: i64, patch: BotPatch) -> anyhow::
             set("role_prompt", role_prompt)?;
         }
         if patch.model.is_some() || patch.model_roles.is_some() {
+            let has_model = patch.model.is_some();
+            let has_roles = patch.model_roles.is_some();
             let model = patch.model.unwrap_or(model);
             let roles = patch
                 .model_roles
                 .unwrap_or_else(|| ioti_core::roles::decode(roles.as_deref()));
             let (roles, model) = ioti_core::roles::normalize(&roles, model.trim())?;
-            anyhow::ensure!(
-                model.contains('/'),
-                "model must be `provider/id`, got `{model}`"
-            );
-            set("model", model)?;
-            set("model_roles", serde_json::to_string(&roles)?)?;
+            if has_model {
+                set("model", model)?;
+            }
+            if has_roles {
+                set("model_roles", serde_json::to_string(&roles)?)?;
+            }
+        }
+        if let Some(effort) = patch.effort {
+            tx.execute(
+                "UPDATE bots SET effort = ?1 WHERE id = ?2",
+                (effort.map(|e| e.as_str()), id),
+            )?;
         }
         if let Some(tools) = patch.tools {
             let known = ioti_core::tools::names();
@@ -485,6 +501,50 @@ mod patch_tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn model_and_effort_patches_keep_roles_independent() {
+        let db = db_with_bot("");
+        let roles = r#"{"default":{"model":"p/task","effort":"high"},"slow":{"model":"p/slow"}}"#;
+        db.with(|c| {
+            c.execute(
+                "UPDATE bots SET effort = 'low', model_roles = ?1 WHERE id = 1",
+                [roles],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let patch: BotPatch = serde_json::from_str(r#"{"model":"p/new","effort":null}"#).unwrap();
+        apply_bot_patch(&db, 1, patch).unwrap();
+        db.with(|c| {
+            let result: (String, Option<String>, String) = c.query_row(
+                "SELECT model, effort, model_roles FROM bots WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            assert_eq!(result, ("p/new".into(), None, roles.into()));
+            Ok(())
+        })
+        .unwrap();
+        let patch: BotPatch = serde_json::from_str(r#"{"effort":"high"}"#).unwrap();
+        apply_bot_patch(&db, 1, patch).unwrap();
+        let patch: BotPatch = serde_json::from_str(r#"{"model_roles":{"default":{"model":"p/other","effort":"medium"},"slow":{"model":"p/slow"}}}"#).unwrap();
+        apply_bot_patch(&db, 1, patch).unwrap();
+        db.with(|c| {
+            let (model, effort, roles): (String, String, String) = c.query_row(
+                "SELECT model, effort, model_roles FROM bots WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            assert_eq!(model, "p/new");
+            assert_eq!(effort, "high");
+            let roles = ioti_core::roles::decode(Some(&roles));
+            assert_eq!(roles["default"].model.as_deref(), Some("p/other"));
+            assert_eq!(roles["slow"].model.as_deref(), Some("p/slow"));
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]

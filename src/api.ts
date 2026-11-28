@@ -114,8 +114,7 @@ export const onNavigate = (f: (n: Navigate) => void): Promise<UnlistenFn> => lis
 /** `limited`: the turn waits for a usage limit to reset, then resumes by itself. */
 export type BotStatus = "idle" | "thinking" | "working" | "waiting" | "blocked" | "limited";
 export interface Bot {
-  id: number; name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[]; tools_tasks_only: boolean;
-  /** `model` is the `default` role's model; this table holds its effort and the other roles. */
+  id: number; name: string; title: string; avatar: string; role_prompt: string; model: string; effort: Effort | null; tools: string[]; tools_tasks_only: boolean;
   model_roles: ModelRoles;
   /** The creature its generated icon shows; "" = never drawn. */
   avatar_subject: string;
@@ -124,7 +123,7 @@ export interface Bot {
   unread: number;
 }
 export interface BotInput {
-  name: string; title: string; avatar: string; role_prompt: string; model: string; tools: string[]; tools_tasks_only: boolean;
+  name: string; title: string; avatar: string; role_prompt: string; model: string; effort: Effort | null; tools: string[]; tools_tasks_only: boolean;
   model_roles: ModelRoles;
 }
 export type EventItem = { kind: "message"; message: Message } | { kind: "summary"; text: string };
@@ -211,7 +210,7 @@ export function formClosedWhy(form: Pick<UserForm, "status" | "via">): FormClose
   return form.via === "discord" ? "discord" : "answered";
 }
 
-/** A bot's `model_roles`: role name → model and reasoning effort (unset fields fall back to `default`, whose model is the bot's model). */
+/** A bot's `model_roles`: role name → model and reasoning effort. */
 /** Least to most intensive; a model serves a subset (the router steps an unserved one down). */
 /** `off` turns thinking off explicitly; an unset effort sends nothing. */
 export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;

@@ -291,7 +291,7 @@ function botQueue(id: number, ui: { error: (message: string) => void }) {
   return q;
 }
 
-const botFields = (b: Bot): BotInput => ({ name: b.name, title: b.title, avatar: b.avatar, role_prompt: b.role_prompt, model: b.model, tools: b.tools, tools_tasks_only: b.tools_tasks_only, model_roles: b.model_roles });
+const botFields = (b: Bot): BotInput => ({ name: b.name, title: b.title, avatar: b.avatar, role_prompt: b.role_prompt, model: b.model, effort: b.effort, tools: b.tools, tools_tasks_only: b.tools_tasks_only, model_roles: b.model_roles });
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 // ---------- editor ----------
@@ -299,7 +299,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  *  it is left, the free text once typing pauses, the rest at once. */
 export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => void }) {
   const [f, setF] = useState<BotInput>(
-    bot ? botFields(bot) : { name: "", title: "", avatar: "", role_prompt: "", model: "", tools: [], tools_tasks_only: false, model_roles: {} },
+    bot ? botFields(bot) : { name: "", title: "", avatar: "", role_prompt: "", model: "", effort: null, tools: [], tools_tasks_only: false, model_roles: {} },
   );
   const tools = useAsync(api.toolNames, []);
   const ui = useUi();
@@ -369,7 +369,12 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
           </>
         ) : <button type="button" className="ghost" onClick={() => redraw(true)}><Icon name="paint-brush" /> {t.avatar.draw}</button>)}
       />
-      <RolesEditor model={f.model} roles={f.model_roles} onModel={(model) => set({ model })} onRoles={(model_roles) => set({ model_roles })} />
+      <div className="row role-row">
+        <div className="role-name"><b>{t.bot.botModel}</b></div>
+        <ModelPicker value={f.model || null} placeholder={t.bot.pickBotModel} onChange={(model) => set({ model })} />
+        <EffortSelect role="default" modelRef={f.model} value={f.effort} label={t.bot.botEffort} unset={t.bot.effortUnset} onChange={(effort) => set({ effort })} />
+      </div>
+      <RolesEditor model={f.model} roles={f.model_roles} onRoles={(model_roles) => set({ model_roles })} />
       <label>{t.bot.rolePrompt}<textarea rows={6} value={f.role_prompt} onChange={(e) => set({ role_prompt: e.target.value }, true)} onBlur={flush} /></label>
       <div>
         <div className="muted small">
@@ -425,8 +430,7 @@ function effortLabel(e: Effort, served: boolean): string {
   return served ? e : t.bot.effortNotServed(e);
 }
 
-/** The bot's role → model table. The `default` row's model is the bot's model itself (`onModel`). */
-function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles: ModelRoles; onModel: (m: string) => void; onRoles: (r: ModelRoles) => void }) {
+function RolesEditor({ model, roles, onRoles }: { model: string; roles: ModelRoles; onRoles: (r: ModelRoles) => void }) {
   const [name, setName] = useState("");
   const names = [...BUILTIN_ROLES, ...Object.keys(roles).filter((n) => !isBuiltin(n))];
   const update = (n: string, patch: { model?: string | null; effort?: Effort | null }) => {
@@ -452,7 +456,7 @@ function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles:
         // The image role never falls back to a chat model (image_generate fails until one is picked).
         const isImage = n === "image";
         const isJudge = n === "judge";
-        const value = isDefault ? model || null : (spec.model ?? null);
+        const value = spec.model ?? null;
         return (
           <div key={n} className="row role-row">
             <div className="role-name">
@@ -463,15 +467,15 @@ function RolesEditor({ model, roles, onModel, onRoles }: { model: string; roles:
               value={value}
               kind={roleModelKind(n)}
               placeholder={isDefault ? t.bot.pickBotModel : isImage ? t.bot.pickImageModel : isJudge ? t.bot.judgeRoleModel : t.bot.defaultRoleModel}
-              onChange={(ref) => (isDefault ? onModel(ref) : update(n, { model: ref }))}
+              onChange={(ref) => update(n, { model: ref })}
             />
-            {!isDefault && spec.model && <button type="button" className="ghost small" title={isImage ? t.bot.clearImageModel : isJudge ? t.bot.useJudgeFallback : t.bot.useDefaultModel} onClick={() => update(n, { model: null })}><Icon name="undo" /> {t.bot.reset}</button>}
+            {spec.model && <button type="button" className="ghost small" title={isDefault ? t.bot.useBotModel : isImage ? t.bot.clearImageModel : isJudge ? t.bot.useJudgeFallback : t.bot.useDefaultModel} onClick={() => update(n, { model: null })}><Icon name="undo" /> {t.bot.reset}</button>}
             <EffortSelect
               role={n}
-              modelRef={isDefault ? model : (spec.model ?? (isJudge ? roles.smol?.model : null) ?? model)}
+              modelRef={spec.model ?? (isJudge ? roles.smol?.model : null) ?? (isDefault ? null : roles.default?.model) ?? model}
               value={spec.effort ?? null}
               label={t.bot.effortLabel(n)}
-              unset={isDefault ? t.bot.effortUnset : isJudge ? t.bot.sameAsSmol : t.bot.sameAsDefault}
+              unset={isDefault ? t.bot.sameAsBot : isJudge ? t.bot.sameAsSmol : t.bot.sameAsDefault}
               onChange={(effort) => update(n, { effort })}
             />
             {!isBuiltin(n) && <button type="button" className="ghost small" aria-label={t.bot.removeRole(n)} title={t.common.delete} onClick={() => remove(n)}><Icon name="trash" /></button>}
