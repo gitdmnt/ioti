@@ -4,22 +4,19 @@ import { Icon, Table, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, fmtDate, fmtInt, fmtTime, formatAggregateCost, useAsync } from "../util";
 import { CommitInput, useAutoSave, whole } from "../fields";
-import { SkillsHistory } from "./SkillsHistory";
 
-const TABS = ["list", "history", "settings"] as const;
+const TABS = ["list", "settings"] as const;
 type Tab = (typeof TABS)[number];
 
-/** Settings > skills (design-skills 10.1): the list, the history (the only place automatic changes are told, K11)
- * and the settings. */
-export function SkillsSettings({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
+/** Settings > skills (design-skills 10.1): the list and the settings. */
+export function SkillsSettings() {
   const [tab, setTab] = useState<Tab>("list");
   return (
     <>
       <div className="tabs" role="tablist">
         {TABS.map((k) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{t.skills.tabs[k]}</button>)}
       </div>
-      {tab === "list" && <SkillsList onOpenTask={onOpenTask} />}
-      {tab === "history" && <SkillsHistory onOpenTask={onOpenTask} />}
+      {tab === "list" && <SkillsList />}
       {tab === "settings" && <SkillsOptions />}
     </>
   );
@@ -28,10 +25,10 @@ export function SkillsSettings({ onOpenTask }: { onOpenTask?: (taskId: number) =
 /** The user's own skills (global, a bot's, external): the ones 8.4 makes stand out before they are put away. */
 const isUsers = (s: SkillEntry) => s.kind === "shared" || s.kind === "bot" || s.kind === "external";
 
-/** Every skill under who sees it (global, each bot with its managed skills, each project, external). An opened row
- * has the user's switches (on, pinned, locked), Finder, moving to the global folder ("make it mine" for a managed
- * one), its SKILL.md and files, and its history. */
-function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
+/** Every skill under who sees it (global, each bot, each project, external, bundled). An opened row has the user's
+ * switches (on, pinned, locked), Finder, moving a bot's skill to the global folder, renaming, and its SKILL.md and
+ * files. */
+function SkillsList() {
   const ui = useUi();
   const skills = useAsync(api.skillsList, []);
   const bots = useAsync(api.botsList, []);
@@ -51,7 +48,7 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
   const botName = (id: number | null) => bots.data?.find((b) => b.id === id)?.name ?? `#${id}`;
   const projectName = (id: number | null) => projects.data?.find((p) => p.id === id)?.name ?? `#${id}`;
   const where = (s: SkillEntry) =>
-    s.kind === "shared" ? t.skills.scopeGlobal : s.kind === "external" ? t.skills.scopeExternal : s.kind === "managed" ? t.skills.scopeManaged
+    s.kind === "shared" ? t.skills.scopeGlobal : s.kind === "external" ? t.skills.scopeExternal : s.kind === "bundled" ? t.skills.scopeBundled
     : s.scope_kind === "bot" ? t.skills.scopeBot(botName(s.scope_id)) : s.scope_kind === "project" ? t.skills.scopeRepo(s.scope_id) : t.skills.scopeGlobal;
   const state = (s: SkillEntry) => {
     const out: string[] = [];
@@ -61,31 +58,30 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
     else out.push(s.disabled ? t.skills.stateOff : t.skills.stateOn);
     if (s.pinned) out.push(t.skills.statePinned);
     if (s.locked) out.push(t.skills.stateLocked);
-    if (s.repo_hash != null) out.push(t.skills.stateRepoCopy);
     if (s.patch_count > 0 && s.updated_at != null) out.push(t.skills.statePatched(s.patch_count, fmtDate(s.updated_at)));
     for (const id of s.overridden_by) { const o = byId.get(id); if (o) out.push(t.skills.stateOverridden(where(o))); }
-    return <span className="small cell-wrap">{out.join(" / ")}{s.repo_changed && <> / <b className="attention">{t.skills.stateRepoChanged}</b></>}{s.state === "stale" && <> / {stale(s)}</>}</span>;
+    return <span className="small cell-wrap">{out.join(" / ")}{s.state === "stale" && <> / {stale(s)}</>}</span>;
   };
   // 8.4: a repository skill is only "unused"; the user's skills (external ones too) that will be or would be put away
   // stand out; the rest stay grey.
   const left = (s: SkillEntry) => Math.max(0, (curation.data?.archive_days ?? 0) - (s.idle_days ?? 0));
   const stale = (s: SkillEntry) => {
-    if (s.kind === "repo") return <span className="muted">{t.skills.staleRepo}</span>;
+    if (s.kind === "repo" || s.kind === "bundled") return <span className="muted">{t.skills.staleRepo}</span>;
     if (s.kind === "external") return <b className="attention">{t.skills.staleExternal}</b>;
     if (s.locked || s.disabled || s.pinned) return <span className="muted">{t.skills.staleKept}</span>;
-    if (s.kind === "managed") return <span className="muted">{t.skills.staleLeft(left(s))}</span>;
     return <b className="attention">{t.skills.staleLeft(left(s))}</b>;
   };
-  // Headings by who sees the skill (10.1): global, each bot (its own and its managed ones), each project, external.
+  // Headings by who sees the skill (10.1): global, each bot, each project, external, bundled.
   const groups: { key: string; title: string; rows: SkillEntry[] }[] = [];
   const group = (key: string, title: string, s: SkillEntry) => {
     const g = groups.find((x) => x.key === key) ?? groups[groups.push({ key, title, rows: [] }) - 1];
     g.rows.push(s);
   };
-  const order = (s: SkillEntry) => (s.kind === "shared" ? 0 : s.kind === "external" ? 3 : s.scope_kind === "bot" ? 1 : 2);
+  const order = (s: SkillEntry) => (s.kind === "shared" ? 0 : s.kind === "bundled" ? 4 : s.kind === "external" ? 3 : s.scope_kind === "bot" ? 1 : 2);
   for (const s of [...rows].sort((a, b) => order(a) - order(b) || (a.scope_id ?? 0) - (b.scope_id ?? 0))) {
     if (s.kind === "shared") group("shared", t.skills.scopeGlobal, s);
     else if (s.kind === "external") group("external", t.skills.scopeExternal, s);
+    else if (s.kind === "bundled") group("bundled", t.skills.scopeBundled, s);
     else if (s.scope_kind === "bot") group(`bot-${s.scope_id}`, t.skills.groupBot(botName(s.scope_id)), s);
     else group(`project-${s.scope_id}`, t.skills.groupProject(projectName(s.scope_id)), s);
   }
@@ -100,7 +96,7 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
     reload();
   }, ui.error);
   const toMove = async (s: SkillEntry) => {
-    if (await ui.ask(s.kind === "managed" ? t.skills.confirmMakeMine(s.name) : t.skills.confirmMove(s.name))) act(() => api.skillMoveToShared(s.id));
+    if (await ui.ask(t.skills.confirmMove(s.name))) act(() => api.skillMoveToShared(s.id));
   };
   const rename = (s: SkillEntry) => attempt(async () => {
     await api.skillRename(s.id, newName.trim());
@@ -114,11 +110,8 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
       <div className="row">
         <h4 className="grow">{s.name}</h4>
         <button className="ghost small" onClick={() => attempt(() => api.skillOpen(s.id), ui.error)}><Icon name="folder" /> {t.skills.openFolder}</button>
-        {s.repo_hash != null && s.missing_at == null && (
-          <button className="ghost small" onClick={() => act(() => api.skillCopyDrop(s.id))}>{t.skills.dropRepoCopy}</button>
-        )}
-        {(s.kind === "bot" || s.kind === "managed") && s.repo_hash == null && !s.problem && s.missing_at == null && (
-          <button className="ghost small" onClick={() => toMove(s)}>{s.kind === "managed" ? t.skills.makeMine : t.skills.moveToGlobal}</button>
+        {s.kind === "bot" && !s.problem && s.missing_at == null && (
+          <button className="ghost small" onClick={() => toMove(s)}>{t.skills.moveToGlobal}</button>
         )}
       </div>
       <div className="row">
@@ -127,25 +120,16 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
         <label className="check" title={t.skills.switchLockedHint}><input type="checkbox" checked={s.locked} onChange={() => act(() => api.skillSetLocked(s.id, !s.locked))} /> {t.skills.switchLocked}</label>
       </div>
       <p className="muted small mono">{s.dir}</p>
-      {s.kind !== "repo" && s.repo_hash == null && !s.problem && s.missing_at == null && s.state !== "archived" && (
+      {s.kind !== "repo" && s.kind !== "bundled" && !s.problem && s.missing_at == null && s.state !== "archived" && (
         <div className="row">
           <input className="grow mono" aria-label={t.skills.renameTo} placeholder={t.skills.renameTo} value={newName} onChange={(e) => setNewName(e.target.value)} />
           <button className="ghost small" disabled={!newName.trim() || newName.trim() === s.name} onClick={() => rename(s)}>{t.skills.rename}</button>
         </div>
       )}
-      {peek.data && peek.data.aliases.length > 0 && (
-        <p className="small"><b>{t.skills.oldNames}</b>{" "}
-          {peek.data.aliases.map((a) => (
-            <span key={a} className="mono">{a}<button className="ghost small" aria-label={t.skills.forgetOldName(a)} title={t.skills.forgetOldName(a)} onClick={() => act(() => api.skillAliasRemove(s.id, a))}><Icon name="cross-small" /></button> </span>
-          ))}
-        </p>
-      )}
       {peek.data && <div className="md"><pre className="small">{peek.data.text}</pre></div>}
       {peek.data && peek.data.files.length > 0 && (
         <p className="small"><b>{t.skills.files}</b> <span className="mono">{peek.data.files.join(", ")}</span></p>
       )}
-      <h4>{t.skills.history}</h4>
-      <SkillsHistory key={s.id} skillId={s.id} onChanged={reload} onOpenTask={onOpenTask} />
     </div>
   );
 
@@ -185,7 +169,7 @@ function SkillsList({ onOpenTask }: { onOpenTask?: (taskId: number) => void }) {
           <div className="card">
             <h4>{g.title}</h4>
             <Table rows={g.rows} onRow={(s) => { setNewName(""); setOpen(open === s.id ? null : s.id); }} rowClass={(s) => (s.id === open ? "selected" : "")} cols={[
-              { h: t.skills.colName, mono: true, f: (s) => <><b>{s.name}</b>{s.kind === "managed" && <span className="muted small"> {t.skills.managedTag}</span>}</> },
+              { h: t.skills.colName, mono: true, f: (s) => <b>{s.name}</b> },
               { h: t.skills.colDescription, f: (s) => <span className="small cell-wrap">{s.description}</span> },
               { h: t.skills.colReads, num: true, f: (s) => s.read_count },
               { h: t.skills.colLast, mono: true, f: (s) => (s.last_read_at ? fmtDate(s.last_read_at) : "") },
@@ -296,8 +280,8 @@ function SkillsOptions() {
   );
 }
 
-/** Curation (SK-C1 and SK-C2, design-skills 8): the day counts, whether alike skills are merged, the last pass and
- * its result, a dry run and "curate now", and putting back what a pass did. */
+/** Curation (SK-C1, design-skills 8): the day counts, the last pass and its result, a dry run and "curate now",
+ * and putting back what the last pass put away. */
 function Curation() {
   const ui = useUi();
   const curation = useAsync(api.skillsCuration, []);
@@ -319,23 +303,13 @@ function Curation() {
     days.stage({ stale, archive });
     void days.flush();
   };
-  const restorePass = (groupId: string, merged: boolean) => attempt(async () => {
-    // A pass that merged also wrote skills: the history's undo of the whole round puts those back too.
-    if (merged) await api.skillGroupRevert(groupId, false);
-    else {
-      const failed = await api.skillsRestorePass(groupId);
-      if (failed.length) ui.error(t.skills.restoreFailed(failed.map((f) => `${f.name} (${f.error})`).join(", ")));
-    }
+  const restorePass = () => attempt(async () => {
+    const failed = await api.skillsRestorePass();
+    if (failed.length) ui.error(t.skills.restoreFailed(failed.map((f) => `${f.name} (${f.error})`).join(", ")));
     curation.reload();
   }, ui.error);
-  const setMerge = (on: boolean) => attempt(async () => { await api.settingsSet("skills_merge", on); curation.reload(); }, ui.error);
   const changeLine = (c: CurationReport["changes"][number]) =>
-    c.action === "stale" ? t.skills.changeStale(c.name, c.days)
-    : c.action === "merged" ? t.skills.changeMerged(c.name, c.into ?? "", c.to ?? "")
-    : c.action === "rewritten" ? t.skills.changeRewritten(c.name)
-    : c.action === "created" ? t.skills.changeCreated(c.name)
-    : c.reason === "project_removed" ? t.skills.changeProjectRemoved(c.name, c.to ?? "")
-    : t.skills.changeArchived(c.name, c.days, c.to ?? "");
+    c.action === "stale" ? t.skills.changeStale(c.name, c.days) : t.skills.changeArchived(c.name, c.days, c.to ?? "");
   const shownResult = result ?? curation.data?.status.last ?? null;
 
   return (
@@ -351,11 +325,6 @@ function Curation() {
           <label>{t.skills.archiveDays}
             <CommitInput type="number" min={1} value={curation.data.archive_days} parse={whole(1)} onCommit={(n) => saveDays(curation.data!.stale_days, n)} />
           </label>
-          <span className="grow" />
-          <span className="tabs" role="tablist" aria-label={t.skills.mergeLabel}>
-            <button role="tab" aria-selected={curation.data.merge} onClick={() => setMerge(true)}>{t.skills.mergeOn}</button>
-            <button role="tab" aria-selected={!curation.data.merge} onClick={() => setMerge(false)}>{t.skills.mergeOff}</button>
-          </span>
         </div>
       )}
       <div className="row">
@@ -371,24 +340,19 @@ function Curation() {
   );
 }
 
-/** What a pass did, or (a dry run) would do: the changes, the skills alike enough to be asked about (the dry run asks
- * no model, so it stops at these), and putting the pass back. */
-function CurationResult({ r, line, restore }: { r: CurationReport; line: (c: CurationReport["changes"][number]) => string; restore: (groupId: string, merged: boolean) => void }) {
-  const candidates = r.dry_run ? r.candidates ?? [] : [];
-  const merged = r.changes.some((c) => c.action === "merged" || c.action === "rewritten" || c.action === "created");
+/** What a pass did, or (a dry run) would do, and putting back what the pass put away. */
+function CurationResult({ r, line, restore }: { r: CurationReport; line: (c: CurationReport["changes"][number]) => string; restore: () => void }) {
   return (
     <>
       <b>{r.dry_run ? t.skills.dryResult : t.skills.passResult} <span className="muted small">{fmtTime(r.at)}</span></b>
-      {r.changes.length + r.failed.length + candidates.length === 0 && !r.merge_error
+      {r.changes.length + r.failed.length === 0
         ? <p className="muted small">{t.skills.nothingToDo}</p>
         : <ul className="small">
             {r.changes.map((c) => <li key={`c${c.skill_id}${c.action}`}>{line(c)}</li>)}
-            {candidates.map((c) => <li key={`m${c.skills[0].id}`}>{t.skills.mergeCandidate(c.skills.map((s) => s.name).join(", "), c.reasons.map((x) => t.skills.mergeReasons[x] ?? x).join(", "))}</li>)}
             {r.failed.map((f, i) => <li key={`f${i}`}>{t.skills.changeFailed(f.name, f.error)}</li>)}
-            {r.merge_error && <li>{t.skills.mergeFailed(r.merge_error)}</li>}
           </ul>}
-      {!r.dry_run && (merged || r.changes.some((c) => c.action === "archived")) && (
-        <div className="row"><button className="ghost small" onClick={() => restore(r.group_id, merged)}>{merged ? t.skills.undoRound : t.skills.restorePass}</button></div>
+      {!r.dry_run && r.changes.some((c) => c.action === "archived") && (
+        <div className="row"><button className="ghost small" onClick={restore}>{t.skills.restorePass}</button></div>
       )}
     </>
   );

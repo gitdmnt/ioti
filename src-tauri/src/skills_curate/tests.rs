@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::*;
-use crate::skills::{SKILL_FILE, Target};
+use crate::skills::SKILL_FILE;
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 /// 2020-01-10 12:00 UTC (well before the test runs, so a restore's clock is after all activity); activity is put at noon so no time zone moves it to another day.
@@ -57,28 +57,21 @@ impl Env {
         .id
     }
 
-    /// A skill made at `BASE`.
-    fn skill(&self, target: Target, name: &str) -> Skill {
-        let s = skills::create(
-            &self.core,
-            target,
-            skills::Actor::User,
-            name,
-            "Use it",
-            "Body",
-            None,
-        )
-        .unwrap();
-        self.set(s.id, "created_at", BASE);
-        self.get(s.id)
+    /// The global skill directory, or `bot`'s.
+    fn dir(&self, bot: Option<i64>) -> PathBuf {
+        match bot {
+            Some(b) => skills::bot_dir(&self.core.data_dir, b),
+            None => skills::shared_dir(&self.core.data_dir),
+        }
     }
 
-    fn external(&self, name: &str) -> Skill {
-        let d = self.tmp.path().join("claude-skills").join(name);
+    /// A skill put down in `root`, found at `BASE`.
+    fn skill(&self, root: PathBuf, name: &str) -> Skill {
+        let d = root.join(name);
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(
             d.join(SKILL_FILE),
-            format!("---\nname: {name}\ndescription: Outside\n---\nBody\n"),
+            format!("---\nname: {name}\ndescription: Use it\n---\nBody\n"),
         )
         .unwrap();
         skills::sync(&self.core).unwrap();
@@ -139,13 +132,6 @@ impl Env {
             .unwrap();
     }
 
-    fn actions(&self, id: i64) -> Vec<String> {
-        skills::events(&self.core, id)
-            .unwrap()
-            .into_iter()
-            .map(|e| e.action)
-            .collect()
-    }
 }
 
 fn exists(p: &str) -> bool {
@@ -156,7 +142,7 @@ fn exists(p: &str) -> bool {
 fn days_with_tasks_mark_stale_at_20_and_put_away_at_40() {
     let e = env();
     let bot = e.bot("A");
-    let s = e.skill(Target::Shared, "g");
+    let s = e.skill(e.dir(None), "g");
     let origin = s.dir.clone();
     e.tasks_on(bot, 1..=19);
     let r = run_at(&e.core, BASE + 30 * DAY, false).unwrap();
@@ -171,7 +157,6 @@ fn days_with_tasks_mark_stale_at_20_and_put_away_at_40() {
         ("stale", 20)
     );
     assert_eq!(e.get(s.id).state, "stale");
-    assert_eq!(e.actions(s.id)[0], "stale");
     let again = run_at(&e.core, BASE + 61 * DAY, false).unwrap();
     assert!(again.changes.is_empty(), "stale is noted once");
 
@@ -198,10 +183,8 @@ fn days_with_tasks_mark_stale_at_20_and_put_away_at_40() {
     assert_eq!(status.last_at, Some(BASE + 90 * DAY));
     assert_eq!(status.last.unwrap().changes.len(), 1);
 
-    // Undoing the history line puts it back; the clock starts again.
-    let line = skills::events(&e.core, s.id).unwrap().remove(0);
-    assert!(line.action == "archived" && line.revertable);
-    skills::revert(&e.core, line.id, false).unwrap();
+    // Restoring puts it back; the clock starts again.
+    restore(&e.core, s.id).unwrap();
     let back = e.get(s.id);
     assert_eq!(
         (back.state.as_str(), back.dir.as_str()),
@@ -221,7 +204,7 @@ fn days_with_tasks_mark_stale_at_20_and_put_away_at_40() {
 fn a_bot_skill_counts_only_that_bots_tasks_and_a_read_resets_the_clock() {
     let e = env();
     let (a, b) = (e.bot("A"), e.bot("B"));
-    let s = e.skill(Target::Bot(a), "mine");
+    let s = e.skill(e.dir(Some(a)), "mine");
     e.tasks_on(b, 1..=45);
     assert!(
         run_at(&e.core, BASE + 50 * DAY, false)
@@ -239,12 +222,12 @@ fn a_bot_skill_counts_only_that_bots_tasks_and_a_read_resets_the_clock() {
 fn external_locked_pinned_and_disabled_skills_are_never_moved() {
     let e = env();
     let bot = e.bot("A");
-    let ext = e.external("outside");
-    let locked = e.skill(Target::Shared, "locked");
+    let ext = e.skill(e.tmp.path().join("claude-skills"), "outside");
+    let locked = e.skill(e.dir(None), "locked");
     e.set(locked.id, "locked", 1);
-    let pinned = e.skill(Target::Shared, "pinned");
+    let pinned = e.skill(e.dir(None), "pinned");
     e.set(pinned.id, "pinned", 1);
-    let off = e.skill(Target::Shared, "off");
+    let off = e.skill(e.dir(None), "off");
     e.set(off.id, "disabled", 1);
     e.tasks_on(bot, 1..=60);
     let r = run_at(&e.core, BASE + 70 * DAY, false).unwrap();
@@ -263,18 +246,13 @@ fn external_locked_pinned_and_disabled_skills_are_never_moved() {
     for s in [&ext, &locked, &pinned, &off] {
         assert!(exists(&s.dir), "{} stays", s.name);
     }
-    assert!(
-        skills::events(&e.core, ext.id).unwrap()[0]
-            .summary
-            .contains("not put away")
-    );
 }
 
 #[test]
 fn a_dry_run_changes_nothing_and_the_first_idle_pass_only_starts_the_clock() {
     let e = env();
     let bot = e.bot("A");
-    let s = e.skill(Target::Shared, "g");
+    let s = e.skill(e.dir(None), "g");
     e.tasks_on(bot, 1..=45);
     let r = run_at(&e.core, BASE + 50 * DAY, true).unwrap();
     assert!(r.dry_run);
@@ -291,10 +269,10 @@ fn a_dry_run_changes_nothing_and_the_first_idle_pass_only_starts_the_clock() {
         .set_setting(STATUS_KEY, &Status::default())
         .unwrap();
     assert!(due(&e.core, BASE + 50 * DAY).unwrap());
-    assert!(idle_pass(&e.core, BASE + 50 * DAY).unwrap().is_none());
+    assert!(idle(&e.core, BASE + 50 * DAY).unwrap().is_none());
     assert!(!due(&e.core, BASE + 51 * DAY).unwrap());
     assert!(due(&e.core, BASE + 57 * DAY).unwrap());
-    let r = idle_pass(&e.core, BASE + 57 * DAY).unwrap().unwrap();
+    let r = idle(&e.core, BASE + 57 * DAY).unwrap().unwrap();
     assert!(
         r.changes.is_empty(),
         "days before the first look do not count"
@@ -305,8 +283,8 @@ fn a_dry_run_changes_nothing_and_the_first_idle_pass_only_starts_the_clock() {
 fn restoring_refuses_when_the_place_is_taken_and_a_pass_restores_at_once() {
     let e = env();
     let bot = e.bot("A");
-    let a = e.skill(Target::Shared, "a");
-    let b = e.skill(Target::Bot(bot), "b");
+    let a = e.skill(e.dir(None), "a");
+    let b = e.skill(e.dir(Some(bot)), "b");
     e.core.db.set_setting(STALE_DAYS_KEY, &3).unwrap();
     e.core.db.set_setting(ARCHIVE_DAYS_KEY, &5).unwrap();
     e.tasks_on(bot, 1..=5);
@@ -315,20 +293,16 @@ fn restoring_refuses_when_the_place_is_taken_and_a_pass_restores_at_once() {
     assert!(r.changes.iter().all(|c| c.action == "archived"));
 
     // The user made `a` again where it was.
-    skills::create(
-        &e.core,
-        Target::Shared,
-        skills::Actor::User,
-        "a",
-        "Again",
-        "Body",
-        None,
+    std::fs::create_dir_all(&a.dir).unwrap();
+    std::fs::write(
+        Path::new(&a.dir).join(SKILL_FILE),
+        "---\nname: a\ndescription: Again\n---\nBody\n",
     )
     .unwrap();
     let err = restore(&e.core, a.id).unwrap_err().to_string();
     assert!(err.contains("already exists"), "{err}");
 
-    let failed = restore_group(&e.core, &r.group_id).unwrap();
+    let failed = restore_last(&e.core).unwrap();
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].name, "a");
     assert_eq!(e.get(b.id).state, "active");

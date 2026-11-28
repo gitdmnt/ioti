@@ -1,7 +1,6 @@
-//! Skills in the forget scope (design-skills 4.4, 7.5, SK-F1). Automatic skills (`skills-managed/`, `.archive/`
-//! included), stashed skills (`skills-stash/`) and the saved old versions of every skill (`skill-versions/`) are
-//! files made from conversations, and so are `skill_events.summary` and `skill_feedback.note`. A user's own live
-//! skill is never changed here: only its saved versions and its lines in the tables.
+//! Skills in the forget scope (design-skills 4.4, SK-F1): put-away skills (`skills-stash/`) and
+//! `skill_feedback.note`. A skill in use is a plain file the bot or the user changes with their own tools; forget
+//! never changes it.
 
 use std::path::PathBuf;
 
@@ -11,7 +10,7 @@ use super::*;
 use crate::skills;
 
 /// Directories under the data directory whose files the forget agent searches, reads and changes.
-const ROOTS: &[&str] = &["skills-managed", "skills-stash", "skill-versions"];
+const ROOTS: &[&str] = &["skills-stash"];
 /// Larger files are left out of the search (a skill file is a few KB).
 const FILE_MAX_BYTES: u64 = 1 << 20;
 const SEARCH_MAX_FILES: usize = 30;
@@ -22,14 +21,14 @@ const SKILL_SCOPE: &str = "(?1 IS NULL OR s.scope_kind = 'all' OR (s.scope_kind 
      OR (s.scope_kind = 'project' AND s.scope_id IN (SELECT id FROM projects WHERE bot_id = ?1)))";
 
 /// Lines made from conversations, as (table, column); each row has a `skill_id` and is addressed by rowid.
-const LINES: &[(&str, &str)] = &[("skill_events", "summary"), ("skill_feedback", "note")];
+const LINES: &[(&str, &str)] = &[("skill_feedback", "note")];
 
 pub(super) fn line_column(table: &str) -> anyhow::Result<&'static str> {
     LINES
         .iter()
         .find(|(t, _)| *t == table)
         .map(|(_, col)| *col)
-        .ok_or_else(|| anyhow!("table must be skill_events or skill_feedback"))
+        .ok_or_else(|| anyhow!("table must be skill_feedback"))
 }
 
 fn rel_of(data_dir: &Path, path: &Path) -> String {
@@ -59,41 +58,19 @@ fn files(data_dir: &Path) -> Vec<String> {
     out
 }
 
-/// Whose a file is, from its path: stashed skills and saved versions are filed by skill id; an automatic skill is
-/// found by its directory, and its scope is in the path (`skills-managed/[.archive/]bot-<id>/<name>/...`).
+/// Whose a file is, from its path: stashed skills are filed by skill id.
 struct Owner {
     skill: Option<i64>,
-    scope: Option<(&'static str, i64)>,
 }
 
-fn owner(c: &Connection, data_dir: &Path, rel: &str) -> anyhow::Result<Owner> {
+fn owner(rel: &str) -> Owner {
     let parts: Vec<&str> = rel.split('/').collect();
-    let mut o = Owner {
-        skill: None,
-        scope: None,
-    };
-    match parts.as_slice() {
-        ["skills-stash" | "skill-versions", id, ..] => o.skill = id.parse().ok(),
-        ["skills-managed", rest @ ..] => {
-            let rest = rest.strip_prefix(&[".archive"][..]).unwrap_or(rest);
-            o.scope = rest.first().and_then(|d| {
-                let id = |p: &str| d.strip_prefix(p)?.parse::<i64>().ok();
-                id("bot-")
-                    .map(|i| ("bot", i))
-                    .or_else(|| id("project-").map(|i| ("project", i)))
-            });
-            o.skill = c
-                .query_row(
-                    "SELECT id FROM skills WHERE substr(?1, 1, length(dir) + 1) = dir || '/' \
-                     ORDER BY length(dir) DESC LIMIT 1",
-                    [data_dir.join(rel).to_string_lossy()],
-                    |r| r.get(0),
-                )
-                .optional()?;
-        }
-        _ => {}
+    Owner {
+        skill: match parts.as_slice() {
+            ["skills-stash", id, ..] => id.parse().ok(),
+            _ => None,
+        },
     }
-    Ok(o)
 }
 
 fn in_scope(c: &Connection, bot: Option<i64>, o: &Owner) -> anyhow::Result<bool> {
@@ -111,20 +88,9 @@ fn in_scope(c: &Connection, bot: Option<i64>, o: &Owner) -> anyhow::Result<bool>
     {
         return Ok(ok);
     }
-    Ok(match o.scope {
-        Some(("bot", id)) => id == bot,
-        Some((_, id)) => c
-            .query_row(
-                "SELECT 1 FROM projects WHERE id = ?1 AND bot_id = ?2",
-                params![id, bot],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some(),
-        // ponytail: a file with no known owner (a skill row gone, curator copies later) is searched only by the
-        // all-bots forget; a bot's forget cannot tell whether it is the bot's.
-        None => false,
-    })
+    // ponytail: a file with no known owner (its skill row gone) is searched only by the all-bots forget; a bot's
+    // forget cannot tell whether it is the bot's.
+    Ok(false)
 }
 
 /// A file the job may read and change: under a root, not reached through a link, in scope.
@@ -138,7 +104,7 @@ pub(super) fn check_file(
     let missing = || anyhow!("skill file {rel} not found");
     let root = rel.split('/').next().unwrap_or_default();
     if !ROOTS.contains(&root) {
-        bail!("skill file paths start with skills-managed/, skills-stash/ or skill-versions/");
+        bail!("skill file paths start with skills-stash/");
     }
     let path = data_dir.join(rel);
     let meta = std::fs::symlink_metadata(&path).map_err(|_| missing())?;
@@ -146,24 +112,15 @@ pub(super) fn check_file(
     let real = std::fs::canonicalize(&path)?;
     let base = std::fs::canonicalize(data_dir.join(root))?;
     ensure!(real.starts_with(base), missing());
-    ensure!(in_scope(c, bot, &owner(c, data_dir, rel)?)?, missing());
+    ensure!(in_scope(c, bot, &owner(rel))?, missing());
     Ok(path)
 }
 
-/// The skill whose own `SKILL.md` this is (at its directory, or stashed), not a saved version.
-fn current_skill_md(c: &Connection, data_dir: &Path, rel: &str) -> anyhow::Result<Option<i64>> {
+/// The stashed skill whose own `SKILL.md` this is.
+fn current_skill_md(c: &Connection, rel: &str) -> anyhow::Result<Option<i64>> {
     let parts: Vec<&str> = rel.split('/').collect();
     let id: Option<i64> = match parts.as_slice() {
         ["skills-stash", id, _, f] if *f == skills::SKILL_FILE => id.parse().ok(),
-        ["skills-managed", .., f] if *f == skills::SKILL_FILE => {
-            let dir = data_dir.join(rel);
-            c.query_row(
-                "SELECT id FROM skills WHERE dir = ?1",
-                [dir.parent().unwrap_or(&dir).to_string_lossy()],
-                |r| r.get(0),
-            )
-            .optional()?
-        }
         _ => None,
     };
     Ok(match id {
@@ -172,26 +129,19 @@ fn current_skill_md(c: &Connection, data_dir: &Path, rel: &str) -> anyhow::Resul
     })
 }
 
-/// Where a skill keeps anything: its directory when it is automatic (`dir` follows it into `.archive/`), its
-/// stash and its saved versions.
+/// Where a put-away skill is kept: its stash.
 fn skill_dirs(data_dir: &Path, s: &skills::Skill) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let dir = PathBuf::from(&s.dir);
-    if s.kind == skills::Kind::Managed && dir.starts_with(skills::managed_dir(data_dir)) {
-        out.push(dir);
-    }
-    out.push(skills::stash_dir(data_dir).join(s.id.to_string()));
-    out.push(skills::versions_dir(data_dir).join(s.id.to_string()));
+    let mut out = vec![skills::stash_dir(data_dir).join(s.id.to_string())];
     out.retain(|d| d.exists());
     out
 }
 
-/// Taken out of use: archived (SK-C1 moves it and points `dir` there) or gone after undoing its creation.
+/// Taken out of use: archived (SK-C1 moves it and points `dir` there).
 fn put_away(s: &skills::Skill) -> bool {
-    s.state == "archived" || s.missing_at.is_some()
+    s.state == "archived"
 }
 
-/// A skill `delete_skill` may remove: an automatic one, or a user's skill that is put away in `skills-stash/`.
+/// A skill `delete_skill` may remove: one put away in `skills-stash/`.
 pub(super) fn deletable(
     c: &Connection,
     data_dir: &Path,
@@ -211,8 +161,8 @@ pub(super) fn deletable(
         .ok_or_else(|| anyhow!("skill {id} not found"))?;
     let stashed = put_away(&s) && skills::stash_dir(data_dir).join(s.id.to_string()).is_dir();
     ensure!(
-        s.kind == skills::Kind::Managed || stashed,
-        "skill {id} is the user's own skill; forget changes only its saved versions (skill-versions/) and its history lines"
+        stashed,
+        "skill {id} is in use; forget changes only put-away skills and the feedback lines"
     );
     Ok(s)
 }
@@ -220,11 +170,10 @@ pub(super) fn deletable(
 /// A new text for a skill's own `SKILL.md` must still load as that skill.
 pub(super) fn check_rewrite(
     c: &Connection,
-    data_dir: &Path,
     rel: &str,
     text: &str,
 ) -> anyhow::Result<()> {
-    let Some(id) = current_skill_md(c, data_dir, rel)? else {
+    let Some(id) = current_skill_md(c, rel)? else {
         return Ok(());
     };
     let name = skills::get(c, id)?.map(|s| s.name).unwrap_or_default();
@@ -239,9 +188,9 @@ pub(super) fn check_rewrite(
     Ok(())
 }
 
-pub(super) fn check_delete_file(c: &Connection, data_dir: &Path, rel: &str) -> anyhow::Result<()> {
+pub(super) fn check_delete_file(c: &Connection, rel: &str) -> anyhow::Result<()> {
     ensure!(
-        current_skill_md(c, data_dir, rel)?.is_none(),
+        current_skill_md(c, rel)?.is_none(),
         "{rel} is the skill's own SKILL.md: use delete_skill for the whole skill, or rewrite_skill_file"
     );
     Ok(())
@@ -358,7 +307,7 @@ pub(super) fn search(
             .filter(|(_, l)| l.to_lowercase().contains(&needle))
             .map(|(n, l)| format!("  {}: {}", n + 1, clip(l, 200)))
             .collect();
-        if hits.is_empty() || !in_scope(c, bot, &owner(c, data_dir, &rel)?)? {
+        if hits.is_empty() || !in_scope(c, bot, &owner(&rel))? {
             continue;
         }
         found += 1;
@@ -428,7 +377,7 @@ pub(super) fn apply_items(
         };
         files.dirs.extend(skill_dirs(data_dir, &s));
         listing_threads(tx, &s.scope_kind, s.scope_id, threads)?;
-        // skill_events, skill_versions, skill_reads and skill_feedback go with the row.
+        // skill_reads and skill_feedback go with the row.
         changed += tx.execute("DELETE FROM skills WHERE id = ?1", [id])? as i64;
     }
     for item in items {
@@ -449,7 +398,7 @@ pub(super) fn apply_items(
                 }
                 let new = match item {
                     PlanItem::RewriteSkillFile { text, .. } => {
-                        if let Some(id) = current_skill_md(tx, data_dir, path)? {
+                        if let Some(id) = current_skill_md(tx, path)? {
                             let description = skills::parse_frontmatter(text)
                                 .map(|(fm, _)| skills::listed_description(&fm))
                                 .unwrap_or_default();

@@ -1,12 +1,13 @@
 //! Skills: the list with a rescan, the user's switches (disable, pin, lock), new skills (global or one bot's),
-//! moving a bot's or a managed skill to the global directory, the external directories; curation (stale and put
-//! away skills, restoring them); the history with its diffs and undo, deleting a put away skill for good, and the
-//! settings tab's review numbers and per-project switch.
+//! moving a bot's skill to the global directory, renaming, the external directories; curation (stale and put
+//! away skills, restoring them), deleting a put away skill for good, and the settings tab's review numbers and
+//! per-project switch. A new or moved skill is a plain directory the next scan finds (design-skills 4.3).
 
-use crate::skills::{
-    self, Actor, Entry, Event, ExternalDir, FileDiff, ListSize, Peek, ProjectSwitch, ReviewStats,
-    Target,
-};
+use std::path::Path;
+
+use anyhow::{bail, ensure};
+
+use crate::skills::{self, Entry, ExternalDir, ListSize, Peek, ProjectSwitch, ReviewStats};
 use crate::skills_curate;
 use serde::Serialize;
 use tauri::{AppHandle, State};
@@ -27,13 +28,11 @@ pub fn skills_list(state: State<'_, AppState>) -> Res<Vec<Entry>> {
     Ok(out)
 }
 
-/// What the curation card shows: the two thresholds, the merge switch and the last pass.
+/// What the curation card shows: the two thresholds and the last pass.
 #[derive(serde::Serialize)]
 pub struct CurationInfo {
     stale_days: i64,
     archive_days: i64,
-    /// Merging alike skills is on (design-skills 8.3).
-    merge: bool,
     status: skills_curate::Status,
 }
 
@@ -43,7 +42,6 @@ pub fn skills_curation(state: State<'_, AppState>) -> Res<CurationInfo> {
     Ok(CurationInfo {
         stale_days,
         archive_days,
-        merge: skills_curate::merge::enabled(&state.core)?,
         status: skills_curate::status(&state.core)?,
     })
 }
@@ -65,11 +63,8 @@ pub fn skills_curation_set_days(
 
 /// "Curate now", or with `dry_run` only what it would do.
 #[tauri::command]
-pub async fn skills_curate_now(
-    state: State<'_, AppState>,
-    dry_run: bool,
-) -> Res<skills_curate::Report> {
-    Ok(skills_curate::run(&state.core, dry_run).await?)
+pub fn skills_curate_now(state: State<'_, AppState>, dry_run: bool) -> Res<skills_curate::Report> {
+    Ok(skills_curate::run(&state.core, dry_run)?)
 }
 
 /// Puts a skill that was put away back where it was.
@@ -79,13 +74,10 @@ pub fn skill_restore(state: State<'_, AppState>, id: i64) -> Res<()> {
     Ok(())
 }
 
-/// Puts back everything one pass put away; returns what could not go back, with why.
+/// Puts back everything the last pass put away; returns what could not go back, with why.
 #[tauri::command]
-pub fn skills_restore_pass(
-    state: State<'_, AppState>,
-    group_id: String,
-) -> Res<Vec<skills_curate::Failed>> {
-    Ok(skills_curate::restore_group(&state.core, &group_id)?)
+pub fn skills_restore_pass(state: State<'_, AppState>) -> Res<Vec<skills_curate::Failed>> {
+    Ok(skills_curate::restore_last(&state.core)?)
 }
 
 /// The slash command candidates of a bot's conversation, or of a task's (`task_id`: skills only).
@@ -121,7 +113,7 @@ pub fn skill_set_pinned(state: State<'_, AppState>, id: i64, pinned: bool) -> Re
     Ok(skills::set_pinned(&state.core, id, pinned)?)
 }
 
-/// The lock (design-skills 7.4) is set only here: no tool and no automatic process changes it.
+/// The lock (design-skills 7.4: never put away automatically) is set only here.
 #[tauri::command]
 pub fn skill_set_locked(state: State<'_, AppState>, id: i64, locked: bool) -> Res<()> {
     Ok(skills::set_locked(&state.core, id, locked)?)
@@ -185,7 +177,8 @@ pub fn skills_set_lock_new_external(state: State<'_, AppState>, on: bool) -> Res
         .set_setting(skills::LOCK_NEW_EXTERNAL_KEY, &on)?)
 }
 
-/// `bot_id` None = a global skill (every bot), Some = that bot's own.
+/// `bot_id` None = a global skill (every bot), Some = that bot's own: `<dir>/<name>/SKILL.md` with its
+/// frontmatter, which the scan then checks like any other.
 #[tauri::command]
 pub fn skill_create(
     state: State<'_, AppState>,
@@ -194,47 +187,73 @@ pub fn skill_create(
     description: String,
     body: String,
 ) -> Res<()> {
-    let target = bot_id.map_or(Target::Shared, Target::Bot);
-    skills::create(
-        &state.core,
-        target,
-        Actor::User,
-        &name,
-        &description,
-        &body,
-        None,
+    Ok(create(&state.core, bot_id, &name, &description, &body)?)
+}
+
+fn create(
+    core: &ioti_core::Core,
+    bot_id: Option<i64>,
+    name: &str,
+    description: &str,
+    body: &str,
+) -> anyhow::Result<()> {
+    let name = name.trim();
+    ensure!(
+        skills::valid_name(name),
+        "a name is lowercase letters, digits and hyphens, up to 64"
+    );
+    let description = skills::sanitize_description(description);
+    ensure!(!description.is_empty(), "a skill needs a description");
+    let root = match bot_id {
+        Some(id) => skills::bot_dir(&core.data_dir, id),
+        None => skills::shared_dir(&core.data_dir),
+    };
+    let dir = root.join(name);
+    ensure!(
+        std::fs::symlink_metadata(&dir).is_err(),
+        "{} already exists",
+        dir.display()
+    );
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join(skills::SKILL_FILE),
+        format!("---\nname: {name}\ndescription: {description}\n---\n\n{}\n", body.trim_end()),
     )?;
+    skills::sync(core)?;
     Ok(())
 }
 
+/// Moves a bot's skill to the global directory; the scan carries its row (switches, reads) to the new place.
 #[tauri::command]
 pub fn skill_move_to_shared(state: State<'_, AppState>, id: i64) -> Res<()> {
-    skills::move_to_shared(&state.core, id)?;
+    Ok(move_to_shared(&state.core, id)?)
+}
+
+fn move_to_shared(core: &ioti_core::Core, id: i64) -> anyhow::Result<()> {
+    let s = core
+        .db
+        .with(|c| skills::get(c, id))?
+        .ok_or_else(|| anyhow::anyhow!("no skill #{id}"))?;
+    if s.kind != skills::Kind::Bot || s.state == "archived" || s.missing_at.is_some() {
+        bail!("only a bot's skill on disk moves to the global directory");
+    }
+    let from = Path::new(&s.dir);
+    ensure!(
+        !std::fs::symlink_metadata(from).is_ok_and(|m| m.file_type().is_symlink()),
+        "`{}` is a link; links are not moved",
+        s.name
+    );
+    let root = skills::shared_dir(&core.data_dir);
+    let to = root.join(&s.name);
+    ensure!(
+        std::fs::symlink_metadata(&to).is_err(),
+        "{} already exists",
+        to.display()
+    );
+    std::fs::create_dir_all(&root)?;
+    std::fs::rename(from, &to)?;
+    skills::sync(core)?;
     Ok(())
-}
-
-/// The history, newest first: every skill's, or one skill's (`skill_id`).
-#[tauri::command]
-pub fn skills_history(state: State<'_, AppState>, skill_id: Option<i64>) -> Res<Vec<Event>> {
-    skills::sync(&state.core)?;
-    Ok(skills::feed(&state.core, skill_id, skills::FEED_LIMIT)?)
-}
-
-/// The user opened a history line (it loses its "not seen yet" mark).
-#[tauri::command]
-pub fn skill_event_open(state: State<'_, AppState>, event_id: i64) -> Res<()> {
-    Ok(skills::open_event(&state.core, event_id)?)
-}
-
-#[tauri::command]
-pub fn skill_event_diff(state: State<'_, AppState>, event_id: i64) -> Res<Vec<FileDiff>> {
-    Ok(skills::diff(&state.core, event_id)?)
-}
-
-/// Puts back every change of a group (a curator round). `force` as for `skill_event_revert`.
-#[tauri::command]
-pub fn skill_group_revert(state: State<'_, AppState>, group_id: String, force: bool) -> Res<()> {
-    Ok(skills::revert_group(&state.core, &group_id, force)?)
 }
 
 /// Deletes an archived skill for good (K9): the only place this happens.
@@ -259,21 +278,6 @@ pub fn skill_project_set_autofix(state: State<'_, AppState>, project_id: i64, on
     Ok(skills::set_repo_autofix(&state.core, project_id, on)?)
 }
 
-/// Puts back what one write changed. `force` confirms that the files were changed again after that write.
-#[tauri::command]
-pub fn skill_event_revert(state: State<'_, AppState>, event_id: i64, force: bool) -> Res<()> {
-    skills::revert(&state.core, event_id, force)?;
-    Ok(())
-}
-
-/// The user puts a project's copy of its repository's skill away, so the repository's own is read again
-/// (design-skills 7.7).
-#[tauri::command]
-pub fn skill_copy_drop(state: State<'_, AppState>, id: i64) -> Res<()> {
-    skills::drop_repo_copy(&state.core, id)?;
-    Ok(())
-}
-
 /// The user renames a skill (design-skills 7.8): directory, frontmatter and the places other skills name it.
 #[tauri::command]
 pub fn skill_rename(state: State<'_, AppState>, id: i64, name: String) -> Res<()> {
@@ -284,12 +288,6 @@ pub fn skill_rename(state: State<'_, AppState>, id: i64, name: String) -> Res<()
         .ok_or_else(|| anyhow::anyhow!("no skill #{id}"))?;
     skills::rename(core, skills::Actor::User, &skill, &name)?;
     Ok(())
-}
-
-/// The user frees a name the skill had before: `skill` no longer finds it under that name.
-#[tauri::command]
-pub fn skill_alias_remove(state: State<'_, AppState>, id: i64, alias: String) -> Res<()> {
-    Ok(skills::remove_alias(&state.core, id, &alias)?)
 }
 
 /// Opens the global skills directory in Finder (made first if it is missing). Returns its path.

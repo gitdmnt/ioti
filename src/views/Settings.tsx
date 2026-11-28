@@ -28,7 +28,7 @@ const TAB_ICON: Record<(typeof TABS)[number], string> = {
 type Tab = (typeof TABS)[number];
 
 /** `onProjectsChanged`: a project was added, edited or deleted here (the shell's project list reloads). */
-export function SettingsView({ onProjectsChanged, onOpenTask }: { onProjectsChanged?: () => void; onOpenTask?: (taskId: number) => void }) {
+export function SettingsView({ onProjectsChanged }: { onProjectsChanged?: () => void }) {
   const [tab, setTab] = useState<Tab>("providers");
   return (
     <div className="settings-view">
@@ -43,7 +43,7 @@ export function SettingsView({ onProjectsChanged, onOpenTask }: { onProjectsChan
         {tab === "notifications" && <Notifications />}
         {tab === "projects" && <ProjectsSettings onChanged={onProjectsChanged} />}
         {tab === "mcp" && <McpSettings />}
-        {tab === "skills" && <SkillsSettings onOpenTask={onOpenTask} />}
+        {tab === "skills" && <SkillsSettings />}
         {tab === "budgets & tasks" && <BudgetsTasks />}
         {tab === "telemetry" && <Telemetry />}
         {tab === "appearance" && <Appearance />}

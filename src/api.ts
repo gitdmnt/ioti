@@ -288,19 +288,9 @@ export type SlashDone =
   | { kind: "nothing_to_compact" }
   | { kind: "consolidated"; report: ConsolidateReport }
   | { kind: "open"; builtin: SlashBuiltin };
-export type SkillKind = "repo" | "bot" | "shared" | "external" | "managed";
+export type SkillKind = "repo" | "bot" | "shared" | "external" | "bundled";
 /** One `skills` row (`core_lib::skills::Entry`). `shadowed_by`: a stronger skill of the same name hides it from everyone;
  * `overridden_by`: stronger ones hide it only from the bots or projects they belong to. */
-/** One line of the skills history (`core_lib::skills::Event`). `name` is the name at the time (before, for `renamed`);
- * `moved_from`: where a move took the skill from; `kept_in`: where an archived skill is kept now. */
-export interface SkillEvent {
-  id: number; ts: number; skill_id: number; name: string; name_now: string | null; kind: SkillKind; scope_kind: "project" | "bot" | "all";
-  scope_id: number | null; action: string; actor: "review" | "curator" | "user" | "bot"; task_id: number | null; group_id: string | null;
-  summary: string; unread: boolean; files: string[]; moved_from: string | null; kept_in: string | null; revertable: boolean; changed_since: boolean;
-}
-/** One file of a history line (`core_lib::skills::FileDiff`): unified diffs; `change` null = the text is no longer kept,
- * `since` = the file changed again after that line (what it left to now). */
-export interface SkillFileDiff { rel: string; change: string | null; since: string | null }
 /** `reviews` and `cost_usd` null: no review was ever recorded (nothing to report, not zero). */
 export interface SkillReviewStats { since: number; tasks_done: number; reviews: number | null; cost_usd: number | null; cost_unknown_count?: number; cost_known_count?: number }
 export interface SkillProjectSwitch { id: number; name: string; repo_autofix: boolean }
@@ -312,17 +302,13 @@ export interface SkillEntry {
   pinned: boolean; archived_at: number | null; archive_reason: string | null; origin_dir: string | null;
   /** Days a task ran where the skill is seen since it was last read (design-skills 8.2); null when the clock does not run. */
   idle_days: number | null;
-  /** A project's copy of its repository's skill (design-skills 7.7): that skill's hash when copied; `repo_changed`: it changed since. */
-  repo_hash: string | null; repo_changed: boolean;
 }
-/** One skill a curation pass marked stale, put away, merged into another or wrote as the one merged into (`core_lib::skills_curate::Change`). */
-export interface CurationChange { skill_id: number; name: string; kind: SkillKind; action: "stale" | "archived" | "merged" | "rewritten" | "created"; days: number; reason: string | null; to: string | null; into: string | null }
+/** One skill a curation pass marked stale or put away (`core_lib::skills_curate::Change`). */
+export interface CurationChange { skill_id: number; name: string; kind: SkillKind; action: "stale" | "archived"; days: number; reason: string | null; to: string | null }
 export interface CurationFailed { skill_id: number; name: string; error: string }
-/** Skills of one place alike enough to ask a model whether they are one (`core_lib::skills_curate::merge::Candidate`). */
-export interface MergeCandidate { kind: SkillKind; scope_kind: string; scope_id: number | null; skills: { id: number; name: string }[]; reasons: string[] }
-export interface CurationReport { at: number; dry_run: boolean; group_id: string; changes: CurationChange[]; failed: CurationFailed[]; candidates?: MergeCandidate[]; merge_error?: string | null }
+export interface CurationReport { at: number; dry_run: boolean; changes: CurationChange[]; failed: CurationFailed[] }
 export interface Curation {
-  stale_days: number; archive_days: number; merge: boolean;
+  stale_days: number; archive_days: number;
   status: { first_at: number | null; last_at: number | null; last: CurationReport | null };
 }
 /** An external skill directory offered in the skills tab (`core_lib::skills::ExternalDir`). */
@@ -463,42 +449,31 @@ export const api = {
   skillsList: () => invoke<SkillEntry[]>("skills_list"),
   skillSetDisabled: (id: number, disabled: boolean) => invoke<void>("skill_set_disabled", { id, disabled }),
   skillSetPinned: (id: number, pinned: boolean) => invoke<void>("skill_set_pinned", { id, pinned }),
-  /** The lock (design-skills 7.4): no automatic write and no bot's skill_manage. Only set here. */
+  /** The lock (design-skills 7.4): never put away automatically. Only set here. */
   skillSetLocked: (id: number, locked: boolean) => invoke<void>("skill_set_locked", { id, locked }),
   /** SKILL.md as it is and the other files; not counted as a read. */
-  skillPeek: (id: number) => invoke<{ text: string; files: string[]; aliases: string[] }>("skill_peek", { id }),
-  /** Renames a skill (design-skills 7.8): its directory, its frontmatter and what other skills call it; the old name keeps leading to it. */
+  skillPeek: (id: number) => invoke<{ text: string; files: string[] }>("skill_peek", { id }),
+  /** Renames a skill (design-skills 7.8): its directory, its frontmatter and what other skills call it. */
   skillRename: (id: number, name: string) => invoke<void>("skill_rename", { id, name }),
-  /** Puts a project's copy of its repository's skill away: the repository's own is read again. */
-  skillCopyDrop: (id: number) => invoke<void>("skill_copy_drop", { id }),
-  /** Frees a name the skill had before. */
-  skillAliasRemove: (id: number, alias: string) => invoke<void>("skill_alias_remove", { id, alias }),
   skillOpen: (id: number) => invoke<void>("skill_open", { id }),
   skillsSettings: () => invoke<SkillsSettings>("skills_settings"),
   skillsSetExternal: (path: string, on: boolean) => invoke<void>("skills_set_external", { path, on }),
   skillsSetLockNewExternal: (on: boolean) => invoke<void>("skills_set_lock_new_external", { on }),
   /** `botId` null = a global skill, every bot sees it; otherwise that bot's own. */
   skillCreate: (botId: number | null, name: string, description: string, body: string) => invoke<void>("skill_create", { botId, name, description, body }),
-  /** The history, newest first: every skill's, or one skill's. */
-  skillsHistory: (skillId: number | null) => invoke<SkillEvent[]>("skills_history", { skillId }),
-  skillEventOpen: (eventId: number) => invoke<void>("skill_event_open", { eventId }),
-  skillEventDiff: (eventId: number) => invoke<SkillFileDiff[]>("skill_event_diff", { eventId }),
-  skillGroupRevert: (groupId: string, force: boolean) => invoke<void>("skill_group_revert", { groupId, force }),
   /** Deletes an archived skill for good. */
   skillPurge: (id: number) => invoke<void>("skill_purge", { id }),
   skillsReviewStats: () => invoke<SkillReviewStats>("skills_review_stats"),
   skillsProjectSwitches: () => invoke<SkillProjectSwitch[]>("skills_project_switches"),
   skillProjectSetAutofix: (projectId: number, on: boolean) => invoke<void>("skill_project_set_autofix", { projectId, on }),
-  /** Puts back what one write changed; `force` confirms the files were changed again after that write. */
-  skillEventRevert: (eventId: number, force: boolean) => invoke<void>("skill_event_revert", { eventId, force }),
   skillMoveToShared: (id: number) => invoke<void>("skill_move_to_shared", { id }),
   skillsCuration: () => invoke<Curation>("skills_curation"),
   skillsCurationSetDays: (staleDays: number, archiveDays: number) => invoke<void>("skills_curation_set_days", { staleDays, archiveDays }),
   /** "Curate now"; `dryRun` only reports what it would do. */
   skillsCurateNow: (dryRun: boolean) => invoke<CurationReport>("skills_curate_now", { dryRun }),
   skillRestore: (id: number) => invoke<void>("skill_restore", { id }),
-  /** Restores everything one pass put away; returns what could not go back. */
-  skillsRestorePass: (groupId: string) => invoke<CurationFailed[]>("skills_restore_pass", { groupId }),
+  /** Restores everything the last pass put away; returns what could not go back. */
+  skillsRestorePass: () => invoke<CurationFailed[]>("skills_restore_pass"),
   /** Opens the global skills directory in Finder (made if missing) and returns its path. */
   skillsOpenGlobal: () => invoke<string>("skills_open_global"),
 

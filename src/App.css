@@ -559,16 +559,6 @@ select[multiple] { min-height: 92px; padding: var(--s1); }
 /* ---------- skills ---------- */
 /* The band of the user's skills soon put away (8.4): the attention fill with a full thin edge. */
 .card.skills-band { background: var(--now-soft); box-shadow: inset 0 0 0 1px var(--now-line); border-radius: var(--r2); padding: var(--s3); display: grid; gap: var(--s2); }
-.skill-history td:nth-child(3), .skill-history td:last-child { white-space: normal; }
-.skill-history tr.open > td { background: var(--sel); }
-.skill-history tr.round > td { background: var(--fill); padding-top: var(--s1); padding-bottom: var(--s1); }
-.skill-history tr.detail > td { white-space: normal; padding: var(--s3) var(--s3) var(--s4); }
-.skill-event { display: grid; gap: var(--s2); min-width: 0; }
-.skill-event .diff { border-radius: var(--r2); background: var(--fill); overflow-x: auto; }
-.skill-event .diff pre { margin: 0; }
-.skill-moves { display: grid; grid-template-columns: max-content 1fr; gap: var(--s1) var(--s3); margin: 0; }
-.skill-moves dt { color: var(--muted); }
-.skill-moves dd { margin: 0; word-break: break-all; }
 
 /* ---------- forget ---------- */
 .forget-body { display: flex; gap: var(--s4); padding: 0 var(--s5) var(--s5); min-height: 0; }

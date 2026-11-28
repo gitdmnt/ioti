@@ -135,9 +135,9 @@ impl TurnHooks for App {
         })
     }
 
-    /// The idle skill curation pass (`skills_curate`, design-skills 8.1) when it is due. Merging asks this bot's model
-    /// once, and only when skills are alike (8.3). It writes no prompt section: skills that went or changed are told
-    /// at the next turn (`skills::notice`), so the prefix stays as it is.
+    /// The idle skill curation pass (`skills_curate`, design-skills 8.1) when it is due, in a bot's serial slot. It
+    /// writes no prompt section: skills that went or changed are told at the next turn (`skills::notice`), so the
+    /// prefix stays as it is.
     fn between_turns<'a>(&'a self, core: &'a Arc<Core>, thread_id: i64) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             let now = now_ms();
@@ -146,13 +146,13 @@ impl TurnHooks for App {
                 Ok(false) => return,
                 Err(e) => return tracing::warn!("skill curation: {e:#}"),
             }
-            let Ok(Some(conv)) = bots::conversation(core, thread_id) else {
+            let Ok(Some(_)) = bots::conversation(core, thread_id) else {
                 return;
             };
             if CURATING.swap(true, Ordering::SeqCst) {
                 return;
             }
-            match skills_curate::idle(core, conv.bot_id, now).await {
+            match skills_curate::idle(core, now) {
                 Ok(Some(r)) if !r.changes.is_empty() || !r.failed.is_empty() => tracing::info!(
                     "skill curation: {} changes, {} failed",
                     r.changes.len(),

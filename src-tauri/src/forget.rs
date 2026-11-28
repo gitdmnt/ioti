@@ -91,7 +91,6 @@ const RESIDUAL_KINDS: &[&str] = &[
     "tool_output",
     "skill",
     "skill_file",
-    "skill_events",
     "skill_feedback",
     "speaker",
 ];
@@ -99,8 +98,8 @@ const RESIDUAL_KINDS: &[&str] = &[
 const SEARCH_PROMPT: &str = "You are the forget agent. The user wants something permanently erased from an assistant's \
 memories and history. Find every place the target appears or is implied: memories, conversation events, \
 sub-agent task titles and notes, project hooks (name and command), the report queue (task reports with their decisions), answer forms (questions put to the user and the answers), tool \
-output files referenced by events, and skills: automatic and stashed skills, saved old versions of skills, and the \
-skill history and feedback lines (search_skills), and the names of the people who spoke to the assistant in its \
+output files referenced by events, and skills: put-away skills and the skill feedback lines (search_skills), and \
+the names of the people who spoke to the assistant in its \
 places (search_speakers). search_memories and search_events find any of the query's \
 words (Japanese needs no spaces); try names, synonyms and related terms. Read candidates before proposing. Delete items that \
 are entirely about the target; rewrite items that mix the target with other useful information so the target is gone \
@@ -111,8 +110,8 @@ one-line summary that does not repeat the forgotten content.";
 
 const VERIFY_PROMPT: &str = "You verify that a forget operation succeeded. Search thoroughly for anything that still \
 contains or implies the target: memories, conversation events, task titles and notes, project hooks, the report \
-queue, answer forms, referenced tool output files, and skills (search_skills: automatic and stashed skills, saved \
-old versions, history and feedback lines), and speaker names (search_speakers). \
+queue, answer forms, referenced tool output files, and skills (search_skills: put-away skills and feedback lines), \
+and speaker names (search_speakers). \
 search_memories and search_events find any of the query's words (Japanese needs no spaces); try names, synonyms and \
 related terms. Call report_residual once for every remaining item. Never repeat the forgotten content. When done, reply DONE.";
 
@@ -134,7 +133,7 @@ pub struct Job {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Residual {
-    /// memory|event|task|hook|report|form|tool_output|skill|skill_file|skill_events|skill_feedback|speaker
+    /// memory|event|task|hook|report|form|tool_output|skill|skill_file|skill_feedback|speaker
     pub kind: String,
     #[serde(default)]
     pub id: Option<i64>,
@@ -158,7 +157,7 @@ pub struct Audit {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PreviewItem {
     pub op: String,
-    /// memory|event|task|hook|report|form|tool_output|skill|skill_file|skill_events|skill_feedback|speaker
+    /// memory|event|task|hook|report|form|tool_output|skill|skill_file|skill_feedback|speaker
     pub kind: String,
     pub id: Option<i64>,
     pub path: Option<String>,
@@ -666,12 +665,12 @@ enum PlanItem {
         id: i64,
         reason: String,
     },
-    /// An automatic or stashed skill with all it keeps: directory, stash, saved versions and its rows.
+    /// A put-away skill with all it keeps: its stashed directory and its rows.
     DeleteSkill {
         id: i64,
         reason: String,
     },
-    /// A file under skills-managed/, skills-stash/ or skill-versions/ (path from the data directory).
+    /// A file under skills-stash/ (path from the data directory).
     RewriteSkillFile {
         path: String,
         text: String,
@@ -681,7 +680,7 @@ enum PlanItem {
         path: String,
         reason: String,
     },
-    /// skill_events.summary or skill_feedback.note (`id` is the rowid).
+    /// skill_feedback.note (`id` is the rowid).
     RewriteSkillLine {
         table: String,
         id: i64,
@@ -1673,11 +1672,11 @@ impl Sx {
                     }
                     PlanItem::RewriteSkillFile { path, text, .. } => {
                         skills::check_file(c, &self.core.data_dir, b, path)?;
-                        skills::check_rewrite(c, &self.core.data_dir, path, text)?;
+                        skills::check_rewrite(c, path, text)?;
                     }
                     PlanItem::DeleteSkillFile { path, .. } => {
                         skills::check_file(c, &self.core.data_dir, b, path)?;
-                        skills::check_delete_file(c, &self.core.data_dir, path)?;
+                        skills::check_delete_file(c, path)?;
                     }
                     PlanItem::RewriteSkillLine { table, id, .. } => {
                         skills::line_text(c, b, table, *id)?;
@@ -1843,7 +1842,7 @@ fn tool_def(name: &str) -> ToolDef {
             &["path"],
         ),
         "search_skills" => (
-            "Case-insensitive substring search over skills: automatic and stashed skills (name and description), the skill history and feedback lines, and every file of automatic skills (skills-managed/, archived ones included), stashed skills (skills-stash/) and saved old versions of any skill (skill-versions/). The user's own live skills are not searched and cannot be changed.",
+            "Case-insensitive substring search over skills: put-away skills (name, description and every file under skills-stash/) and the skill feedback lines. Skills in use are not searched and cannot be changed.",
             json!({ "query": query }),
             &["query"],
         ),
@@ -1853,7 +1852,7 @@ fn tool_def(name: &str) -> ToolDef {
             &["path"],
         ),
         "delete_skill" => (
-            "Propose deleting a whole automatic or stashed skill: its files, its saved versions, its history and feedback.",
+            "Propose deleting a whole put-away skill: its files and its feedback.",
             json!({ "id": id("Skill"), "reason": reason }),
             &["id", "reason"],
         ),
@@ -1863,13 +1862,13 @@ fn tool_def(name: &str) -> ToolDef {
             &["path", "text", "reason"],
         ),
         "delete_skill_file" => (
-            "Propose deleting a skill file: a saved old version, or a supporting file. A skill's own SKILL.md goes only with delete_skill.",
+            "Propose deleting a supporting file of a put-away skill. A skill's own SKILL.md goes only with delete_skill.",
             json!({ "path": skill_path, "reason": reason }),
             &["path", "reason"],
         ),
         "rewrite_skill_line" => (
-            "Propose replacing one skill history line (skill_events summary) or feedback note (skill_feedback note).",
-            json!({ "table": { "type": "string", "enum": ["skill_events", "skill_feedback"] }, "id": id("Line"), "text": { "type": "string" }, "reason": reason }),
+            "Propose replacing one skill feedback note (skill_feedback note).",
+            json!({ "table": { "type": "string", "enum": ["skill_feedback"] }, "id": id("Line"), "text": { "type": "string" }, "reason": reason }),
             &["table", "id", "text", "reason"],
         ),
         "delete_memory" => (
@@ -1923,7 +1922,7 @@ fn tool_def(name: &str) -> ToolDef {
             &["path", "reason"],
         ),
         "report_residual" => (
-            "Report one item that still contains or implies the target. Give id (memory, event, task, hook, report, form, skill, skill_events, skill_feedback, speaker) or path (tool_output, skill_file).",
+            "Report one item that still contains or implies the target. Give id (memory, event, task, hook, report, form, skill, skill_feedback, speaker) or path (tool_output, skill_file).",
             json!({
                 "kind": { "type": "string", "enum": RESIDUAL_KINDS },
                 "id": { "type": "integer" },
@@ -2991,7 +2990,7 @@ mod tests {
         .unwrap();
     }
 
-    /// SK-F1: automatic, stashed and saved skill text, and the history and feedback lines.
+    /// SK-F1: put-away skills (their stashed files) and the feedback lines; skills in use stay as they are.
     #[tokio::test]
     async fn forget_covers_skills() {
         let script = |calls: Vec<(&str, Value)>| {
@@ -3004,51 +3003,43 @@ mod tests {
             turns.push(ScriptedLlm::text("DONE"));
             turns
         };
-        // Ids follow the scan order: shared `notes` 1, bot 1's managed `tea-notes` 2 and `zebra-care` 3, bot 2's
-        // managed `zebra-two` 4; the global `old-zebra` put away by the curator (SK-C1) is inserted as 5.
-        let skill_line = "skills-managed/bot-1/tea-notes/SKILL.md";
-        let version = "skill-versions/1/1/SKILL.md";
+        // Ids: the scan finds bot 1's `tea-notes` 1 and the global `notes` 2; put away are the global `old-zebra`
+        // 5, bot 2's `zebra-two` 6 and bot 1's `tea-old` 7.
+        let tea_old = "skills-stash/7/tea-old/SKILL.md";
+        let extra = "skills-stash/7/tea-old/references/zebra.md";
         let core = core(script(vec![
             ("search_skills", json!({ "query": "zebra" })),
-            (
-                "delete_skill",
-                json!({ "id": 3, "reason": "about the target" }),
-            ),
             (
                 "delete_skill",
                 json!({ "id": 5, "reason": "about the target" }),
             ),
             (
                 "rewrite_skill_file",
-                json!({ "path": skill_line, "text": "---\nname: tea-notes\ndescription: Brewing tea\n---\nSteep 3 minutes.\n", "reason": "mixed" }),
+                json!({ "path": tea_old, "text": "---\nname: tea-old\ndescription: Brewing tea\n---\nSteep 3 minutes.\n", "reason": "mixed" }),
             ),
             (
                 "delete_skill_file",
-                json!({ "path": version, "reason": "old text" }),
-            ),
-            (
-                "rewrite_skill_line",
-                json!({ "table": "skill_events", "id": 1, "text": "patched notes", "reason": "mixed" }),
+                json!({ "path": extra, "reason": "about the target" }),
             ),
             (
                 "rewrite_skill_line",
                 json!({ "table": "skill_feedback", "id": 1, "text": "", "reason": "about the target" }),
             ),
-            // Refused: the user's live skill, another bot's skill, the skill's own SKILL.md as a file, a SKILL.md
-            // without its frontmatter, a path outside the skill directories.
-            ("delete_skill", json!({ "id": 1, "reason": "user skill" })),
-            ("delete_skill", json!({ "id": 4, "reason": "out of scope" })),
+            // Refused: a skill in use, another bot's skill, the skill's own SKILL.md as a file, a SKILL.md
+            // without its frontmatter, a path outside the stash.
+            ("delete_skill", json!({ "id": 1, "reason": "in use" })),
+            ("delete_skill", json!({ "id": 6, "reason": "out of scope" })),
             (
                 "delete_skill_file",
-                json!({ "path": skill_line, "reason": "use delete_skill" }),
+                json!({ "path": tea_old, "reason": "use delete_skill" }),
             ),
             (
                 "rewrite_skill_file",
-                json!({ "path": skill_line, "text": "no frontmatter", "reason": "broken" }),
+                json!({ "path": tea_old, "text": "no frontmatter", "reason": "broken" }),
             ),
             (
                 "delete_skill_file",
-                json!({ "path": "skills/notes/SKILL.md", "reason": "user skill" }),
+                json!({ "path": "skills/notes/SKILL.md", "reason": "in use" }),
             ),
         ]));
         let d = core.data_dir.clone();
@@ -3062,52 +3053,44 @@ mod tests {
                 Ok(c.last_insert_rowid())
             })
             .unwrap();
-        skill_md(&d.join("skills/notes"), "notes", "Notes", "tea");
+        skill_md(&d.join("skills/notes"), "notes", "Notes", "tea and the zebra");
         skill_md(
-            &d.join("skills-managed/bot-1/tea-notes"),
+            &d.join("bots/1/skills/tea-notes"),
             "tea-notes",
             "Brewing tea for the zebra keeper",
-            "Steep 3 minutes. The zebra likes it cold.",
-        );
-        let zebra = d.join("skills-managed/bot-1/zebra-care");
-        skill_md(
-            &zebra,
-            "zebra-care",
-            "Caring for Stripes the zebra",
-            "Feed hay.",
-        );
-        std::fs::create_dir_all(zebra.join("references")).unwrap();
-        std::fs::write(zebra.join("references/diet.md"), "zebra diet").unwrap();
-        skill_md(
-            &d.join("skills-managed/bot-2/zebra-two"),
-            "zebra-two",
-            "Another zebra",
-            "",
+            "Steep 3 minutes.",
         );
         crate::skills::sync(&core).unwrap();
-        let stash = d.join("skills-stash/5/old-zebra");
-        skill_md(&stash, "old-zebra", "Zebra stash", "");
-        std::fs::create_dir_all(d.join("skill-versions/3/2")).unwrap();
-        std::fs::write(d.join("skill-versions/3/2/SKILL.md"), "zebra v0").unwrap();
-        std::fs::create_dir_all(d.join("skill-versions/1/1")).unwrap();
-        std::fs::write(d.join(version), "notes about the zebra").unwrap();
+        let stash = |id: i64, name: &str| d.join(format!("skills-stash/{id}/{name}"));
+        skill_md(&stash(5, "old-zebra"), "old-zebra", "Zebra stash", "");
+        skill_md(&stash(6, "zebra-two"), "zebra-two", "Another zebra", "");
+        skill_md(
+            &stash(7, "tea-old"),
+            "tea-old",
+            "Brewing tea",
+            "Steep 3 minutes. The zebra likes it cold.",
+        );
+        std::fs::create_dir_all(stash(7, "tea-old").join("references")).unwrap();
+        std::fs::write(d.join(extra), "zebra diet").unwrap();
         core.db
             .with(|c| {
+                let row = |id: i64, scope: &str, scope_id: i64, name: &str| {
+                    format!(
+                        "INSERT INTO skills(id, kind, scope_kind, scope_id, name, dir, description, state, origin_dir,
+                           stash_dir, archived_at, archive_reason, created_at)
+                         VALUES ({id}, '{kind}', '{scope}', {scope_id}, '{name}', '{dir}', 'x', 'archived', '/nowhere',
+                           '{dir}', 1, 'unused', 0);",
+                        kind = if scope == "all" { "shared" } else { "bot" },
+                        dir = stash(id, name).display()
+                    )
+                };
                 c.execute_batch(&format!(
-                    "INSERT INTO skills(id, kind, scope_kind, scope_id, name, dir, description, state, origin_dir, stash_dir,
-                       archived_at, archive_reason, created_at)
-                       VALUES (5, 'shared', 'all', 0, 'old-zebra', '{stash}', 'Zebra stash', 'archived', '{origin}',
-                       '{stash}', 1, 'unused', 0);
-                     INSERT INTO skill_events(id, ts, skill_id, name, action, actor, summary)
-                       VALUES (1, 0, 1, 'notes', 'patched', 'bot', 'added the zebra keeper'),
-                              (2, 0, 3, 'zebra-care', 'patched', 'bot', 'zebra');
-                     INSERT INTO skill_versions(event_id, skill_id, rel_path, existed, stored_path)
-                       VALUES (1, 1, 'SKILL.md', 1, '{}');
+                    "{}{}{}
                      INSERT INTO skill_feedback(ts, skill_id, verdict, note) VALUES (0, 1, 'wrong', 'zebra again'),
-                       (0, 3, 'helped', 'zebra');",
-                    d.join(version).display(),
-                    stash = stash.display(),
-                    origin = d.join("skills/old-zebra").display()
+                       (0, 6, 'helped', 'zebra');",
+                    row(5, "all", 0, "old-zebra"),
+                    row(6, "bot", 2, "zebra-two"),
+                    row(7, "bot", 1, "tea-old"),
                 ))?;
                 Ok(())
             })
@@ -3123,10 +3106,10 @@ mod tests {
         };
         assert_eq!(
             ids("SELECT id FROM skills ORDER BY id"),
-            vec![1, 2, 3, 4, 5]
+            vec![1, 2, 5, 6, 7]
         );
 
-        // Search sees bot 1's and the global skills, not bot 2's.
+        // Search sees bot 1's and the global put-away skills, not bot 2's nor the skills in use.
         let sx = Sx {
             core: core.clone(),
             job_id: 0,
@@ -3136,32 +3119,29 @@ mod tests {
             .handle("search_skills", json!({ "query": "ZEBRA" }))
             .unwrap();
         for want in [
-            "skill 3 (managed)",
             "skill 5 (shared, put away)",
-            "skill_events 1 (skill 1 notes): added the zebra keeper",
-            "skill_feedback 1 (skill 1 notes): zebra again",
-            "skill file skills-managed/bot-1/tea-notes/SKILL.md",
-            "skill file skills-managed/bot-1/zebra-care/references/diet.md",
+            "skill_feedback 1 (skill 1 tea-notes): zebra again",
             "skill file skills-stash/5/old-zebra/SKILL.md",
-            "skill file skill-versions/1/1/SKILL.md",
+            "skill file skills-stash/7/tea-old/SKILL.md",
+            "skill file skills-stash/7/tea-old/references/zebra.md",
         ] {
             assert!(found.contains(want), "{want} in {found}");
         }
         assert!(
-            !found.contains("zebra-two") && !found.contains("skills/notes"),
+            !found.contains("zebra-two") && !found.contains("skills/notes") && !found.contains("skill 2 "),
             "{found}"
         );
         assert!(
             sx.handle(
                 "read_skill_file",
-                json!({ "path": "skills-managed/bot-2/zebra-two/SKILL.md" })
+                json!({ "path": "skills-stash/6/zebra-two/SKILL.md" })
             )
             .is_err()
         );
         assert!(
             sx.handle(
                 "read_skill_file",
-                json!({ "path": "skills-managed/../skills/notes/SKILL.md" })
+                json!({ "path": "skills-stash/../skills/notes/SKILL.md" })
             )
             .is_err()
         );
@@ -3180,44 +3160,36 @@ mod tests {
         assert_eq!(
             ops,
             vec![
-                ("delete_skill", "skill", Some(3), None),
                 ("delete_skill", "skill", Some(5), None),
-                ("rewrite_skill_file", "skill_file", None, Some(skill_line)),
-                ("delete_skill_file", "skill_file", None, Some(version)),
-                ("rewrite_skill_line", "skill_events", Some(1), None),
+                ("rewrite_skill_file", "skill_file", None, Some(tea_old)),
+                ("delete_skill_file", "skill_file", None, Some(extra)),
                 ("rewrite_skill_line", "skill_feedback", Some(1), None),
             ]
         );
         assert!(
-            items[0].before.contains("skills-managed/bot-1/zebra-care/")
-                && items[0].before.contains("skill-versions/3/"),
+            items[0].before.contains("skills-stash/5/"),
             "{}",
             items[0].before
         );
-        assert_eq!(items[4].before, "added the zebra keeper");
-        assert_eq!(items[4].field.as_deref(), Some("summary"));
+        assert_eq!(items[3].before, "zebra again");
+        assert_eq!(items[3].field.as_deref(), Some("note"));
 
         apply(core.clone(), job).await.unwrap();
         assert_eq!(get(&core, job).unwrap().state, "done");
-        assert!(!zebra.exists() && !d.join("skill-versions/3").exists());
         assert!(!d.join("skills-stash/5").exists());
-        assert!(!d.join(version).exists());
-        assert_eq!(ids("SELECT id FROM skills ORDER BY id"), vec![1, 2, 4]);
+        assert!(!d.join(extra).exists());
+        assert_eq!(ids("SELECT id FROM skills ORDER BY id"), vec![1, 2, 6, 7]);
         assert_eq!(
-            ids("SELECT id FROM skill_events WHERE summary LIKE '%zebra%'"),
-            Vec::<i64>::new()
+            ids("SELECT rowid FROM skill_feedback WHERE note LIKE '%zebra%'"),
+            vec![2]
         );
-        assert_eq!(
-            ids("SELECT id FROM skill_feedback WHERE note LIKE '%zebra%'"),
-            Vec::<i64>::new()
-        );
-        let tea = std::fs::read_to_string(d.join(skill_line)).unwrap();
+        let tea = std::fs::read_to_string(d.join(tea_old)).unwrap();
         assert!(!tea.contains("zebra"));
         let (description, hash): (String, String) = core
             .db
             .with(|c| {
                 Ok(c.query_row(
-                    "SELECT description, hash FROM skills WHERE id = 2",
+                    "SELECT description, hash FROM skills WHERE id = 7",
                     [],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )?)
@@ -3225,10 +3197,15 @@ mod tests {
             .unwrap();
         assert_eq!(description, "Brewing tea");
         assert_eq!(hash, crate::skills::sha256_hex(tea.as_bytes()));
-        // Untouched: the user's live skill and bot 2's skill.
-        assert!(d.join("skills/notes/SKILL.md").exists());
-        assert!(d.join("skills-managed/bot-2/zebra-two/SKILL.md").exists());
-        // The bot's prompt listed the deleted and changed skills.
+        // Untouched: the skills in use and bot 2's put-away skill.
+        assert!(
+            std::fs::read_to_string(d.join("skills/notes/SKILL.md"))
+                .unwrap()
+                .contains("zebra")
+        );
+        assert!(d.join("bots/1/skills/tea-notes/SKILL.md").exists());
+        assert!(d.join("skills-stash/6/zebra-two/SKILL.md").exists());
+        // The bot's prompt could list the deleted skill's scope.
         assert_eq!(
             count(
                 &core,
@@ -3237,7 +3214,7 @@ mod tests {
             1
         );
         let a = get(&core, job).unwrap().audit.unwrap();
-        assert_eq!(a.rewritten_other, 6);
+        assert_eq!(a.rewritten_other, 4);
     }
 
     /// A speaker's name (`speakers.name`) is in forget's reach: found by search_speakers within the bot's scope
