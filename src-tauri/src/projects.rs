@@ -1013,7 +1013,7 @@ impl ScopeKind for ProjectScope {
         }
     }
 
-    /// The skill directories of every live project's main checkout and `skills-managed/project-<id>`.
+    /// The skill directories of every live project's main checkout.
     fn skill_roots(&self, core: &Core) -> anyhow::Result<Vec<crate::skills::Root>> {
         let projects: Vec<(i64, PathBuf)> = core.db.with(|c| {
             let mut st = c.prepare("SELECT id, path FROM projects WHERE archived_at IS NULL")?;
@@ -1024,16 +1024,11 @@ impl ScopeKind for ProjectScope {
                 .collect::<rusqlite::Result<_>>()?;
             Ok(rows)
         })?;
-        Ok(crate::skills::project_roots(&core.data_dir, &projects))
+        Ok(crate::skills::project_roots(&projects))
     }
 
     fn check(&self, core: &Core, id: i64) -> anyhow::Result<()> {
         get(core, id).map(drop)
-    }
-
-    /// The user's switch for the project (`skills::repo_autofix`, design-skills 7.7).
-    fn repo_autofix(&self, core: &Core, id: i64) -> anyhow::Result<bool> {
-        core.db.with(|c| crate::skills::repo_autofix(c, id))
     }
 
     /// The worktree of the task whose thread it is (`skills::thread_tree`).

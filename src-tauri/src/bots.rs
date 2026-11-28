@@ -600,7 +600,7 @@ impl ScopeKind for BotScope {
         }
     }
 
-    /// `bots/<id>/skills` and `skills-managed/bot-<id>` of every bot that has one.
+    /// `bots/<id>/skills` of every bot that has one.
     fn skill_roots(&self, core: &Core) -> anyhow::Result<Vec<skills::Root>> {
         Ok(skills::bot_roots(&core.data_dir))
     }
@@ -1409,7 +1409,7 @@ for line in sys.stdin:
             .collect()
     }
 
-    const ORCHESTRATION: [&str; 28] = [
+    const ORCHESTRATION: [&str; 27] = [
         "ask_user",
         "bot_list",
         "bot_message",
@@ -1429,7 +1429,6 @@ for line in sys.stdin:
         "routine_run",
         "routine_update",
         "skill",
-        "skill_manage",
         "task_cancel",
         "task_create",
         "task_get",

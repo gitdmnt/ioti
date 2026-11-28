@@ -168,11 +168,7 @@ pub(super) fn deletable(
 }
 
 /// A new text for a skill's own `SKILL.md` must still load as that skill.
-pub(super) fn check_rewrite(
-    c: &Connection,
-    rel: &str,
-    text: &str,
-) -> anyhow::Result<()> {
+pub(super) fn check_rewrite(c: &Connection, rel: &str, text: &str) -> anyhow::Result<()> {
     let Some(id) = current_skill_md(c, rel)? else {
         return Ok(());
     };

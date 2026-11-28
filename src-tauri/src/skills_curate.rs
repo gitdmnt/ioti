@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::skills::{self, Kind, PASS, Scope, Skill, stash_target};
 
-pub use crate::skills::restore;
 use ioti_core::{Core, now_ms};
 
 /// Settings: opportunity days unused before a skill is marked stale, and before it is put away (8.2).
@@ -120,9 +119,7 @@ impl Activity {
         let since = skills
             .iter()
             .filter(|s| counted(s))
-            .map(|s| start(c, s, first_at))
-            .collect::<anyhow::Result<Vec<_>>>()?
-            .into_iter()
+            .map(|s| start(s, first_at))
             .min()
             .unwrap_or(i64::MAX);
         let mut st = c.prepare(
@@ -141,7 +138,7 @@ impl Activity {
     fn since(&self, c: &Connection, s: &Skill, first_at: Option<i64>) -> anyhow::Result<i64> {
         let from: String = c.query_row(
             "SELECT date(?1 / 1000, 'unixepoch', 'localtime')",
-            [start(c, s, first_at)?],
+            [start(s, first_at)],
             |r| r.get(0),
         )?;
         let scope = s.scope();
@@ -164,18 +161,27 @@ impl Activity {
     }
 }
 
-/// When the clock of `s` started: its last read, else when it was found; a restore starts it again (8.4).
-fn start(c: &Connection, s: &Skill, first_at: Option<i64>) -> anyhow::Result<i64> {
-    let restored: Option<i64> = c.query_row(
-        "SELECT MAX(ts) FROM skill_events WHERE skill_id = ?1 AND action = 'restored'",
-        [s.id],
-        |r| r.get(0),
-    )?;
-    Ok([Some(s.created_at), s.last_read_at, restored, first_at]
+/// When the clock of `s` started: its last read, else when it was found (`restore` counts as found again, 8.4).
+fn start(s: &Skill, first_at: Option<i64>) -> i64 {
+    [Some(s.created_at), s.last_read_at, first_at]
         .into_iter()
         .flatten()
         .max()
-        .unwrap_or(s.created_at))
+        .unwrap_or(s.created_at)
+}
+
+/// Puts a put-away skill back where it was (`skills::restore`); its clock starts again from now (8.4), so it
+/// counts as found now.
+pub fn restore(core: &Core, id: i64) -> anyhow::Result<Skill> {
+    let s = skills::restore(core, id)?;
+    core.db.with(|c| {
+        c.execute(
+            "UPDATE skills SET created_at = ?2 WHERE id = ?1",
+            params![id, now_ms()],
+        )?;
+        Ok(())
+    })?;
+    Ok(core.db.with(|c| skills::get(c, id))?.unwrap_or(s))
 }
 
 /// Whether the skill may be moved away: the global and per-bot ones, unless locked (7.4: the lock is exactly
@@ -191,7 +197,6 @@ fn movable(s: &Skill) -> bool {
 fn is_link(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
 }
-
 
 /// A pass now (the button). `dry_run` only says what would happen.
 pub fn run(core: &Core, dry_run: bool) -> anyhow::Result<Report> {
@@ -341,7 +346,6 @@ pub fn restore_last(core: &Core) -> anyhow::Result<Vec<Failed>> {
     }
     Ok(failed)
 }
-
 
 #[cfg(test)]
 mod tests;

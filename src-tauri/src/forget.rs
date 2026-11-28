@@ -3053,7 +3053,12 @@ mod tests {
                 Ok(c.last_insert_rowid())
             })
             .unwrap();
-        skill_md(&d.join("skills/notes"), "notes", "Notes", "tea and the zebra");
+        skill_md(
+            &d.join("skills/notes"),
+            "notes",
+            "Notes",
+            "tea and the zebra",
+        );
         skill_md(
             &d.join("bots/1/skills/tea-notes"),
             "tea-notes",
@@ -3128,7 +3133,9 @@ mod tests {
             assert!(found.contains(want), "{want} in {found}");
         }
         assert!(
-            !found.contains("zebra-two") && !found.contains("skills/notes") && !found.contains("skill 2 "),
+            !found.contains("zebra-two")
+                && !found.contains("skills/notes")
+                && !found.contains("skill 2 "),
             "{found}"
         );
         assert!(

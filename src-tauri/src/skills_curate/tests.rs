@@ -131,7 +131,6 @@ impl Env {
             })
             .unwrap();
     }
-
 }
 
 fn exists(p: &str) -> bool {

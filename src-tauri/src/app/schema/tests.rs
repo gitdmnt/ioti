@@ -6,7 +6,7 @@ use ioti_core::Db;
 use ioti_core::db;
 use rusqlite::Connection;
 
-/// The column the first SK-P1 added to `skill_reviews` goes, rows kept; `skills` gets `repo_hash`.
+/// The column the first SK-P1 added to `skill_reviews` goes, rows kept.
 #[test]
 fn the_reviews_in_turn_column_is_dropped() {
     let conn = Connection::open_in_memory().unwrap();
@@ -20,7 +20,6 @@ fn the_reviews_in_turn_column_is_dropped() {
     let db = crate::testutil::db_init(conn).unwrap();
     db.with(|c| {
         assert!(!db::has_column(c, "skill_reviews", "in_turn")?);
-        assert!(db::has_column(c, "skills", "repo_hash")?);
         let id: i64 = c.query_row("SELECT id FROM skill_reviews", [], |r| r.get(0))?;
         assert_eq!(id, 3);
         Ok(())
@@ -467,13 +466,10 @@ fn s4_rows(c: &Connection) -> rusqlite::Result<Vec<String>> {
     for sql in [
         "SELECT id, scope_kind, scope_id, visibility, text FROM memories ORDER BY id",
         "SELECT id, memory_id, target_kind FROM memory_triggers ORDER BY id",
-        "SELECT id, scope_kind, scope_id, created_by_kind, created_by_id, merged_into, archive_reason FROM skills ORDER BY id",
-        "SELECT id, skill_id, actor, origin_kind, origin_id FROM skill_events ORDER BY id",
-        "SELECT skill_id, scope_kind, scope_id FROM skill_aliases",
+        "SELECT id, kind, scope_kind, scope_id, created_by_kind, created_by_id, archive_reason FROM skills ORDER BY id",
         "SELECT id, thread_id, prompt FROM routines",
         "SELECT id, thread_id, text FROM queued_inputs",
         "SELECT id, thread_id, scope_kind, scope_id FROM requests ORDER BY id",
-        "SELECT COUNT(*) FROM skill_versions v JOIN skill_events e ON e.id = v.event_id",
         "SELECT COUNT(*) FROM skill_reads r JOIN skills s ON s.id = r.skill_id",
         "SELECT COUNT(*) FROM skill_feedback f JOIN skills s ON s.id = f.skill_id",
         "SELECT rowid FROM memories_fts WHERE memories_fts MATCH 'zebra' ORDER BY rowid",
@@ -483,10 +479,10 @@ fn s4_rows(c: &Connection) -> rusqlite::Result<Vec<String>> {
     Ok(out)
 }
 
-/// S4 (design-crate-split 6.3): memories take a scope (a speaker's, a project's or the bot's), skills and their
-/// history name the task they came from without pointing at it, routines and queued inputs a thread, requests
-/// a scope; ids, children and the full-text index stay, nothing points at an old table and the foreign keys
-/// left point where they did.
+/// S4 (design-crate-split 6.3): memories take a scope (a speaker's, a project's or the bot's), skills name the
+/// task they came from without pointing at it (and lose their history and the managed kind, task #444),
+/// routines and queued inputs a thread, requests a scope; ids, children and the full-text index stay, nothing
+/// points at an old table and the foreign keys left point where they did.
 #[test]
 fn s4_moves_the_columns_and_keeps_the_rows() {
     let db = crate::testutil::db_init(s3_db()).unwrap();
@@ -499,19 +495,15 @@ fn s4_moves_the_columns_and_keeps_the_rows() {
             "5|bot|2|search|the zebra of bot b",
             "1|1|task",
             "2|5|memory",
-            "1|all|0|NULL|NULL|2|merged",
-            "2|bot|1|NULL|NULL|NULL|NULL",
-            "3|project|5|task|9|NULL|scope_removed",
-            "1|3|review|task|9",
-            "2|2|user|NULL|NULL",
-            "1|all|0",
+            "1|shared|all|0|NULL|NULL|unused",
+            "2|bot|bot|1|NULL|NULL|NULL",
+            "3|repo|project|5|task|9|scope_removed",
             "1|2|check",
             "1|1|hi",
             "1|1|bot|1",
             "2|3|project|5",
             "3|NULL|bot|2",
             "4|NULL|bot|1",
-            "1",
             "1",
             "1",
             "1",
@@ -529,7 +521,6 @@ fn s4_moves_the_columns_and_keeps_the_rows() {
             ("memories", "project_id"),
             ("memories", "speaker_id"),
             ("skills", "created_task"),
-            ("skill_events", "task_id"),
             ("routines", "bot_id"),
             ("queued_inputs", "bot_id"),
             ("requests", "bot_id"),
@@ -542,8 +533,6 @@ fn s4_moves_the_columns_and_keeps_the_rows() {
             ("memory_triggers_target", "memory_triggers"),
             ("memory_triggers_memory", "memory_triggers"),
             ("skills_name", "skills"),
-            ("skill_events_skill", "skill_events"),
-            ("skill_aliases_alias", "skill_aliases"),
         ] {
             let on: String = c.query_row(
                 "SELECT tbl_name FROM sqlite_master WHERE type = 'index' AND name = ?1",
@@ -559,19 +548,21 @@ fn s4_moves_the_columns_and_keeps_the_rows() {
         )?;
         c.execute(
             "INSERT INTO skills(kind, scope_kind, scope_id, name, dir, created_at, created_by_kind, created_by_id)
-             VALUES ('managed', 'discord_role', 42, 'r', '/r', 0, 'task', 999)",
+             VALUES ('bot', 'discord_role', 42, 'r', '/r', 0, 'task', 999)",
             [],
         )?;
         // The foreign keys left go where they went: a memory's triggers, a thread's routines (a bot's threads
-        // with the bot) and a skill's history go with them; a bot's memories stay for `scopes::forget`.
+        // with the bot) and a skill's feedback go with them; a bot's memories stay for `scopes::forget`.
         c.execute("DELETE FROM memories WHERE id = 1", [])?;
         assert_eq!(n("SELECT COUNT(*) FROM memory_triggers WHERE memory_id = 1"), 0);
         c.execute("DELETE FROM bots WHERE id = 2", [])?;
         assert_eq!(n("SELECT COUNT(*) FROM routines"), 0);
         assert_eq!(n("SELECT COUNT(*) FROM memories WHERE scope_kind = 'bot' AND scope_id = 2"), 1);
         c.execute("DELETE FROM skills WHERE id = 3", [])?;
-        assert_eq!(n("SELECT COUNT(*) FROM skill_events WHERE skill_id = 3"), 0);
-        assert_eq!(n("SELECT COUNT(*) FROM skill_versions"), 0);
+        assert_eq!(n("SELECT COUNT(*) FROM skill_feedback WHERE skill_id = 3"), 0);
+        for gone in ["skill_events", "skill_versions", "skill_aliases"] {
+            assert!(!db::has_table(c, gone)?, "{gone}");
+        }
         Ok(())
     })
     .unwrap();
@@ -661,8 +652,10 @@ fn migrates_a_real_copy() {
         let s4 = db::has_column(&c, "memories", "bot_id")
             .unwrap()
             .then(|| S4Before::read(&c));
-        // A copy of the current shape: the start changes neither a table nor a row (S6 split the schema).
+        // A copy of the current shape: the start changes neither a table nor a row (S6 split the schema). A copy
+        // with the skill history (before task #444) loses it at the first start.
         let current = s4.is_none()
+            && !db::has_table(&c, "skill_events").unwrap()
             && !db::has_column(&c, "threads", "kind").unwrap()
             && db::has_column(&c, "bots", "effort").unwrap()
             && db::has_column(&c, "requests", "cost_known").unwrap();
@@ -789,7 +782,6 @@ struct S4Before {
     found: i64,
     skill_kinds: Vec<(String, i64)>,
     created_by_task: i64,
-    events_of_tasks: i64,
     requests_of_projects: i64,
     /// Requests without a thread: all, and those without a bot.
     threadless: (i64, i64),
@@ -882,7 +874,6 @@ impl S4Before {
                         OR instr(invalidate_note, '埋め込み')"),
             skill_kinds,
             created_by_task: n("SELECT COUNT(*) FROM skills WHERE created_task IS NOT NULL"),
-            events_of_tasks: n("SELECT COUNT(*) FROM skill_events WHERE task_id IS NOT NULL"),
             requests_of_projects: n("SELECT COUNT(*) FROM requests WHERE project_id IS NOT NULL
                                       AND (thread_id IS NOT NULL OR bot_id IS NULL)"),
             threadless: (
@@ -926,10 +917,6 @@ impl S4Before {
             assert_eq!(
                 n("SELECT COUNT(*) FROM skills WHERE created_by_kind = 'task'"),
                 self.created_by_task
-            );
-            assert_eq!(
-                n("SELECT COUNT(*) FROM skill_events WHERE origin_kind = 'task'"),
-                self.events_of_tasks
             );
             assert_eq!(
                 n("SELECT COUNT(*) FROM requests WHERE scope_kind = 'project'"),

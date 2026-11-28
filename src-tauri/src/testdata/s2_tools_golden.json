@@ -27,7 +27,6 @@
         "routine_run",
         "routine_update",
         "skill",
-        "skill_manage",
         "task_cancel",
         "task_create",
         "task_get",
@@ -40,7 +39,7 @@
         "web_search",
         "write"
       ],
-      "hash": "9ca8d19703c31346"
+      "hash": "b64bbaa719e76a2e"
     },
     "channel_listed": {
       "names": [
@@ -82,7 +81,6 @@
         "routine_run",
         "routine_update",
         "skill",
-        "skill_manage",
         "task_cancel",
         "task_create",
         "task_get",
@@ -95,7 +93,7 @@
         "web_search",
         "write"
       ],
-      "hash": "b04dbb14f7c0024b"
+      "hash": "fc94c15c964ee916"
     },
     "channel_narrowed": {
       "names": [
@@ -138,7 +136,6 @@
         "routine_run",
         "routine_update",
         "skill",
-        "skill_manage",
         "task_cancel",
         "task_create",
         "task_get",
@@ -148,7 +145,7 @@
         "task_move",
         "task_start"
       ],
-      "hash": "577147066a80a3c2"
+      "hash": "86f29935e52b4e70"
     },
     "channel_listed": {
       "names": [
@@ -184,7 +181,6 @@
         "routine_run",
         "routine_update",
         "skill",
-        "skill_manage",
         "task_cancel",
         "task_create",
         "task_get",
@@ -196,7 +192,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "94b3e5c807bec66f"
+      "hash": "3dd3215f4b8d9bd2"
     },
     "channel_narrowed": {
       "names": [
@@ -238,7 +234,6 @@
         "routine_run",
         "routine_update",
         "skill",
-        "skill_manage",
         "task_cancel",
         "task_create",
         "task_get",
@@ -249,7 +244,7 @@
         "task_start",
         "web_fetch"
       ],
-      "hash": "3e10d21e3908b4a0"
+      "hash": "8390a1c5e2420818"
     },
     "channel_listed": {
       "names": [
@@ -287,7 +282,6 @@
         "routine_run",
         "routine_update",
         "skill",
-        "skill_manage",
         "task_cancel",
         "task_create",
         "task_get",
@@ -299,7 +293,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "b0a645bfafc7e9a8"
+      "hash": "aae973a6b36aeefd"
     },
     "channel_narrowed": {
       "names": [
@@ -343,7 +337,6 @@
         "routine_run",
         "routine_update",
         "skill",
-        "skill_manage",
         "task_cancel",
         "task_create",
         "task_get",
@@ -353,7 +346,7 @@
         "task_move",
         "task_start"
       ],
-      "hash": "5561a9b284e6956a"
+      "hash": "53471050a562a8f8"
     },
     "channel_listed": {
       "names": [
@@ -390,7 +383,6 @@
         "routine_run",
         "routine_update",
         "skill",
-        "skill_manage",
         "task_cancel",
         "task_create",
         "task_get",
@@ -402,7 +394,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "eff98e3bc575a097"
+      "hash": "cf69a2d2b24ff23a"
     },
     "channel_narrowed": {
       "names": [
@@ -442,7 +434,6 @@
         "routine_run",
         "routine_update",
         "skill",
-        "skill_manage",
         "task_cancel",
         "task_create",
         "task_get",
@@ -452,7 +443,7 @@
         "task_move",
         "task_start"
       ],
-      "hash": "577147066a80a3c2"
+      "hash": "86f29935e52b4e70"
     },
     "channel_listed": {
       "names": [
@@ -488,7 +479,6 @@
         "routine_run",
         "routine_update",
         "skill",
-        "skill_manage",
         "task_cancel",
         "task_create",
         "task_get",
@@ -500,7 +490,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "94b3e5c807bec66f"
+      "hash": "3dd3215f4b8d9bd2"
     },
     "channel_narrowed": {
       "names": [

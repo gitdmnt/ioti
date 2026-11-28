@@ -217,7 +217,10 @@ fn create(
     std::fs::create_dir_all(&dir)?;
     std::fs::write(
         dir.join(skills::SKILL_FILE),
-        format!("---\nname: {name}\ndescription: {description}\n---\n\n{}\n", body.trim_end()),
+        format!(
+            "---\nname: {name}\ndescription: {description}\n---\n\n{}\n",
+            body.trim_end()
+        ),
     )?;
     skills::sync(core)?;
     Ok(())
@@ -286,7 +289,7 @@ pub fn skill_rename(state: State<'_, AppState>, id: i64, name: String) -> Res<()
         .db
         .with(|c| skills::get(c, id))?
         .ok_or_else(|| anyhow::anyhow!("no skill #{id}"))?;
-    skills::rename(core, skills::Actor::User, &skill, &name)?;
+    skills::rename(core, &skill, &name)?;
     Ok(())
 }
 

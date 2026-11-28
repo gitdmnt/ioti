@@ -641,11 +641,11 @@ impl Review {
                     Kind::Bot => "this bot's",
                     Kind::External => "external: the user's other tools read it too",
                     Kind::Repo => "the repository's",
-                    Kind::Managed => "this bot's",
+                    Kind::Bundled => "comes with the app",
                 };
                 // A repository's skill is changed in the task's worktree.
                 let dir = tree
-                    .and_then(|t| t.dir_of(&r.skill))
+                    .and_then(|t| t.dir_of(r.skill))
                     .unwrap_or_else(|| PathBuf::from(&r.skill.dir));
                 let file = dir.join(skills::SKILL_FILE);
                 let note = match dirs.holds(&file) {
