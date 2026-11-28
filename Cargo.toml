@@ -14,11 +14,9 @@ serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7"
 tracing = "0.1"
-# ioti-core is a sibling checkout (../ioti-core). To use git instead, replace the two lines with
-# { git = "https://github.com/gitdmnt/ioti-core" } (cargo finds each crate by name in the repo).
-ioti-router = { path = "../ioti-core/router" }
-ioti-core = { path = "../ioti-core/core" }
-ioti-discord = { path = "../ioti-core/discord" }
+ioti-router = { git = "https://github.com/gitdmnt/ioti-core", rev = "f217ba046a2798af84e70e399b14e28f267ee3af" }
+ioti-core = { git = "https://github.com/gitdmnt/ioti-core", rev = "f217ba046a2798af84e70e399b14e28f267ee3af" }
+ioti-discord = { git = "https://github.com/gitdmnt/ioti-core", rev = "f217ba046a2798af84e70e399b14e28f267ee3af" }
 
 # macOS defaults to split-debuginfo=unpacked, which keeps every stale .o of every incremental
 # session in target/debug/build/*/*/out (tens of GB). packed deletes them after dsymutil and keeps

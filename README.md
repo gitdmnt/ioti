@@ -41,7 +41,7 @@ Credentials are stored in the macOS Keychain in release builds.
 ## Building
 
 The app depends on [ioti-core](https://github.com/gitdmnt/ioti-core) (`ioti-router` and
-`ioti-core`) by path, so clone it next to this repository as `../ioti-core`.
+`ioti-core`) as a git dependency pinned to a commit (`rev`), so no sibling checkout is needed.
 The dependency is declared once, in `[workspace.dependencies]` of `Cargo.toml`.
 
 Requirements: macOS, [Rust](https://rustup.rs/) (stable, edition 2024),
