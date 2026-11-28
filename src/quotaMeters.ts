@@ -1,7 +1,8 @@
 import type { QuotaStatus } from "./api";
+import { unreported } from "./pace";
 
 const windows = ["5h", "weekly", "gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"];
-export const isSidebarQuota = (q: QuotaStatus): boolean => windows.includes(q.window);
+export const isSidebarQuota = (q: QuotaStatus): boolean => windows.includes(q.window) && !unreported(q);
 
 
 export function sidebarQuotaRows(quota: QuotaStatus[]): QuotaStatus[] {

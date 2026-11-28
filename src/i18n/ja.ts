@@ -139,7 +139,7 @@ export const ja: Messages = {
     paceCompare: (even, actual, points, side) =>
       `均等なら ${even}、実際は ${actual}（${side === "even" ? "差なし" : `${points} ポイント${side === "ahead" ? "先行" : "余裕"}`}）`,
     paceTitle: (elapsed, left) => `経過 ${elapsed}、残り ${left}。ポイントは使用率と経過率の差`,
-    unreported: "報告なし",
+    unreported: "データなし",
     unreportedTitle: (provider) => `${provider} がこの枠を返していません（0% 使用ではありません）`,
   },
   login: {
