@@ -29,7 +29,6 @@ export const en = {
     yes: "yes",
     no: "no",
     unknownCost: "unknown",
-    partialCost: (amount: string, n: number) => `${amount} (excl. ${n} unknown)`,
     /** Between the items of a metadata row. */
     sep: " · ",
     range: (from: string, to: string) => `${from} – ${to}`,

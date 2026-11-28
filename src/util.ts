@@ -10,7 +10,7 @@ const fixed = (digits: number): Intl.NumberFormatOptions => ({ minimumFractionDi
 export const fmtUsd = (v: number | null | undefined) =>
   v == null ? "—" : nf({ style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", ...fixed(v >= 100 ? 0 : v >= 1 || v === 0 ? 2 : 4) }).format(v);
 export const formatCostSum = (values: readonly (number | null | undefined)[]) =>
-  formatCosts(values, fmtUsd, t.common.unknownCost, t.common.partialCost);
+  formatCosts(values, fmtUsd, t.common.unknownCost);
 export const formatAggregateCost = (known: number | null, requests: number, unknown: number | undefined) =>
   formatCostSum(aggregateCosts(known, requests, unknown));
 /** Compact counts: 1.2K / 3.4M in every UI language (en-US notation, not the locale's own, so Japanese is not 万). */

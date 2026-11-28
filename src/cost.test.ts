@@ -17,11 +17,11 @@ describe("sumCosts", () => {
 });
 
 test("formats free, unknown and partially unknown amounts distinctly", () => {
-  const format = (values: (number | null)[]) => formatCosts(values, (v) => `$${v.toFixed(2)}`, "不明", (v, n) => `${v} 不明${n}件を除く`);
+  const format = (values: (number | null)[]) => formatCosts(values, (v) => `$${v.toFixed(2)}`, "不明");
   expect(format([0])).toBe("$0.00");
   expect(format([null])).toBe("不明");
-  expect(format([0, null])).toBe("$0.00 不明1件を除く");
-  expect(format([2, null])).toBe("$2.00 不明1件を除く");
+  expect(format([0, null])).toBe("$0.00");
+  expect(format([2, null])).toBe("$2.00");
 });
 
 test("aggregate counts distinguish a free known amount from an entirely unknown sum", () => {
@@ -36,11 +36,11 @@ test("aggregate counts distinguish a free known amount from an entirely unknown 
 
 test("formats aggregate responses with and without known amounts", () => {
   const show = (known: number | null, requests: number, unknown?: number) =>
-    formatCosts(aggregateCosts(known, requests, unknown), (v) => `$${v.toFixed(2)}`, "不明", (v, n) => `${v} 不明${n}件を除く`);
+    formatCosts(aggregateCosts(known, requests, unknown), (v) => `$${v.toFixed(2)}`, "不明");
   expect(show(0, 3, 0)).toBe("$0.00");
   expect(show(0, 3, 3)).toBe("不明");
-  expect(show(0, 3, 2)).toBe("$0.00 不明2件を除く");
-  expect(show(4.5, 3, 1)).toBe("$4.50 不明1件を除く");
-  expect(show(4.5, 400, 300)).toBe("$4.50 不明300件を除く");
+  expect(show(0, 3, 2)).toBe("$0.00");
+  expect(show(4.5, 3, 1)).toBe("$4.50");
+  expect(show(4.5, 400, 300)).toBe("$4.50");
   expect(show(null, 3)).toBe("不明");
 });

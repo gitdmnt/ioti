@@ -9,9 +9,9 @@ export function sumCosts(values: readonly (number | null | undefined)[]) {
   return { known, knownCount, unknown };
 }
 
-export function formatCosts(values: readonly (number | null | undefined)[], format: (amount: number) => string, unknown: string, partial: (amount: string, unknownCount: number) => string) {
+export function formatCosts(values: readonly (number | null | undefined)[], format: (amount: number) => string, unknown: string) {
   const sum = sumCosts(values);
-  return sum.unknown ? (sum.knownCount ? partial(format(sum.known), sum.unknown) : unknown) : format(sum.known);
+  return sum.unknown && !sum.knownCount ? unknown : format(sum.known);
 }
 
 export function aggregateCosts(known: number | null, requests: number, unknown: number | undefined): (number | null)[] {
