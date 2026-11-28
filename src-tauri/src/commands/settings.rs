@@ -37,7 +37,7 @@ const KEYS: &[&str] = &[
     "discord_webhook_url",
     "notify_routes",
     "quota_low_threshold",
-    // Discord per bot: allowed user ids and server mentions, see ioti_core::discord::CONFIG_KEY (the token
+    // Discord per bot: allowed user ids and server mentions, see ioti_discord::CONFIG_KEY (the token
     // is in the credential store, not here)
     "discord_bots",
     // Warn when a repo's target dir exceeds this many GB (default 20, 0 = off), see target_size
@@ -132,7 +132,7 @@ mod tests {
         assert!(super::KEYS.contains(&ioti_core::i18n::LANG_KEY));
         assert!(super::KEYS.contains(&ioti_core::worktree::ROOT_KEY));
         assert!(super::KEYS.contains(&ioti_core::build_env::JOBS_KEY));
-        assert!(super::KEYS.contains(&ioti_core::discord::CONFIG_KEY));
+        assert!(super::KEYS.contains(&ioti_discord::CONFIG_KEY));
         assert!(super::KEYS.contains(&ioti_core::scope::CHECK_KEY));
         assert!(super::KEYS.contains(&ioti_core::sandbox::KEY));
     }

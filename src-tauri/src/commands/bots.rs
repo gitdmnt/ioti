@@ -36,7 +36,7 @@ pub async fn bot_create(state: State<'_, AppState>, input: BotInput) -> Res<Bot>
 #[tauri::command]
 pub fn bot_update(state: State<'_, AppState>, id: i64, input: BotInput) -> Res<Bot> {
     let bot = bots::update(&state.core, id, &input)?;
-    ioti_core::discord::bot_updated(&state.core, id);
+    ioti_discord::bot_updated(&state.core, id);
     Ok(bot)
 }
 
@@ -140,7 +140,7 @@ pub fn bot_patch(state: State<'_, AppState>, id: i64, patch: BotPatch) -> Res<Bo
     apply_bot_patch(&state.core.db, id, patch)?;
     let bot = bots::get(&state.core, id)?;
     if profile {
-        ioti_core::discord::bot_updated(&state.core, id);
+        ioti_discord::bot_updated(&state.core, id);
     }
     state
         .core

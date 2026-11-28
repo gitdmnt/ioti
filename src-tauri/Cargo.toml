@@ -32,6 +32,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ioti-router.workspace = true
 ioti-core.workspace = true
+ioti-discord.workspace = true
 tauri-plugin-notification = "2.8.1"
 tauri-plugin-deep-link = "2.6.3"
 tokio.workspace = true

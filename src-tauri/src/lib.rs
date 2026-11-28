@@ -123,7 +123,9 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
         catalog.clone(),
         auth.clone(),
         tauri::async_runtime::handle().inner().clone(),
+        &[&ioti_discord::SCHEMA],
     )?;
+    ioti_discord::register(&core);
     ioti_core::build_env::init(&core);
     Ok(AppState {
         core,
@@ -159,7 +161,7 @@ fn start_core(core: Arc<Core>) {
         ioti_core::routines::start(core.clone());
         ioti_core::stats::start_otlp(core.clone());
         ioti_core::target_size::start(core.clone());
-        ioti_core::discord::start(core.clone());
+        ioti_discord::start(core.clone());
         ioti_core::notify::start(core);
     });
 }

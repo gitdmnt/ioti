@@ -18,6 +18,7 @@ tracing = "0.1"
 # { git = "https://github.com/gitdmnt/ioti-core" } (cargo finds each crate by name in the repo).
 ioti-router = { path = "../ioti-core/router" }
 ioti-core = { path = "../ioti-core/core" }
+ioti-discord = { path = "../ioti-core/discord" }
 
 # macOS defaults to split-debuginfo=unpacked, which keeps every stale .o of every incremental
 # session in target/debug/build/*/*/out (tens of GB). packed deletes them after dsymutil and keeps
