@@ -155,6 +155,8 @@ async fn a_warm_review_forks_the_task_and_writes_a_managed_skill() {
     let bot = new_bot(&core);
     let t = new_task(&core, &bot);
     eventually(|| tasks::get(&core, t.id).unwrap().status == "done").await;
+    // The turn record follows the status.
+    eventually(|| !sent_to_review(&core, t.id).is_empty()).await;
     assert_eq!(sent_to_review(&core, t.id), [Some(true)]);
     assert_eq!(reviews(&core), [("fork".into(), Some("done".into()))]);
 
@@ -573,6 +575,8 @@ async fn a_failing_review_leaves_the_turn_to_end_and_merge() {
     };
     let t = tasks::create(&core, bot.id, &input).unwrap();
     eventually(|| tasks::get(&core, t.id).unwrap().status == "done").await;
+    // The turn record follows the status.
+    eventually(|| !sent_to_review(&core, t.id).is_empty()).await;
     assert_eq!(reviews(&core), [("fork".into(), Some("failed".into()))]);
     assert_eq!(tasks::get(&core, t.id).unwrap().merge_state, "merged");
     assert_eq!(
