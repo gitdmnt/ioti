@@ -1,9 +1,10 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, onLoginUi, type BotStatus, type FontFamily, type LoginUiEvent, type ModelInfo, type PickerKind, type QuotaStatus, type RateLimitWindow, type UsageLimits } from "./api";
 import { BUNDLED_MONO, BUNDLED_UI, fontStack } from "./appearance";
 import { locale, t } from "./i18n";
 import { paceDelta, quotaPace, unreported, type Pace } from "./pace";
+import { isSidebarQuota, sidebarQuotaGroup, sidebarQuotaRows, sidebarQuotaWindow } from "./quotaMeters";
 import { errText, fmtCountdown, fmtDate, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useCoreEvent, useNow } from "./util";
 
 // ---------- errors + confirm ----------
@@ -663,27 +664,31 @@ const fmtLeft = (ms: number) => fmtCountdown(ms, true);
 export function QuotaMeters({ onOpen }: { onOpen: () => void }) {
   const u = useUsageLimits();
   const now = useNow(30_000);
-  const rows = (u.data?.quota ?? []).filter((q) => q.window === "5h" || q.window === "weekly");
-  const providers = [...new Set(rows.map((q) => q.provider))];
+  const quota = u.data?.quota ?? [];
+  const providers = [...new Set(quota.filter(isSidebarQuota).map((q) => q.provider))];
   if (providers.length === 0) return null;
   return (
     <div className="quota-meters" role="button" tabIndex={0} title={t.limits.metersTitle} onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
       {providers.map((p) => (
         <div key={p} className="quota-provider">
           <span className="muted small">{providerLabel(p)}</span>
-          {rows.filter((q) => q.provider === p).sort((a, b) => (a.window === "5h" ? -1 : b.window === "5h" ? 1 : 0)).map((q) => {
+          {sidebarQuotaRows(quota.filter((q) => q.provider === p)).map((q, i, providerRows) => {
             const stale = q.stale || (q.resets_at != null && q.resets_at <= now);
             const left = q.resets_at != null && !stale ? fmtLeft(q.resets_at - now) : "";
             const pv = stale ? null : quotaPaceView(q, now);
             const none = unreported(q);
+            const group = sidebarQuotaGroup(q.window);
             const head = `${providerLabel(p)} ${windowLabel(q.window)}: ${none ? t.limits.unreportedTitle(providerLabel(p)) : `${stale ? t.limits.reset : t.limits.used(fmtPct(q.used_fraction))}${left ? `, ${t.limits.resetsIn(left)}` : ""}${q.limited ? ` (${t.limits.limitReached})` : ""}`}`;
             return (
-              <div key={q.window} className={`quota-meter ${stale ? "stale" : ""}`} title={`${head}${pv ? `\n${pv.title}` : ""}`}>
-                <span>{t.limits.windowShort[q.window] ?? q.window}</span>
-                <Meter fraction={stale ? 0 : q.used_fraction} pace={pv?.pace} unreported={none} label={none ? t.limits.unreported : pv?.short} />
-                <span className="num">{stale || none ? "—" : q.limited ? t.limits.limitShort : `${Math.round(q.used_fraction * 100)}%`}</span>
-                <span className="num muted">{left}</span>
-              </div>
+              <Fragment key={q.window}>
+                {group && (i === 0 || sidebarQuotaGroup(providerRows[i - 1].window) !== group) && <span className="muted small">{group}</span>}
+                <div className={`quota-meter ${stale ? "stale" : ""}`} title={`${head}${pv ? `\n${pv.title}` : ""}`}>
+                  <span>{t.limits.windowShort[sidebarQuotaWindow(q.window)] ?? q.window}</span>
+                  <Meter fraction={stale ? 0 : q.used_fraction} pace={pv?.pace} unreported={none} label={none ? t.limits.unreported : pv?.short} />
+                  <span className="num">{stale || none ? "—" : q.limited ? t.limits.limitShort : `${Math.round(q.used_fraction * 100)}%`}</span>
+                  <span className="num muted">{left}</span>
+                </div>
+              </Fragment>
             );
           })}
         </div>
