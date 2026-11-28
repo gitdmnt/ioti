@@ -44,6 +44,7 @@ pub struct Interval {
     pub input_tokens: i64,
     pub output_tokens: i64,
     pub cost: f64,
+    pub cost_unknown_count: i64,
 }
 
 /// One LLM call.
@@ -54,6 +55,7 @@ pub struct Call {
     pub input_tokens: i64,
     pub output_tokens: i64,
     pub cost: f64,
+    pub cost_unknown_count: i64,
     /// provider/model
     pub model: String,
 }
@@ -70,6 +72,7 @@ pub fn merge_calls(mut calls: Vec<Call>, gap: i64) -> Vec<(Call, i64)> {
                 s.input_tokens += c.input_tokens;
                 s.output_tokens += c.output_tokens;
                 s.cost += c.cost;
+                s.cost_unknown_count += c.cost_unknown_count;
                 s.model = c.model;
                 *n += 1;
             }
@@ -138,7 +141,8 @@ fn tasks(c: &rusqlite::Connection, from: i64, to: i64, now: i64) -> anyhow::Resu
         "SELECT t.id, t.bot_id, b.name, t.project_id, p.name, t.title, t.status, t.model, t.role,
                 t.updated_at, t.finished_at, t.started_at,
                 MIN(r.ts - r.duration_ms), COUNT(r.id), COALESCE(SUM(r.input_tokens), 0),
-                COALESCE(SUM(r.output_tokens), 0), COALESCE(SUM(r.cost_total), 0)
+                COALESCE(SUM(r.output_tokens), 0), COALESCE(SUM(CASE WHEN r.cost_known & 16 != 0 THEN r.cost_total ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN r.id IS NOT NULL AND r.cost_known & 16 = 0 THEN 1 ELSE 0 END), 0)
          FROM tasks t JOIN bots b ON b.id = t.bot_id LEFT JOIN projects p ON p.id = t.project_id
            LEFT JOIN requests r ON r.thread_id = t.thread_id
          WHERE t.created_at < ?1 AND (t.finished_at IS NULL OR t.finished_at >= ?2)
@@ -168,6 +172,7 @@ fn tasks(c: &rusqlite::Connection, from: i64, to: i64, now: i64) -> anyhow::Resu
             input_tokens: r.get(14)?,
             output_tokens: r.get(15)?,
             cost: r.get(16)?,
+            cost_unknown_count: r.get(17)?,
             ..Default::default()
         }))
     })?;
@@ -181,9 +186,10 @@ fn tasks(c: &rusqlite::Connection, from: i64, to: i64, now: i64) -> anyhow::Resu
 fn main_sessions(c: &rusqlite::Connection, from: i64, to: i64) -> anyhow::Result<Vec<Interval>> {
     let bot = crate::stats::REQ_BOT;
     let mut st = c.prepare(&format!(
-        "SELECT b, s, e, i, o, c, m FROM (
+        "SELECT b, s, e, i, o, c, m, unknown FROM (
            SELECT {bot} AS b, r.ts - r.duration_ms AS s, r.ts AS e, r.input_tokens AS i, r.output_tokens AS o,
-                  r.cost_total AS c, r.provider || '/' || r.model AS m
+                  CASE WHEN r.cost_known & 16 != 0 THEN r.cost_total ELSE 0 END AS c, r.provider || '/' || r.model AS m,
+                  CASE WHEN r.cost_known & 16 = 0 THEN 1 ELSE 0 END AS unknown
            FROM requests r
            WHERE r.thread_kind = 'bot' AND r.ts >= ?1 AND r.ts - r.duration_ms < ?2
          ) WHERE b IS NOT NULL",
@@ -199,6 +205,7 @@ fn main_sessions(c: &rusqlite::Connection, from: i64, to: i64) -> anyhow::Result
                 output_tokens: r.get(4)?,
                 cost: r.get(5)?,
                 model: r.get(6)?,
+                cost_unknown_count: r.get(7)?,
             },
         ))
     })?;
@@ -224,6 +231,7 @@ fn main_sessions(c: &rusqlite::Connection, from: i64, to: i64) -> anyhow::Result
                 input_tokens: s.input_tokens,
                 output_tokens: s.output_tokens,
                 cost: s.cost,
+                cost_unknown_count: s.cost_unknown_count,
                 ..Default::default()
             });
         }
@@ -243,6 +251,7 @@ mod tests {
             end,
             input_tokens: 10,
             output_tokens: 1,
+            cost_unknown_count: 0,
             cost: 0.5,
             model: format!("p/m{start}"),
         }
@@ -338,6 +347,7 @@ mod tests {
                               (2600, 11, 'bot', 'bot', 1, 'p', 'm', 'x', 'stop', 100, 1, 1, 0, 0, 0, 0, 0, 0, 0.1, 0, 0),
                               (900000, 11, 'bot', 'bot', 1, 'p', 'm', 'x', 'stop', 100, 1, 1, 0, 0, 0, 0, 0, 0, 0.1, 0, 0),
                               (1500, 10, 'task', 'bot', 1, 'p', 'm', 'x', 'stop', 300, 7, 1, 0, 0, 0, 0, 0, 0, 0.2, 0, 0);
+                     UPDATE requests SET cost_known = 16, cost_total = 0 WHERE ts = 2000;
                     ",
                 )?;
                 Ok(())
@@ -370,6 +380,8 @@ mod tests {
             ivs[1].requests, 2,
             "two bot calls 100 ms apart form one session"
         );
+        assert_eq!((ivs[0].cost, ivs[0].cost_unknown_count), (0.0, 1));
+        assert_eq!((ivs[1].cost, ivs[1].cost_unknown_count), (0.0, 1));
         assert!(ivs[2].running && ivs[2].bot_name.as_deref() == Some("Ada"));
         // Range clipping keeps the real span.
         let ivs = calendar_at(&core, 2000, 4000, 8000).unwrap();

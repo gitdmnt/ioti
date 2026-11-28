@@ -27,6 +27,7 @@ pub struct Cell {
     pub agents: f64,
     pub tokens: i64,
     pub cost: f64,
+    pub cost_unknown_count: i64,
     pub requests: i64,
 }
 
@@ -38,6 +39,7 @@ pub struct Span {
     pub request: bool,
     pub tokens: i64,
     pub cost: f64,
+    pub cost_unknown_count: i64,
 }
 
 /// Index of the cell holding `t`, if any.
@@ -64,6 +66,7 @@ pub fn aggregate(edges: &[i64], spans: &[Span], data_from: Option<i64>, now: i64
         {
             cells[i].tokens += s.tokens;
             cells[i].cost += s.cost;
+            cells[i].cost_unknown_count += s.cost_unknown_count;
             cells[i].requests += 1;
         }
         // Split the span at the cell edges it crosses.
@@ -114,7 +117,9 @@ fn heatmap_at(core: &Core, f: &Filter, edges: &[i64], now: i64) -> anyhow::Resul
     let data_from = core.db.with(|c| {
         let mut st = c.prepare(&format!(
             "SELECT r.ts - r.duration_ms, r.ts,
-                    r.input_tokens + r.output_tokens + r.cache_read_tokens + r.cache_write_tokens, r.cost_total
+                    r.input_tokens + r.output_tokens + r.cache_read_tokens + r.cache_write_tokens,
+                    CASE WHEN r.cost_known & 16 != 0 THEN r.cost_total ELSE 0 END,
+                    CASE WHEN r.cost_known & 16 = 0 THEN 1 ELSE 0 END
              FROM requests r WHERE r.ts >= ? AND r.ts - r.duration_ms < ? AND {w}"
         ))?;
         let rows = st.query_map(rusqlite::params_from_iter(params(&p)), |r| {
@@ -124,6 +129,7 @@ fn heatmap_at(core: &Core, f: &Filter, edges: &[i64], now: i64) -> anyhow::Resul
                 request: true,
                 tokens: r.get(2)?,
                 cost: r.get(3)?,
+                cost_unknown_count: r.get(4)?,
             })
         })?;
         for s in rows {
@@ -175,6 +181,7 @@ mod tests {
             request: true,
             tokens,
             cost,
+            cost_unknown_count: 0,
         }
     }
 
@@ -284,6 +291,7 @@ mod tests {
                        VALUES (1, 1000, 10, 'bot', 'bot', 1, 'p', 'm', 'x', 'stop', 500, 1, 2, 3, 4, 0, 0, 0, 0, 0.5, 0, 0),
                               (2, 1800, 11, 'worker', 'project', 7, 'p', 'm', 'x', 'stop', 300, 10, 0, 0, 0, 0, 0, 0, 0, 1.0, 0, 0),
                               (3, 9000, 11, 'worker', 'project', 7, 'p', 'm', 'x', 'stop', 100, 10, 0, 0, 0, 0, 0, 0, 0, 1.0, 0, 0);
+                     UPDATE requests SET cost_known = 16;
                      INSERT INTO tool_calls(ts, request_id, thread_id, tool, duration_ms, is_error, args_chars, result_chars)
                        VALUES (1400, 1, 10, 'read', 400, 0, 0, 0),
                               (1900, 2, 11, 'bash', 100, 0, 0, 0);",
@@ -301,6 +309,14 @@ mod tests {
             (all[1].agents, all[1].requests, all[1].tokens, all[1].cost),
             (0.8, 2, 20, 1.5)
         );
+        core.db
+            .with(|c| {
+                c.execute("UPDATE requests SET cost_known = 0 WHERE id = 1", [])?;
+                Ok(())
+            })
+            .unwrap();
+        let mixed = heatmap_at(&core, &Filter::default(), &edges, 5_000).unwrap();
+        assert_eq!((mixed[1].cost, mixed[1].cost_unknown_count), (1.0, 1));
         let bot2 = Filter {
             bot_id: Some(2),
             // The filter's own range does not narrow the cells.

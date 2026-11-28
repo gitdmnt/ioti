@@ -97,16 +97,16 @@ pub fn start(core: Arc<Core>) {
 /// One pass of the background checks; each alert fires once per period (keyed in notification_log).
 pub async fn tick(core: &Core) -> anyhow::Result<()> {
     let lang = i18n::lang(core);
-    for b in crate::stats::budgets(core)?
-        .into_iter()
-        .filter(|b| b.exceeded)
-    {
+    for b in crate::stats::budgets(core)? {
+        let (Some(spent), Some(true)) = (b.spent_usd, b.exceeded) else {
+            continue;
+        };
         let scope = BudgetScope::from_stats(&b.scope);
         let n = Notification {
             kind: NotificationKind::BudgetExceeded,
             title: Msg::BudgetExceeded(scope).text(lang),
             body: Msg::BudgetSpent {
-                spent: b.spent_usd,
+                spent,
                 limit: b.limit_usd,
             }
             .text(lang),
@@ -686,7 +686,7 @@ mod tests {
                 c.execute(
                     "INSERT INTO requests (ts, thread_kind, provider, model, api, stop_reason, duration_ms, input_tokens, output_tokens,
                        cache_read_tokens, cache_write_tokens, cost_input, cost_output, cost_cache_read, cost_cache_write, cost_total,
-                       cost_no_cache, context_window) VALUES (?1, 'bot', 'p', 'm', 'a', 'stop', 1, 0, 0, 0, 0, 0, 0, 0, 0, 2.0, 2.0, 1)",
+                       cost_no_cache, context_window, cost_known) VALUES (?1, 'bot', 'p', 'm', 'a', 'stop', 1, 0, 0, 0, 0, 0, 0, 0, 0, 2.0, 2.0, 1, 127)",
                     [now_ms()],
                 )?;
                 Ok(())

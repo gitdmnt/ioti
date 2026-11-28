@@ -270,7 +270,7 @@ async fn a_warm_review_forks_the_task_and_writes_a_managed_skill() {
     );
     let shown = skills::review_stats(&core, 30).unwrap();
     assert_eq!((shown.tasks_done, shown.reviews), (1, Some(1)));
-    assert!(shown.cost_usd.is_some());
+    assert_eq!(shown.cost_usd, None);
 }
 
 /// 6.5: under 30 % left the review reads a summary with the `smol` model; under 15 % there is none, and that

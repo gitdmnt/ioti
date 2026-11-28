@@ -63,6 +63,7 @@ mod tests {
                        cost_cache_read, cost_cache_write, cost_total, cost_no_cache, context_window)
                      VALUES ({0}, 7, 'skill', 'p', 'm', 'a', 'stop', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0.25, 0.25, 1),
                             ({0}, 7, 'skill', 'p', 'm', 'a', 'stop', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0.5, 1);
+                     UPDATE requests SET cost_known = 127;
                      INSERT INTO skill_reviews(ts, task_id, tool_calls, method, result) VALUES ({0}, 701, 9, 'fork', 'done');
                      INSERT INTO projects(id, name, path, default_branch, created_at) VALUES (1, 'web', '/r/web', 'main', 0);",
                     now_ms(),
@@ -72,6 +73,16 @@ mod tests {
             .unwrap();
         let s = review_stats(&core, 30).unwrap();
         assert_eq!((s.reviews, s.cost_usd), (Some(1), Some(0.75)));
+        core.db
+            .with(|c| {
+                c.execute(
+                    "UPDATE requests SET cost_known = 0 WHERE cost_total = 0.25",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(review_stats(&core, 30).unwrap().cost_usd, None);
         assert!(
             project_switches(&core).unwrap()[0].repo_autofix,
             "on by default"

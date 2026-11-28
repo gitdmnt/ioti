@@ -109,13 +109,16 @@ fn percentile(sorted: &[i64], p: f64) -> Option<i64> {
 const TOTALS_SQL: &str = "COUNT(*), COALESCE(SUM(r.stop_reason = 'error'), 0),
     COALESCE(SUM(r.input_tokens), 0), COALESCE(SUM(r.output_tokens), 0),
     COALESCE(SUM(r.cache_read_tokens), 0), COALESCE(SUM(r.cache_write_tokens), 0),
-    COALESCE(SUM(r.cost_total), 0), COALESCE(SUM(r.cost_no_cache), 0),
+    CASE WHEN COUNT(*) != COALESCE(SUM((r.cost_known & 16) != 0), 0) THEN NULL ELSE COALESCE(SUM(r.cost_total), 0) END,
+    CASE WHEN COUNT(*) != COALESCE(SUM((r.cost_known & 32) != 0), 0) THEN NULL ELSE COALESCE(SUM(r.cost_no_cache), 0) END,
     AVG(r.ttft_ms), AVG(r.duration_ms),
     COALESCE(SUM(CASE WHEN r.stop_reason != 'error' AND r.duration_ms > COALESCE(r.ttft_ms, 0) THEN r.output_tokens END), 0),
     COALESCE(SUM(CASE WHEN r.stop_reason != 'error' AND r.duration_ms > COALESCE(r.ttft_ms, 0) THEN r.duration_ms - COALESCE(r.ttft_ms, 0) END), 0),
     COALESCE(SUM(r.provider = 'github-copilot'), 0),
-    COALESCE(SUM(r.cost_input), 0), COALESCE(SUM(r.cost_output), 0),
-    COALESCE(SUM(r.cost_cache_read), 0), COALESCE(SUM(r.cost_cache_write), 0)";
+    CASE WHEN COUNT(*) != COALESCE(SUM((r.cost_known & 1) != 0), 0) THEN NULL ELSE COALESCE(SUM(r.cost_input), 0) END,
+    CASE WHEN COUNT(*) != COALESCE(SUM((r.cost_known & 2) != 0), 0) THEN NULL ELSE COALESCE(SUM(r.cost_output), 0) END,
+    CASE WHEN COUNT(*) != COALESCE(SUM((r.cost_known & 4) != 0), 0) THEN NULL ELSE COALESCE(SUM(r.cost_cache_read), 0) END,
+    CASE WHEN COUNT(*) != COALESCE(SUM((r.cost_known & 8) != 0), 0) THEN NULL ELSE COALESCE(SUM(r.cost_cache_write), 0) END";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Totals {
@@ -125,11 +128,11 @@ pub struct Totals {
     pub output_tokens: i64,
     pub cache_read_tokens: i64,
     pub cache_write_tokens: i64,
-    pub cost: f64,
+    pub cost: Option<f64>,
     /// What the same traffic would have cost without any cache hits.
-    pub cost_no_cache: f64,
+    pub cost_no_cache: Option<f64>,
     /// cost_no_cache - cost (net of cache-write premiums).
-    pub cache_savings: f64,
+    pub cache_savings: Option<f64>,
     /// cache_read / (input + cache_read + cache_write)
     pub cache_read_rate: f64,
     pub error_rate: f64,
@@ -140,10 +143,10 @@ pub struct Totals {
     /// GitHub Copilot premium requests at multiplier 1 (one per model request).
     pub premium_equivalent: i64,
     /// Parts of `cost`: uncached input, output, cache reads, cache writes.
-    pub cost_input: f64,
-    pub cost_output: f64,
-    pub cost_cache_read: f64,
-    pub cost_cache_write: f64,
+    pub cost_input: Option<f64>,
+    pub cost_output: Option<f64>,
+    pub cost_cache_read: Option<f64>,
+    pub cost_cache_write: Option<f64>,
 }
 
 impl Totals {
@@ -151,8 +154,8 @@ impl Totals {
         let g = |i: usize| row.get::<_, i64>(at + i);
         let (requests, errors, input, output, read, write) =
             (g(0)?, g(1)?, g(2)?, g(3)?, g(4)?, g(5)?);
-        let cost: f64 = row.get(at + 6)?;
-        let cost_no_cache: f64 = row.get(at + 7)?;
+        let cost: Option<f64> = row.get(at + 6)?;
+        let cost_no_cache: Option<f64> = row.get(at + 7)?;
         let gen_out = g(10)?;
         let gen_ms = g(11)?;
         Ok(Self {
@@ -164,7 +167,9 @@ impl Totals {
             cache_write_tokens: write,
             cost,
             cost_no_cache,
-            cache_savings: cost_no_cache - cost,
+            cache_savings: cost_no_cache
+                .zip(cost)
+                .map(|(no_cache, cost)| no_cache - cost),
             cache_read_rate: ratio(read as f64, (input + read + write) as f64),
             error_rate: ratio(errors as f64, requests as f64),
             avg_ttft_ms: row.get(at + 8)?,
@@ -261,7 +266,7 @@ pub fn breakdown(core: &Core, f: &Filter, by: &str) -> anyhow::Result<Vec<Breakd
     let (key, label) = dimension(by)?;
     let (w, p) = f.clause("r.ts", "r.");
     let sql = format!(
-        "SELECT COALESCE({key}, '') AS k, MAX({label}), {TOTALS_SQL} FROM requests r WHERE {w} GROUP BY k ORDER BY SUM(r.cost_total) DESC"
+        "SELECT COALESCE({key}, '') AS k, MAX({label}), {TOTALS_SQL} FROM requests r WHERE {w} GROUP BY k ORDER BY SUM(CASE WHEN r.cost_known & 16 != 0 THEN r.cost_total END) DESC"
     );
     query(core, &sql, p, |row| {
         Ok(BreakdownRow {
@@ -349,7 +354,7 @@ pub fn project_compare(core: &Core, f: &Filter) -> anyhow::Result<Vec<ProjectCom
          FROM requests r LEFT JOIN threads th ON th.id = r.thread_id
            LEFT JOIN projects pr ON pr.id = {REQ_PROJECT}
            LEFT JOIN tasks tk ON tk.thread_id = r.thread_id AND tk.merge_state = 'merged'
-         WHERE {w} GROUP BY g, pid ORDER BY g = 'bot', g = 'unassigned', SUM(r.cost_total) DESC"
+         WHERE {w} GROUP BY g, pid ORDER BY g = 'bot', g = 'unassigned', SUM(CASE WHEN r.cost_known & 16 != 0 THEN r.cost_total END) DESC"
     );
     let mut rows = query(core, &sql, p, |row| {
         Ok(ProjectCompareRow {
@@ -507,13 +512,13 @@ pub fn leaderboard(core: &Core, f: &Filter) -> anyhow::Result<Vec<LeaderboardRow
     let sql = format!(
         "WITH u AS (SELECT thread_id, COUNT(*) AS n,
                            SUM(input_tokens + cache_read_tokens + cache_write_tokens) AS i,
-                           SUM(output_tokens) AS o, SUM(cost_total) AS c
+                           SUM(output_tokens) AS o, CASE WHEN COUNT(*) != SUM((cost_known & 16) != 0) THEN NULL ELSE SUM(cost_total) END AS c
                     FROM requests WHERE thread_id IS NOT NULL GROUP BY thread_id)
          SELECT t.model, t.effort, COUNT(*), SUM(t.status = 'done'), SUM(t.status = 'failed'),
                 SUM(t.status = 'cancelled'),
                 AVG(CASE WHEN t.started_at IS NOT NULL AND t.finished_at IS NOT NULL
                          THEN t.finished_at - t.started_at END),
-                COUNT(u.thread_id), AVG(u.n), AVG(u.i), AVG(u.o), AVG(u.c)
+                COUNT(u.thread_id), AVG(u.n), AVG(u.i), AVG(u.o), CASE WHEN COUNT(u.thread_id) != COUNT(u.c) THEN NULL ELSE AVG(u.c) END
          FROM tasks t LEFT JOIN u ON u.thread_id = t.thread_id
          WHERE {w} GROUP BY t.model, t.effort ORDER BY COUNT(*) DESC, t.model, t.effort"
     );
@@ -542,7 +547,7 @@ pub fn leaderboard(core: &Core, f: &Filter) -> anyhow::Result<Vec<LeaderboardRow
 pub struct CacheBreakRow {
     pub section: String,
     pub count: i64,
-    pub miss_cost: f64,
+    pub miss_cost: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -552,7 +557,7 @@ pub struct CacheEpochRow {
     pub epoch: Option<i64>,
     pub requests: i64,
     pub cache_read_rate: f64,
-    pub miss_cost: f64,
+    pub miss_cost: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -570,7 +575,7 @@ pub struct CompactionWarmth {
 pub struct CacheDiagnostics {
     pub breaks: Vec<CacheBreakRow>,
     /// $ lost to all misses (breaks and TTL expiry).
-    pub miss_cost_total: f64,
+    pub miss_cost_total: Option<f64>,
     pub by_epoch: Vec<CacheEpochRow>,
     pub compactions: Vec<CompactionWarmth>,
 }
@@ -580,7 +585,7 @@ pub fn cache_diagnostics(core: &Core, f: &Filter) -> anyhow::Result<CacheDiagnos
     let breaks = query(
         core,
         &format!(
-            "SELECT r.cache_break, COUNT(*), SUM(r.cache_miss_cost) FROM requests r
+            "SELECT r.cache_break, COUNT(*), CASE WHEN COUNT(*) != SUM((r.cost_known & 64) != 0) THEN NULL ELSE SUM(r.cache_miss_cost) END FROM requests r
              WHERE r.cache_break IS NOT NULL AND {w} GROUP BY r.cache_break ORDER BY COUNT(*) DESC"
         ),
         p.clone(),
@@ -594,7 +599,7 @@ pub fn cache_diagnostics(core: &Core, f: &Filter) -> anyhow::Result<CacheDiagnos
     )?;
     let miss_cost_total = query(
         core,
-        &format!("SELECT COALESCE(SUM(r.cache_miss_cost), 0) FROM requests r WHERE {w}"),
+        &format!("SELECT CASE WHEN COUNT(*) != COALESCE(SUM((r.cost_known & 64) != 0), 0) THEN NULL ELSE COALESCE(SUM(r.cache_miss_cost), 0) END FROM requests r WHERE {w}"),
         p.clone(),
         |r| r.get(0),
     )?
@@ -603,7 +608,7 @@ pub fn cache_diagnostics(core: &Core, f: &Filter) -> anyhow::Result<CacheDiagnos
         core,
         &format!(
             "SELECT {REQ_BOT}, r.thread_id, r.epoch, COUNT(*), SUM(r.cache_read_tokens),
-                    SUM(r.input_tokens + r.cache_read_tokens + r.cache_write_tokens), SUM(r.cache_miss_cost)
+                    SUM(r.input_tokens + r.cache_read_tokens + r.cache_write_tokens), CASE WHEN COUNT(*) != SUM((r.cost_known & 64) != 0) THEN NULL ELSE SUM(r.cache_miss_cost) END
              FROM requests r WHERE r.thread_id IS NOT NULL AND {w}
              GROUP BY r.thread_id, r.epoch ORDER BY r.thread_id, r.epoch"
         ),
@@ -859,8 +864,8 @@ pub struct BudgetStatus {
     /// Local midnight / first of month.
     pub period_start: i64,
     pub limit_usd: f64,
-    pub spent_usd: f64,
-    pub exceeded: bool,
+    pub spent_usd: Option<f64>,
+    pub exceeded: Option<bool>,
 }
 
 /// Budgets from settings `budget_daily_usd` / `budget_monthly_usd` (numbers, local calendar periods).
@@ -884,9 +889,9 @@ pub fn budgets(core: &Core) -> anyhow::Result<Vec<BudgetStatus>> {
     let mut out = Vec::new();
     for (scope, key, start) in periods {
         if let Some(limit) = core.db.setting::<f64>(key)? {
-            let spent: f64 = core.db.with(|c| {
+            let spent: Option<f64> = core.db.with(|c| {
                 Ok(c.query_row(
-                    "SELECT COALESCE(SUM(cost_total), 0) FROM requests WHERE ts >= ?1",
+                    "SELECT CASE WHEN COUNT(*) != COALESCE(SUM((cost_known & 16) != 0), 0) THEN NULL ELSE COALESCE(SUM(cost_total), 0) END FROM requests WHERE ts >= ?1",
                     [start],
                     |r| r.get(0),
                 )?)
@@ -896,7 +901,7 @@ pub fn budgets(core: &Core) -> anyhow::Result<Vec<BudgetStatus>> {
                 period_start: start,
                 limit_usd: limit,
                 spent_usd: spent,
-                exceeded: spent >= limit,
+                exceeded: spent.map(|spent| spent >= limit),
             });
         }
     }
@@ -997,17 +1002,17 @@ pub struct RequestRow {
     pub output_tokens: i64,
     pub cache_read_tokens: i64,
     pub cache_write_tokens: i64,
-    pub cost_input: f64,
-    pub cost_output: f64,
-    pub cost_cache_read: f64,
-    pub cost_cache_write: f64,
-    pub cost_total: f64,
-    pub cost_no_cache: f64,
+    pub cost_input: Option<f64>,
+    pub cost_output: Option<f64>,
+    pub cost_cache_read: Option<f64>,
+    pub cost_cache_write: Option<f64>,
+    pub cost_total: Option<f64>,
+    pub cost_no_cache: Option<f64>,
     pub context_window: i64,
     pub sections: BTreeMap<String, u64>,
     pub prefix_hashes: BTreeMap<String, String>,
     pub cache_break: Option<String>,
-    pub cache_miss_cost: f64,
+    pub cache_miss_cost: Option<f64>,
 }
 
 const REQUEST_COLS: &str = concat!(
@@ -1018,8 +1023,10 @@ const REQUEST_COLS: &str = concat!(
     ", r.provider, r.model, r.api,
     r.stop_reason, r.error_kind, r.http_status, r.retries, r.duration_ms, r.ttft_ms,
     r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens,
-    r.cost_input, r.cost_output, r.cost_cache_read, r.cost_cache_write, r.cost_total, r.cost_no_cache,
-    r.context_window, r.sections, r.prefix_hashes, r.cache_break, r.cache_miss_cost"
+    CASE WHEN r.cost_known & 1 != 0 THEN r.cost_input END, CASE WHEN r.cost_known & 2 != 0 THEN r.cost_output END,
+    CASE WHEN r.cost_known & 4 != 0 THEN r.cost_cache_read END, CASE WHEN r.cost_known & 8 != 0 THEN r.cost_cache_write END,
+    CASE WHEN r.cost_known & 16 != 0 THEN r.cost_total END, CASE WHEN r.cost_known & 32 != 0 THEN r.cost_no_cache END,
+    r.context_window, r.sections, r.prefix_hashes, r.cache_break, CASE WHEN r.cost_known & 64 != 0 THEN r.cache_miss_cost END"
 );
 
 fn request_row(r: &rusqlite::Row) -> rusqlite::Result<RequestRow> {
@@ -1448,14 +1455,19 @@ mod tests {
     fn assistant(input: u64, output: u64, read: u64, write: u64, stop: StopReason) -> Message {
         let m = model().cost;
         let cost = Cost {
-            input: input as f64 * m.input / 1e6,
-            output: output as f64 * m.output / 1e6,
-            cache_read: read as f64 * m.cache_read / 1e6,
-            cache_write: write as f64 * m.cache_write / 1e6,
-            total: 0.0,
+            input: Some(input as f64 * m.input / 1e6),
+            output: Some(output as f64 * m.output / 1e6),
+            cache_read: Some(read as f64 * m.cache_read / 1e6),
+            cache_write: Some(write as f64 * m.cache_write / 1e6),
+            total: None,
         };
         let cost = Cost {
-            total: cost.input + cost.output + cost.cache_read + cost.cache_write,
+            total: Some(
+                cost.input.unwrap()
+                    + cost.output.unwrap()
+                    + cost.cache_read.unwrap()
+                    + cost.cache_write.unwrap(),
+            ),
             ..cost
         };
         Message::Assistant {
@@ -1710,16 +1722,16 @@ mod tests {
 
         // (100 + 10_000) prompt tokens at $3/M + 50 output at $15/M.
         let expect = 10_100.0 * 3.0 / 1e6 + 50.0 * 15.0 / 1e6;
-        assert!((get(first).cost_no_cache - expect).abs() < 1e-12);
-        assert!((get(second).cost_no_cache - expect).abs() < 1e-12);
+        assert!((get(first).cost_no_cache.unwrap() - expect).abs() < 1e-12);
+        assert!((get(second).cost_no_cache.unwrap() - expect).abs() < 1e-12);
         assert!(get(second).cost_total < get(second).cost_no_cache);
 
         assert_eq!(get(first).cache_break, None);
         assert_eq!(get(second).cache_break, None);
-        assert_eq!(get(second).cache_miss_cost, 0.0);
+        assert_eq!(get(second).cache_miss_cost, Some(0.0));
         assert_eq!(get(third).cache_break.as_deref(), Some("system"));
         // 10_000 previously cached tokens billed at the input rate instead of the read rate.
-        assert!((get(third).cache_miss_cost - 10_000.0 * (3.0 - 0.3) / 1e6).abs() < 1e-12);
+        assert!((get(third).cache_miss_cost.unwrap() - 10_000.0 * (3.0 - 0.3) / 1e6).abs() < 1e-12);
         assert_eq!(get(fourth).cache_break.as_deref(), Some("zz"));
 
         let other = record(
@@ -1815,7 +1827,7 @@ mod tests {
         );
         assert!((o.error_rate - 1.0 / 3.0).abs() < 1e-9);
         assert!((o.cache_read_rate - 800.0 / 2000.0).abs() < 1e-9);
-        assert!((o.cache_savings - 800.0 * (3.0 - 0.3) / 1e6).abs() < 1e-9);
+        assert!((o.cache_savings.unwrap() - 800.0 * (3.0 - 0.3) / 1e6).abs() < 1e-9);
         // 400 output tokens over 2 x 2s of generation.
         assert!((o.output_tokens_per_s - 100.0).abs() < 1e-9);
         assert_eq!(o.avg_ttft_ms, Some(1000.0));
@@ -1854,8 +1866,11 @@ mod tests {
         assert!(by_model_t.iter().all(|p| p.key == "anthropic/claude"));
         assert_eq!(by_model_t.iter().map(|p| p.totals.requests).sum::<i64>(), 3);
         assert!(breakdown_series(&core, &Filter::default(), "nope", 86_400_000).is_err());
-        let parts = o.cost_input + o.cost_output + o.cost_cache_read + o.cost_cache_write;
-        assert!((parts - o.cost).abs() < 1e-9);
+        let parts = o.cost_input.unwrap()
+            + o.cost_output.unwrap()
+            + o.cost_cache_read.unwrap()
+            + o.cost_cache_write.unwrap();
+        assert!((parts - o.cost.unwrap()).abs() < 1e-9);
 
         let health = provider_health(&core, &Filter::default()).unwrap();
         assert_eq!(
@@ -1976,8 +1991,17 @@ mod tests {
         assert_eq!(b.len(), 1);
         assert_eq!(
             (b[0].scope.as_str(), b[0].spent_usd, b[0].exceeded),
-            ("monthly", 3.0, false)
+            ("monthly", Some(3.0), Some(false))
         );
+        core.db
+            .with(|c| {
+                c.execute("UPDATE requests SET cost_known = cost_known & ~16", [])?;
+                Ok(())
+            })
+            .unwrap();
+        let b = budgets(&core).unwrap();
+        assert_eq!((b[0].spent_usd, b[0].exceeded), (None, None));
+        assert_eq!(overview(&core, &Filter::default()).unwrap().cost, None);
 
         record_memory_op(&core, Some(1), "search_hit", Some("log"), 3).unwrap();
         record_memory_op(&core, Some(1), "search_miss", None, 1).unwrap();

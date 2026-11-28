@@ -43,8 +43,8 @@ pub fn review_stats(core: &Core, days: i64) -> anyhow::Result<ReviewStats> {
             [since],
             |r| r.get(0),
         )?;
-        let cost: f64 = c.query_row(
-            "SELECT COALESCE(SUM(cost_total), 0) FROM requests WHERE thread_kind = 'skill' AND ts >= ?1",
+        let cost: Option<f64> = c.query_row(
+            "SELECT CASE WHEN COUNT(*) != COALESCE(SUM((cost_known & 16) != 0), 0) THEN NULL ELSE COALESCE(SUM(cost_total), 0) END FROM requests WHERE thread_kind = 'skill' AND ts >= ?1",
             [since],
             |r| r.get(0),
         )?;
@@ -52,7 +52,7 @@ pub fn review_stats(core: &Core, days: i64) -> anyhow::Result<ReviewStats> {
             since,
             tasks_done,
             reviews: ever.then_some(reviews),
-            cost_usd: ever.then_some(cost),
+            cost_usd: if ever { cost } else { None },
         })
     })
 }
