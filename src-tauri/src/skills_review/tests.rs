@@ -35,13 +35,14 @@ fn learned() -> Vec<Content> {
     )
 }
 
+/// The review's `write` of a new skill, relative to the fork's working directory: the bot's workspace, whose
+/// `skills/` is the bot's skill directory.
 fn create_skill() -> Vec<Content> {
     ScriptedLlm::tool_call(
         "s1",
-        "skill_manage",
-        json!({"action": "create", "name": "deploy-key-rotation",
-            "description": "Rotating deploy keys: the order the key server wants",
-            "body": "Steps: new key first, the old key last, then restart the agent."}),
+        "write",
+        json!({"path": "skills/deploy-key-rotation/SKILL.md",
+            "content": "---\nname: deploy-key-rotation\ndescription: Rotating deploy keys: the order the key server wants\n---\nSteps: new key first, the old key last, then restart the agent.\n"}),
     )
 }
 
@@ -129,10 +130,10 @@ fn the_gate_picks_the_method() {
     );
 }
 
-/// 6.4: the fork sends the task's own context with one instruction more, writes through `Actor::Review`, is
-/// refused every tool but its four, and leaves numbers only.
+/// 6.4 and 6.6: the fork sends the task's own context with one instruction more, writes a skill as a file with the
+/// task's `write`, is refused every other tool and every file outside the skill directories, and leaves numbers only.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_warm_review_forks_the_task_and_writes_a_managed_skill() {
+async fn a_warm_review_forks_the_task_and_writes_a_skill_file() {
     let (core, llm, dir) = testutil::core(
         vec![
             ScriptedLlm::text("Rotated."),
@@ -143,8 +144,8 @@ async fn a_warm_review_forks_the_task_and_writes_a_managed_skill() {
             ScriptedLlm::tool_call("s2", "bash", json!({"command": "touch made-by-review"})),
             ScriptedLlm::tool_call(
                 "s3",
-                "skill_manage",
-                json!({"action": "patch", "name": "deploy-key-rotation", "old": "Steps", "new": "Order"}),
+                "write",
+                json!({"path": "made-by-review", "content": "x"}),
             ),
             ScriptedLlm::text("Wrote deploy-key-rotation."),
             ScriptedLlm::text("Relayed"),
@@ -160,12 +161,11 @@ async fn a_warm_review_forks_the_task_and_writes_a_managed_skill() {
     assert_eq!(sent_to_review(&core, t.id), [Some(true)]);
     assert_eq!(reviews(&core), [("fork".into(), Some("done".into()))]);
 
-    // The skill is under skills-managed/, for the bot (the task has no project).
-    let file = skills::managed_dir(dir.path())
-        .join(format!("bot-{}", bot.id))
-        .join("deploy-key-rotation/SKILL.md");
+    // The skill is a file in the bot's skill directory, and the next scan lists it as the bot's.
+    let file = skills::bot_dir(dir.path(), bot.id).join("deploy-key-rotation/SKILL.md");
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("the old key last"), "{text}");
+    skills::sync(&core).unwrap();
     let skill = skills::find(
         &core,
         View {
@@ -175,31 +175,7 @@ async fn a_warm_review_forks_the_task_and_writes_a_managed_skill() {
         "deploy-key-rotation",
     )
     .unwrap();
-    assert_eq!(
-        (
-            skill.kind,
-            skill.created_by_kind.as_deref(),
-            skill.created_by_id
-        ),
-        (Kind::Managed, Some("task"), Some(t.id))
-    );
-    let events = skills::events(&core, skill.id).unwrap();
-    assert_eq!(
-        events.len(),
-        1,
-        "the patch was refused: the review had not read the skill"
-    );
-    let (actor, task): (String, Option<i64>) = core
-        .db
-        .with(|c| {
-            Ok(c.query_row(
-                "SELECT actor, origin_id FROM skill_events WHERE skill_id = ?1 AND action = 'created'",
-                [skill.id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?)
-        })
-        .unwrap();
-    assert_eq!((actor.as_str(), task), ("review", Some(t.id)));
+    assert_eq!(skill.kind, Kind::Bot);
 
     {
         let seen = llm.seen.lock().unwrap();
@@ -208,26 +184,34 @@ async fn a_warm_review_forks_the_task_and_writes_a_managed_skill() {
         let (task_last, review) = (&seen[2], &seen[3]);
         assert_eq!(review.system, task_last.system);
         assert_eq!(review.tools, task_last.tools);
-        assert!(review.tools.iter().any(|d| d.name == "skill_manage"));
+        assert!(!review.tools.iter().any(|d| d.name == "skill_manage"));
         let (before, now) = (texts(task_last), texts(review));
         assert_eq!(now[..before.len()], before[..]);
         assert_eq!(now[before.len()], "Reported.");
         assert_eq!(now.len(), before.len() + 2);
-        assert!(now[now.len() - 1].contains("[skill review]"), "{now:?}");
-        assert!(now[now.len() - 1].contains("(none yet)"), "{now:?}");
+        let told = &now[now.len() - 1];
+        assert!(told.contains("[skill review]"), "{now:?}");
+        assert!(told.contains("(none yet)"), "{now:?}");
+        assert!(
+            told.contains(&format!(
+                "A new skill goes to {}/<name>/SKILL.md",
+                skills::bot_dir(dir.path(), bot.id).display()
+            )),
+            "{told}"
+        );
         // Same cache key, cache mark and effort as the task's requests.
         assert_eq!(opts[3].session_id, Some(format!("thread-{}", t.thread_id)));
         assert_eq!(opts[3].session_id, opts[2].session_id);
         assert_eq!(opts[3].message_cache, opts[2].message_cache);
         assert_eq!(opts[3].reasoning, opts[2].reasoning);
-        // `bash` is in the list and refused when called; the unread skill is not patched.
+        // `bash` is in the list and refused when called; a file outside the skill directories is refused.
         let last = texts(&seen[6]);
         assert!(
             last[last.len() - 3].contains("Not available during the skill review"),
             "{last:?}"
         );
         assert!(
-            last[last.len() - 1].contains("with `skill` first"),
+            last[last.len() - 1].contains("is not in a skill directory"),
             "{last:?}"
         );
     }
@@ -334,11 +318,13 @@ async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
         assert_eq!(
             names,
             [
+                "edit",
                 "memory_get",
                 "memory_search",
+                "read",
                 "skill",
-                "skill_manage",
-                "task_search"
+                "task_search",
+                "write"
             ]
         );
         let facts = texts(review).remove(0);
@@ -660,14 +646,15 @@ fn bash(id: &str, command: &str) -> Vec<Content> {
     ScriptedLlm::tool_call(id, "bash", json!({ "command": command }))
 }
 
-/// The review's two calls: read `deploy`, fix it.
+/// The review's calls: read `deploy`, write it back fixed (relative to the fork's working directory, the task's
+/// worktree), say so.
 fn fix_deploy() -> [Vec<Content>; 3] {
     [
         ScriptedLlm::tool_call("s1", "skill", json!({"name": "deploy"})),
         ScriptedLlm::tool_call(
             "s2",
-            "skill_manage",
-            json!({"action": "patch", "name": "deploy", "old": "Body", "new": "The old key last"}),
+            "write",
+            json!({"path": DEPLOY, "content": "---\nname: deploy\ndescription: Deploying\n---\nThe old key last.\n"}),
         ),
         ScriptedLlm::text("Fixed deploy."),
     ]
@@ -681,12 +668,11 @@ fn log(dir: &std::path::Path, rev: &str) -> Vec<String> {
         .collect()
 }
 
-/// 7.7: the review does not write the repository. Its change to the repository's skill makes the project's
-/// copy and changes that, the task's branch carries the task's commit only and is integrated as ever, and
-/// undoing the copy brings the repository's skill back at once.
+/// 7.7: the review fixes the repository's skill in the task's worktree, the harness commits the fix to the task's
+/// branch, and the turn's integration takes it in with the task's own commit.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_review_changes_the_projects_copy_of_a_repository_skill() {
-    let [read, patch, said] = fix_deploy();
+async fn a_review_fixes_a_repository_skill_in_the_worktree_and_the_merge_takes_it_in() {
+    let [read, write, said] = fix_deploy();
     let (core, llm, _dir) = testutil::core(
         vec![
             bash("c1", "echo task > README.md && git commit -qam task"),
@@ -694,7 +680,7 @@ async fn a_review_changes_the_projects_copy_of_a_repository_skill() {
             learned(),
             ScriptedLlm::text("Reported."),
             read,
-            patch,
+            write,
             said,
             ScriptedLlm::text("Relayed"),
             ScriptedLlm::text(NOOP),
@@ -708,60 +694,39 @@ async fn a_review_changes_the_projects_copy_of_a_repository_skill() {
     let done = tasks::get(&core, t.id).unwrap();
     assert_eq!(done.merge_state, "merged", "{:?}", done.result);
     assert_eq!(reviews(&core), [("fork".into(), Some("done".into()))]);
-    // The repository has the task's commit and nothing of the review.
-    assert_eq!(log(main, "main")[..2], ["task", "skill"]);
+    assert_eq!(
+        log(main, "main")[..3],
+        [
+            format!("Skill review of task #{}", t.id),
+            "task".into(),
+            "skill".into()
+        ]
+    );
     let text = std::fs::read_to_string(main.join(DEPLOY)).unwrap();
-    assert!(text.contains("Body."), "{text}");
+    assert!(text.contains("The old key last."), "{text}");
     assert!(
         crate::worktree::git(main, &["status", "--porcelain"])
             .unwrap()
             .is_empty()
     );
-    // The project's tasks read the copy, which has the fix and the review's lines with the task.
-    let view = View {
-        bot: Some(bot.id),
-        project: t.project_id,
-    };
-    let copy = skills::find(&core, view, "deploy").unwrap();
-    assert_eq!(copy.kind, Kind::Managed);
-    assert!(copy.repo_hash.is_some());
-    let text = skills::read(&core, view, None, "deploy", None).unwrap();
-    assert!(text.contains("The old key last."), "{text}");
-    let lines = skills::events(&core, copy.id).unwrap();
-    assert_eq!(
-        lines
-            .iter()
-            .map(|l| (l.action.as_str(), l.actor.as_str(), l.task_id))
-            .collect::<Vec<_>>(),
-        [
-            ("patched", "review", Some(t.id)),
-            ("created", "review", Some(t.id))
-        ]
-    );
-    {
-        // The review was told it may change the repository's skill.
-        let seen = llm.seen.lock().unwrap();
-        let told = texts(&seen[4]);
-        assert!(
-            told[told.len() - 1].contains("- deploy [the repository's]: Deploying\n")
-                || told[told.len() - 1].ends_with("- deploy [the repository's]: Deploying"),
-            "{told:?}"
-        );
-    }
-    // Undone from the history, at once: the repository's own skill is read again.
-    assert!(lines[1].revertable);
-    skills::revert(&core, lines[1].id, true).unwrap();
-    assert_eq!(
-        skills::find(&core, view, "deploy").unwrap().kind,
-        Kind::Repo
+    let seen = llm.seen.lock().unwrap();
+    let told = texts(&seen[4]).pop().unwrap();
+    let line = told
+        .lines()
+        .find(|l| l.starts_with("- deploy [the repository's] "))
+        .unwrap_or_else(|| panic!("{told}"));
+    assert!(
+        line.ends_with(&format!("{DEPLOY}: Deploying"))
+            && !line.contains(&main.display().to_string()),
+        "the worktree's file, which the review may change: {line}"
     );
 }
 
-/// 7.7: with the project's switch off the review leaves the repository's skill alone, and the turn is
+/// 7.7: with the project's switch off the repository's skill is read only: the write is refused, and the turn is
 /// integrated as ever.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_review_leaves_the_repository_skill_alone_when_the_project_says_so() {
-    let [read, patch, said] = fix_deploy();
+    let [read, write, said] = fix_deploy();
     let (core, llm, _dir) = testutil::core(
         vec![
             bash("c1", "echo task > README.md && git commit -qam task"),
@@ -769,7 +734,7 @@ async fn a_review_leaves_the_repository_skill_alone_when_the_project_says_so() {
             learned(),
             ScriptedLlm::text("Reported."),
             read,
-            patch,
+            write,
             said,
             ScriptedLlm::text("Relayed"),
             ScriptedLlm::text(NOOP),
@@ -787,20 +752,15 @@ async fn a_review_leaves_the_repository_skill_alone_when_the_project_says_so() {
             .unwrap()
             .contains("Body.")
     );
-    assert_eq!(
-        count(&core, "SELECT COUNT(*) FROM skill_events"),
-        0,
-        "refused, so no history line"
-    );
     let seen = llm.seen.lock().unwrap();
     let told = texts(&seen[4]);
     assert!(
-        told[told.len() - 1].contains("- deploy [the repository's]: Deploying (read only here)"),
+        told[told.len() - 1].contains(&format!("{DEPLOY}: Deploying (read only here)")),
         "{told:?}"
     );
     let last = texts(&seen[6]);
     assert!(
-        last[last.len() - 1].contains("switched off"),
+        last[last.len() - 1].contains("is not in a skill directory"),
         "the tool said why: {last:?}"
     );
 }

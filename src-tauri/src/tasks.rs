@@ -1663,7 +1663,7 @@ fn prepare(
 }
 
 /// Coding tools from the tool registry (filtered by `bot.tools` when non-empty), `memory_search`, `memory_get`,
-/// `skill`, `task_progress` and `skill_manage` (listed, not run).
+/// `skill` and `task_progress`.
 fn task_tools(
     core: &Arc<Core>,
     bot: &bots::Bot,
@@ -1683,13 +1683,6 @@ fn task_tools(
         .collect();
     all.extend(tools::sub_agent_tools(core, task_id));
     all.push(tools::skill_tool(core, bot.id, project_id));
-    // In the list from the start, because the list is part of the prompt cache key and the review after the
-    // task sends the same one (design-skills 6.4). Only that review runs it.
-    all.push(Arc::new(tools::Refused {
-        inner: tools::review_manage_tool(core, bot.id, task_id, project_id),
-        why: "`skill_manage` is not for a task: the skill review after the task runs it. Put what a later task \
-              should know into `learned` of your `task_report`.",
-    }));
     all
 }
 
@@ -2722,7 +2715,6 @@ for line in sys.stdin:
                 "read",
                 "report",
                 "skill",
-                "skill_manage",
                 "task_progress",
                 "task_report",
                 "web_fetch",
