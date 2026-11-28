@@ -2994,7 +2994,7 @@ dependencies = [
 [[package]]
 name = "ioti-core"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=78f2ef450a53a8a0a8e8132a5c17571c44903b94#78f2ef450a53a8a0a8e8132a5c17571c44903b94"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=4cfb0dbe8e7b476898f494d62a9911c747728902#4cfb0dbe8e7b476898f494d62a9911c747728902"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3014,7 +3014,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
- "similar",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -3026,7 +3025,7 @@ dependencies = [
 [[package]]
 name = "ioti-discord"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=78f2ef450a53a8a0a8e8132a5c17571c44903b94#78f2ef450a53a8a0a8e8132a5c17571c44903b94"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=4cfb0dbe8e7b476898f494d62a9911c747728902#4cfb0dbe8e7b476898f494d62a9911c747728902"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3050,7 +3049,7 @@ dependencies = [
 [[package]]
 name = "ioti-router"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=78f2ef450a53a8a0a8e8132a5c17571c44903b94#78f2ef450a53a8a0a8e8132a5c17571c44903b94"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=4cfb0dbe8e7b476898f494d62a9911c747728902#4cfb0dbe8e7b476898f494d62a9911c747728902"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3078,7 +3077,7 @@ dependencies = [
 [[package]]
 name = "ioti-web"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=78f2ef450a53a8a0a8e8132a5c17571c44903b94#78f2ef450a53a8a0a8e8132a5c17571c44903b94"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=4cfb0dbe8e7b476898f494d62a9911c747728902#4cfb0dbe8e7b476898f494d62a9911c747728902"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -5635,12 +5634,6 @@ name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
-
-[[package]]
-name = "similar"
-version = "2.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
 
 [[package]]
 name = "siphasher"
