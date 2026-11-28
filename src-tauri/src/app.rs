@@ -58,6 +58,21 @@ impl Setup for App {
     fn main_thread(&self, core: &Core, connection: i64) -> anyhow::Result<i64> {
         Ok(bots::get(core, connection)?.thread_id)
     }
+
+    /// A conversation with a channel is a conversation of the bot (the connection).
+    fn channel_thread(
+        &self,
+        core: &Core,
+        connection: i64,
+        channel: &ioti_core::thread::Channel,
+        initial: &[String],
+    ) -> anyhow::Result<i64> {
+        bots::ensure_channel(core, connection, channel, initial)
+    }
+
+    fn connection(&self, core: &Core, thread_id: i64) -> Option<i64> {
+        bots::of_thread(core, thread_id)
+    }
 }
 
 /// The text the turn gets when the action check flags it.

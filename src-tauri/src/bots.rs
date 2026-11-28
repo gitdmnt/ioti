@@ -450,7 +450,6 @@ pub fn conversations(core: &Core, bot_id: i64) -> anyhow::Result<Vec<Conversatio
 
 /// The bot's conversation on `channel.platform` at `channel.address` (`thread::ensure_channel`); an error when it is
 /// another bot's.
-#[cfg(test)]
 pub fn ensure_channel(
     core: &Core,
     bot_id: i64,
