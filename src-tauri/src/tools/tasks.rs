@@ -111,7 +111,7 @@ impl Orchestrate {
                 "type": "object",
                 "properties": {
                     "title": { "type": "string", "description": "Short title shown to the user." },
-                    "goal": { "type": "string", "description": "What the work is for and what it is, self-contained: the sub-agent starts blank, so give the context it needs." },
+                    "goal": { "type": "string", "description": "What the work is for and what it is, self-contained: the sub-agent starts blank, so give the context it needs. Write only the purpose, constraints and acceptance criteria; leave design content (on-screen text, aggregation shape, data structures) to the worker unless the user specified a design, which you pass on as given." },
                     "scope": {
                         "type": "object",
                         "description": "What the task may change and what must stay as it is. For a task in a project the harness checks the task's branch against `paths` and `may_delete` before it merges: a file added or changed outside `paths`, or a file deleted outside `may_delete`, holds the merge and the user decides on a report card when the user turned the scope check on in the settings (`scope_check`); with it off (the default) the branch is merged and the merge line of the handover lists those files.",
