@@ -28,6 +28,8 @@ export const en = {
     default: "default",
     yes: "yes",
     no: "no",
+    unknownCost: "unknown",
+    partialCost: (amount: string) => `${amount} + unknown`,
     /** Between the items of a metadata row. */
     sep: " · ",
     range: (from: string, to: string) => `${from} – ${to}`,

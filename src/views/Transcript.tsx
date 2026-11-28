@@ -10,7 +10,7 @@ import { imageUrlTransform, localImagePath } from "../images";
 import { remarkEmbeds } from "../embeds";
 import { noteOf } from "../forms";
 import { ReportCard } from "./Forms";
-import { attempt, errText, fmtTime, fmtUsd, useCoreEvent } from "../util";
+import { attempt, errText, fmtTime, formatCostSum, useCoreEvent } from "../util";
 import { headEdge, tailEdge, toolGroups, type Group, type Kind } from "../toolGroups";
 
 type Assistant = Extract<Message, { role: "assistant" }>;
@@ -409,7 +409,7 @@ function TurnMeta({ msgs }: { msgs: Assistant[] }) {
   const odd = msgs.map((m) => m.stop_reason).filter((s) => s !== "stop" && s !== "tool_use");
   return (
     <div className="turn-meta">
-      {last.provider}/{last.model}{t.common.sep}{t.transcript.turnMeta(msgs.length, sum("input"), sum("output"), sum("cache_read"), sum("cache_write"))}{t.common.sep}{fmtUsd(msgs.reduce((a, m) => a + m.usage.cost.total, 0))}
+      {last.provider}/{last.model}{t.common.sep}{t.transcript.turnMeta(msgs.length, sum("input"), sum("output"), sum("cache_read"), sum("cache_write"))}{t.common.sep}{formatCostSum(msgs.map((m) => m.usage.cost.total))}
       {odd.map((s, i) => <span key={i} className="tag">{s}</span>)}
     </div>
   );

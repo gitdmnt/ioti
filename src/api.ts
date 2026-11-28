@@ -46,7 +46,7 @@ export type Content =
   | { type: "thinking"; thinking: string; signature?: string; redacted: boolean }
   | { type: "image"; mime_type: string; data: string }
   | { type: "tool_call"; id: string; name: string; arguments: unknown };
-export interface Cost { input: number; output: number; cache_read: number; cache_write: number; total: number }
+export interface Cost { input: number; output: number; cache_read: number; cache_write: number; total: number | null }
 export interface Usage { input: number; output: number; cache_read: number; cache_write: number; cost: Cost }
 export type StopReason = "stop" | "length" | "tool_use" | "error" | "aborted";
 export type Message =
@@ -620,7 +620,7 @@ export interface RequestRow {
   provider: string; model: string; api: string; stop_reason: string; error_kind: string | null;
   http_status: number | null; retries: number; duration_ms: number; ttft_ms: number | null; input_tokens: number; output_tokens: number;
   cache_read_tokens: number; cache_write_tokens: number; cost_input: number; cost_output: number; cost_cache_read: number;
-  cost_cache_write: number; cost_total: number; cost_no_cache: number; context_window: number; sections: Record<string, number>;
+  cost_cache_write: number; cost_total: number | null; cost_no_cache: number; context_window: number; sections: Record<string, number>;
   prefix_hashes: Record<string, string>; cache_break: string | null; cache_miss_cost: number;
 }
 export interface ToolCallRow { id: number; ts: number; tool: string; duration_ms: number; is_error: boolean; args_chars: number; result_chars: number; truncated: boolean }

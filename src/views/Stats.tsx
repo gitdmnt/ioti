@@ -7,7 +7,7 @@ import {
 } from "../components";
 import { Calendar, type OpenTarget } from "./Calendar";
 import { locale, t } from "../i18n";
-import { attempt, fmtDate, fmtInt, fmtMs, fmtNum, fmtPct, fmtTime, fmtUsd, useAsync, useNow } from "../util";
+import { attempt, fmtDate, fmtInt, fmtMs, fmtNum, fmtPct, fmtTime, fmtUsd, formatCostSum, useAsync, useNow } from "../util";
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
@@ -770,7 +770,7 @@ function Requests({ filter, fkey, bots, projects }: P) {
           { h: s.colIn, f: (r) => fmtNum(r.input_tokens), num: true },
           { h: s.colOut, f: (r) => fmtNum(r.output_tokens), num: true },
           { h: s.colCacheR, f: (r) => fmtNum(r.cache_read_tokens), num: true },
-          { h: s.colCost, f: (r) => fmtUsd(r.cost_total), num: true },
+          { h: s.colCost, f: (r) => formatCostSum([r.cost_total]), num: true },
           { h: "TTFT", f: (r) => opt(r.ttft_ms, fmtMs), num: true },
           { h: s.colDur, f: (r) => fmtMs(r.duration_ms), num: true },
           { h: s.colBreak, f: (r) => r.cache_break ?? "" },
@@ -796,9 +796,9 @@ function Requests({ filter, fkey, bots, projects }: P) {
               ["TTFT", opt(open.ttft_ms, fmtMs)],
               [s.colDur, fmtMs(open.duration_ms)],
               [s.colWindow, fmtNum(open.context_window)],
-              [s.colCost, fmtUsd(open.cost_total)],
-              [s.withoutCache, fmtUsd(open.cost_no_cache)],
-              [s.colMissCost, fmtUsd(open.cache_miss_cost)],
+              [s.colCost, formatCostSum([open.cost_total])],
+              [s.withoutCache, open.cost_total == null ? t.common.unknownCost : fmtUsd(open.cost_no_cache)],
+              [s.colMissCost, open.cost_total == null ? t.common.unknownCost : fmtUsd(open.cache_miss_cost)],
               [s.colBreak, open.cache_break ?? t.common.none],
             ] as [string, ReactNode][]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
@@ -810,12 +810,12 @@ function Requests({ filter, fkey, bots, projects }: P) {
             { key: "cacheWrite", label: s.part.cacheWrite, value: open.cache_write_tokens, color: SHADES[3] },
           ]} />
           <h4>{s.cost}</h4>
-          <ShareBar fmt={fmtUsd} segments={[
+          {open.cost_total == null ? t.common.unknownCost : <ShareBar fmt={fmtUsd} segments={[
             { key: "input", label: s.part.input, value: open.cost_input, color: SHADES[0] },
             { key: "output", label: s.part.output, value: open.cost_output, color: SHADES[1] },
             { key: "cacheRead", label: s.part.cacheRead, value: open.cost_cache_read, color: SHADES[2] },
             { key: "cacheWrite", label: s.part.cacheWrite, value: open.cost_cache_write, color: SHADES[3] },
-          ]} />
+          ]} />}
           <h4>{s.contextSections}</h4>
           <Bars data={Object.entries(open.sections).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: k, value: v }))} />
           <h4>{s.toolCalls}</h4>

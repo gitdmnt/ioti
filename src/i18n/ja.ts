@@ -28,6 +28,8 @@ export const ja: Messages = {
     default: "既定",
     yes: "はい",
     no: "いいえ",
+    unknownCost: "不明",
+    partialCost: (amount) => `${amount} と不明な金額`,
     sep: "　",
     range: (from, to) => `${from} から ${to}`,
   },
