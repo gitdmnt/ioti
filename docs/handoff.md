@@ -160,14 +160,14 @@ Bot の返事の未読 (`unread.rs`) は、返事のターン (完了とエラ�
 Bot の会話の入力欄は、送り方を2つに分けている (omp の steer と follow-up に倣う、`src/sendKey.ts` の `composerKey`)。Ctrl/Cmd+Shift+Enter は走っているターンを止めてすぐ送る (`bots::send_user_message`)。Ctrl/Cmd+Enter と送信ボタンは、Bot が動いている間はターンを止めず、メッセージを表 `queued_inputs` に入れ (`bots::queue_user_message`)、ターンが終わってから1件ずつ、古い順に、それぞれ自分のターンで読ませる (omp の既定の `one-at-a-time`)。割り込みのメッセージと再開するターンは、キューより先に走る。何もしていない Bot には、どちらのキーでもすぐ送る。キューは DB にあるので再起動のあとに読まれる (`bots::start`)。待っているメッセージは会話の末尾に細い枠の吹き出しで「待ち」として出し、「取り消す」で入力欄に戻せる。停止ボタンはターンを止めるうえで、待っているメッセージをすべて入力欄に戻す (omp の Esc と同じ)。Discord、回答フォーム、ルーティン、タスクの報告などの経路は今までどおり割り込みか system input のままである。タスクの会話の入力欄では、どちらのキーも今までどおり送る。
 M8 (画像生成) は、カタログの画像モデル、router の `generate_image`、Bot のツール `image_generate` を実装した。アバター生成の UI と参照画像 (編集) はまだない。
 
-スキル (M17、設計は `docs/design-skills.md`。実装の記録は 11.1) は、読み込み、自動作成、見直し、直接の編集、整理を実装済みである。コアは `crates/core/src/skills.rs` と `skills/` (`write.rs` が書き込みの唯一の経路、`judge.rs` が困難さの判定、`rename.rs`、`history.rs`、`stash.rs`)、`skills_review.rs` (見直し)、`skills_curate.rs` と `skills_curate/merge.rs` (しまう、まとめる)、`tools/skills.rs` (`skill` と `skill_manage`)、`forget/skills.rs` にある。画面は `src/views/Skills.tsx` と `SkillsHistory.tsx` (設定のタブ)、Tauri のコマンドは `src-tauri/src/commands/skills.rs` である。
-- 置き場：共通 `<データ>/skills/`、ボット専用 `bots/<id>/skills/`、外部 (`~/.claude/skills`、`~/.agents/skills`)、リポジトリ、自動 `skills-managed/`。しまったユーザーのスキルは `skills-stash/`、書く前の版は `skill-versions/` に置く。リポジトリのスキルには書かず、見直しが最初に直すときにその project 用の複製を `skills-managed/project-<id>/` に作る。複製は元より優先され、その project のタスクにだけ見える
-- 読み込みと優先順：プロンプトの節 `skills` に一覧、本文は `skill` ツール。同じ名前ならボット専用が共通に勝ち、project 用の複製が元に勝つ
+スキル (M17、設計は `docs/design-skills.md`。実装の記録は 11.1) は、読み込み、自動作成、見直し、直接の編集、整理を実装済みである。コアは ioti-core の `core/src/skills.rs` と `skills/` (`rename.rs`、`stash.rs`、`read.rs`、`settings.rs`) と `tools/skills.rs` (`skill`)、アプリは `src-tauri/src/skills.rs` と `skills/` (`judge.rs` が困難さの判定)、`skills_review.rs` と `skills_review/files.rs` (見直しと、その道具の制限)、`skills_curate.rs` (しまう)、`forget/skills.rs` にある。スキルは普通のファイルで、書き込みの専用の経路はない (第 3 版)。画面は `src/views/Skills.tsx` (設定のタブ)、Tauri のコマンドは `src-tauri/src/commands/skills.rs` である。
+- 置き場：共通 `<データ>/skills/`、ボット専用 `bots/<id>/skills/`、外部 (`~/.claude/skills`、`~/.agents/skills`)、リポジトリ、同梱 `skills-bundled/` (`ioti-skill-writing`)。しまったスキルは `skills-stash/` に置く。リポジトリのスキルは、見直しがタスクの worktree で直し、ハーネスがタスクのブランチへコミットする
+- 読み込みと優先順：プロンプトの節 `skills` に一覧、本文は `skill` ツール。同じ名前ならリポジトリ、ボット専用、共通、外部、同梱の順に勝つ
 - 自動作成：ターンが done で終わり報告が出た直後、取り込みの前に `skills::judge` が見直しに進むかを数字だけで決め、`skills_review::after_turn` が走る。報告の `learned` と `skill_feedback` は判定の材料で、ボットへの引き継ぎには出ない。見直しは、最後のリクエストから 4 分以内なら分身方式、そうでなければ要約方式。スイッチは設定 `skill_review_mode`
-- 書き込み：ユーザー、ボット、見直し、整理のどれも `skills/write.rs` の 1 つの経路を通り、ロック、リンク、大きさ、秘密らしい文字列、frontmatter を検査して、前の版を保存する。`rename` と古い名前 (`skill_aliases`) も同じ層にある。履歴の `skill_events` から、差分と「この変更を戻す」を出す
-- 整理：7 日ごとに暇なボットの枠で走り、20 日で「もうすぐしまう」、40 日でしまう。外部とリポジトリのスキルは表示だけ。似たスキルは候補があるときだけモデルに 1 回たずねてまとめる (設定 `skills_merge`)。整理の回ごとにまとめて戻せる
+- 書き込み：ユーザー、ボット、見直しは普通のファイルの道具で書く。見直しの `read`、`write`、`edit` は `skills_review/files.rs` がスキルのディレクトリの中だけに絞る。frontmatter、名前、大きさ、秘密らしい文字列は発見の同期が検査し、合わないものを理由つきで一覧から外す。名前の変更は `skill` の `rename`。変更の履歴は持たない
+- 整理：7 日ごとに暇なボットの枠で走り、20 日で「もうすぐしまう」、40 日でしまう。外部、リポジトリ、同梱のスキルは表示だけ。まとめない。前回の整理でしまったものは、まとめて戻せる
 - 画面の文言は `src/i18n/` の `skills` の節。統計の種類 `skill` は見直しと整理のリクエストである
-- 残り：見直しの全体のスイッチと利用枠の下限の画面、`skill_manage` の `archive` と `restore`、自動のスキルがユーザーのスキルと同じ内容になったときにしまう処理は未実装である (`docs/roadmap.md` の M17)。弱点は、外部のスキルが IOTI での読まれた回数だけで数えられること、自動のスキルに悪意のある文が残りうること、リポジトリのスキルの複製が元の変更に追従しないこと (画面に「複製のあとで元のスキルが変わりました」と出る)
+- 残り：見直しの全体のスイッチと利用枠の下限の画面は未実装である (`docs/roadmap.md` の M17)。弱点は、外部のスキルが IOTI での読まれた回数だけで数えられること、見直しが書くスキルに悪意のある文が残りうること
 
 ### 実環境で確認していないこと
 
