@@ -82,7 +82,11 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        assert_eq!(review_stats(&core, 30).unwrap().cost_usd, None);
+        let s = review_stats(&core, 30).unwrap();
+        assert_eq!(
+            (s.cost_usd, s.cost_known_count, s.cost_unknown_count),
+            (Some(0.5), 1, 1)
+        );
         assert!(
             project_switches(&core).unwrap()[0].repo_autofix,
             "on by default"

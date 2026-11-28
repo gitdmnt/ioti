@@ -557,7 +557,7 @@ export interface StatsFilter {
 }
 export interface Totals {
   requests: number; errors: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number;
-  cost: number | null; cost_unknown_count?: number; cost_no_cache: number | null; cache_savings: number | null; cache_read_rate: number; error_rate: number;
+  cost: number | null; cost_unknown_count: number; cost_no_cache: number | null; cache_savings: number | null; cache_read_rate: number; error_rate: number;
   avg_ttft_ms: number | null; avg_duration_ms: number | null; output_tokens_per_s: number; premium_equivalent: number;
   /** Parts of `cost`. */
   cost_input: number | null; cost_output: number | null; cost_cache_read: number | null; cost_cache_write: number | null;
@@ -580,12 +580,12 @@ export interface ProjectCompareRow extends Totals {
 export interface LeaderboardRow {
   model: string; effort: string | null; tasks: number; done: number; failed: number; cancelled: number;
   success_rate: number; avg_duration_ms: number | null; measured: number; avg_requests: number | null;
-  avg_input_tokens: number | null; avg_output_tokens: number | null; avg_cost: number | null; cost_unknown_count?: number;
+  avg_input_tokens: number | null; avg_output_tokens: number | null; avg_cost: number | null; cost_unknown_count: number;
 }
 export interface CacheDiagnostics {
-  breaks: { section: string; count: number; miss_cost: number | null }[];
-  miss_cost_total: number | null;
-  by_epoch: { bot_id: number | null; thread_id: number | null; epoch: number | null; requests: number; cache_read_rate: number; miss_cost: number | null }[];
+  breaks: { section: string; count: number; miss_cost: number | null; cost_unknown_count: number }[];
+  miss_cost_total: number | null; miss_cost_unknown_count: number;
+  by_epoch: { bot_id: number | null; thread_id: number | null; epoch: number | null; requests: number; cache_read_rate: number; miss_cost: number | null; cost_unknown_count: number }[];
   compactions: { request_id: number; thread_id: number; ts: number; gap_ms: number | null; warm: boolean }[];
 }
 export interface ContextPoint {

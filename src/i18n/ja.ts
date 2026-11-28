@@ -29,7 +29,7 @@ export const ja: Messages = {
     yes: "はい",
     no: "いいえ",
     unknownCost: "不明",
-    partialCost: (amount) => `${amount} と不明な金額`,
+    partialCost: (amount, n) => `${amount}(不明${n}件を除く)`,
     sep: "　",
     range: (from, to) => `${from} から ${to}`,
   },

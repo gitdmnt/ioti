@@ -21,6 +21,9 @@ pub struct ReviewStats {
     /// The cost in USD of the requests of kind `skill` (reviews, and curator rounds that ask the model); None as
     /// for `reviews`.
     pub cost_usd: Option<f64>,
+    /// Requests of kind `skill` in the window whose cost is known / unknown; `cost_usd` adds up only the known ones.
+    pub cost_known_count: i64,
+    pub cost_unknown_count: i64,
 }
 
 /// Over the last `days` days.
@@ -43,16 +46,18 @@ pub fn review_stats(core: &Core, days: i64) -> anyhow::Result<ReviewStats> {
             [since],
             |r| r.get(0),
         )?;
-        let cost: Option<f64> = c.query_row(
-            "SELECT CASE WHEN COUNT(*) != COALESCE(SUM((cost_known & 16) != 0), 0) THEN NULL ELSE COALESCE(SUM(cost_total), 0) END FROM requests WHERE thread_kind = 'skill' AND ts >= ?1",
+        let (cost, known, unknown): (f64, i64, i64) = c.query_row(
+            "SELECT COALESCE(SUM(CASE WHEN cost_known & 16 != 0 THEN cost_total END), 0), COALESCE(SUM((cost_known & 16) != 0), 0), COALESCE(SUM((cost_known & 16) = 0), 0) FROM requests WHERE thread_kind = 'skill' AND ts >= ?1",
             [since],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         Ok(ReviewStats {
             since,
             tasks_done,
             reviews: ever.then_some(reviews),
-            cost_usd: if ever { cost } else { None },
+            cost_usd: ever.then_some(cost),
+            cost_known_count: known,
+            cost_unknown_count: unknown,
         })
     })
 }

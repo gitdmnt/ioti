@@ -191,8 +191,6 @@ const METRICS: Metric[] = ["cost", "tokens", "requests"];
 const metricOf: Record<Metric, (x: Totals) => number> = { cost: (x) => x.cost ?? 0, tokens: tokensOf, requests: (x) => x.requests };
 const metricFmt: Record<Metric, (v: number) => string> = { cost: fmtUsd, tokens: fmtNum, requests: fmtInt };
 const aggregateCost = (x: Totals, value = x.cost) => formatAggregateCost(value, x.requests, x.cost_unknown_count);
-const hasUnknownCost = (x: Totals) => x.cost == null || (x.cost_unknown_count ?? 0) > 0;
-const hasUnknownDetails = (x: Totals) => hasUnknownCost(x) || x.cost_no_cache == null || x.cache_savings == null || TOKEN_PARTS.some((p) => p.cost(x) == null);
 
 // ---------- overview ----------
 function Overview({ filter, fkey, from, bucket, bots, projects }: P) {
@@ -220,7 +218,7 @@ function Overview({ filter, fkey, from, bucket, bots, projects }: P) {
       {x && (
         <>
           <div className="stat-grid">
-            <Stat label={s.cost} v={aggregateCost(x)} sub={s.noCache(aggregateCost(x, x.cost_no_cache))} spark={hasUnknownCost(x) || (series.data ?? []).some(hasUnknownCost) ? undefined : ax.of((p) => p.cost ?? 0)} />
+            <Stat label={s.cost} v={aggregateCost(x)} sub={s.noCache(aggregateCost(x, x.cost_no_cache))} spark={ax.of((p) => p.cost ?? 0)} />
             <Stat label={s.tokens} v={fmtNum(tokensOf(x))} sub={s.outputN(fmtNum(x.output_tokens))} spark={ax.of(tokensOf)} />
             <Stat label={s.requests} v={fmtInt(x.requests)} sub={s.failed(fmtInt(x.errors))} spark={ax.of((p) => p.requests)} />
             <Stat label={s.cacheReadRate} v={fmtPct(x.cache_read_rate)} sub={s.saved(aggregateCost(x, x.cache_savings))} spark={ax.rate((p) => p.cache_read_rate).map((v) => v ?? 0)} />
@@ -239,7 +237,7 @@ function Overview({ filter, fkey, from, bucket, bots, projects }: P) {
           <Head title={bucket < DAY ? s.perBucketH(bucket / HOUR) : s.perDay}>
             <Seg options={[...METRICS, "rates"] as const} value={chart} onChange={setChart} label={(k) => s.metric[k]} />
           </Head>
-          {chart === "cost" && ((x && hasUnknownDetails(x)) || (series.data ?? []).some(hasUnknownDetails)) ? <div className="muted">{t.common.unknownCost}</div> : <TimeChart buckets={ax.buckets} bucketMs={bucket} series={chartSeries} height={220}
+          {chart === "cost" && x?.cost == null && x?.requests ? <div className="muted">{t.common.unknownCost}</div> : <TimeChart buckets={ax.buckets} bucketMs={bucket} series={chartSeries} height={220}
             fmt={chart === "cost" ? fmtUsd : chart === "rates" ? fmtPct : chart === "requests" ? fmtInt : fmtNum}
             fmtAxis={chart === "cost" ? usdAxis : undefined}
             yMax={chart === "rates" ? 1 : undefined} total={chart !== "rates"} />}
@@ -248,7 +246,7 @@ function Overview({ filter, fkey, from, bucket, bots, projects }: P) {
           <Head title={s.composition} />
           {x && <>
             <div className="muted small">{s.cost}</div>
-            {hasUnknownDetails(x) ? <div className="muted">{aggregateCost(x)}</div> : <ShareBar fmt={fmtUsd} segments={TOKEN_PARTS.map((tp) => ({ key: tp.key, label: s.part[tp.key], value: tp.cost(x)!, color: tp.color }))} />}
+            {x.cost == null && x.requests ? <div className="muted">{aggregateCost(x)}</div> : <ShareBar fmt={fmtUsd} segments={TOKEN_PARTS.map((tp) => ({ key: tp.key, label: s.part[tp.key], value: tp.cost(x) ?? 0, color: tp.color }))} />}
             <div className="muted small">{s.tokens}</div>
             <ShareBar segments={TOKEN_PARTS.map((tp) => ({ key: tp.key, label: s.part[tp.key], value: tp.tokens(x), color: tp.color }))} />
           </>}
@@ -282,7 +280,6 @@ function Breakdown({ filter, fkey, from, bucket }: P) {
   const top = ranked.slice(0, TOP).map((r) => r.key);
   const color = (k: string) => { const i = top.indexOf(k); return i < 0 ? OTHER_SHADE : SHADES[i]; };
   const total = ranked.reduce((a, r) => a + m(r), 0);
-  const incomplete = ranked.some(hasUnknownCost) || (pts.data ?? []).some(hasUnknownCost);
   const chart = useMemo(() => {
     const data = pts.data ?? [];
     const buckets = bucketAxis(from, bucket, data.map((p) => p.ts));
@@ -313,11 +310,11 @@ function Breakdown({ filter, fkey, from, bucket }: P) {
         <Seg options={METRICS} value={metric} onChange={setMetric} label={(k) => t.stats.metric[k]} />
       </Head>
       <Err e={rows.error ?? pts.error} />
-      {metric === "cost" && incomplete ? <div className="muted">{t.common.unknownCost}</div> : <TimeChart buckets={chart.buckets} bucketMs={bucket} series={chart.series} fmt={fmt} fmtAxis={metric === "cost" ? usdAxis : undefined} height={180} />}
+      <TimeChart buckets={chart.buckets} bucketMs={bucket} series={chart.series} fmt={fmt} fmtAxis={metric === "cost" ? usdAxis : undefined} height={180} />
       <Table<BreakdownRow> rows={ranked} cols={[
         { h: t.stats.breakdown[by], mono: by === "model", f: (r) => <span className="swatch-label"><i style={{ background: color(r.key) }} />{keyLabel(by, r)}</span> },
-        { h: t.stats.metric[metric], f: (r) => metric === "cost" && incomplete ? aggregateCost(r) : <CellBar fraction={total > 0 ? m(r) / total : 0}>{fmt(m(r))}</CellBar>, num: true },
-        { h: t.stats.share, f: (r) => metric === "cost" && incomplete ? t.common.unknownCost : fmtPct(total > 0 ? m(r) / total : 0), num: true },
+        { h: t.stats.metric[metric], f: (r) => <CellBar fraction={total > 0 ? m(r) / total : 0}>{metric === "cost" ? aggregateCost(r) : fmt(m(r))}</CellBar>, num: true },
+        { h: t.stats.share, f: (r) => metric === "cost" && r.cost == null && r.requests > 0 ? t.common.unknownCost : fmtPct(total > 0 ? m(r) / total : 0), num: true },
         ...(metric === "requests" ? [] : [{ h: t.stats.colRequests, f: (r: BreakdownRow) => fmtInt(r.requests), num: true }]),
         ...(metric === "cost" ? [] : [{ h: t.stats.colCost, f: (r: BreakdownRow) => aggregateCost(r), num: true }]),
         { h: t.stats.colSavings, f: (r) => aggregateCost(r, r.cache_savings), num: true },
@@ -360,7 +357,7 @@ function Projects({ filter, fkey }: P) {
           { h: s.cacheWrite, f: (r) => fmtNum(r.cache_write_tokens), num: true },
           { h: s.output, f: (r) => fmtNum(r.output_tokens), num: true },
           { h: s.cacheRate, f: (r) => (promptTokens(r) > 0 ? fmtPct(r.cache_read_rate) : <NA />), num: true },
-          { h: s.cost, f: (r) => rows.some(hasUnknownCost) ? aggregateCost(r) : bar(r.cost!, total.cost, fmtUsd(r.cost)), num: true },
+          { h: s.cost, f: (r) => bar(r.cost ?? 0, total.cost, aggregateCost(r)), num: true },
           { h: s.costPerTask, f: task((r) => (r.tasks > 0 ? aggregateCost(r, r.cost == null ? null : r.cost / r.tasks) : <NA />)), num: true },
           { h: s.modelTime, f: (r) => fmtMs(r.model_ms), num: true },
           { h: s.workTime, hint: s.workHint, f: task((r) => (r.work_ms > 0 ? bar(r.work_ms, total.work, fmtMs(r.work_ms)) : <NA />)), num: true },
@@ -384,7 +381,7 @@ function Models({ filter, fkey }: P) {
   const rows = perf.data ?? [];
   const ttft = rows.filter((r) => r.avg_ttft_ms != null).sort((a, b) => a.avg_ttft_ms! - b.avg_ttft_ms!);
   const speed = rows.filter((r) => r.output_tokens_per_s > 0).sort((a, b) => b.output_tokens_per_s - a.output_tokens_per_s);
-  const perReq = rows.filter((r) => r.requests > 0).map((r) => ({ r, v: (r.cost ?? 0) / r.requests })).sort((a, b) => b.v - a.v);
+  const perReq = rows.filter((r) => r.cost != null && r.requests > r.cost_unknown_count).map((r) => ({ r, v: r.cost! / (r.requests - r.cost_unknown_count) })).sort((a, b) => b.v - a.v);
   return (
     <>
       <Err e={d.error ?? perf.error} />
@@ -404,13 +401,13 @@ function Models({ filter, fkey }: P) {
           { h: m.avgRequests, f: (r) => opt(r.avg_requests, (n) => fmtInt(Math.round(n))), num: true },
           { h: m.avgIn, f: (r) => opt(r.avg_input_tokens, fmtNum), num: true },
           { h: m.avgOut, f: (r) => opt(r.avg_output_tokens, fmtNum), num: true },
-          { h: m.avgCost, f: (r) => r.cost_unknown_count || (r.measured > 0 && r.avg_cost == null) ? t.common.unknownCost : opt(r.avg_cost, fmtUsd), num: true },
+          { h: m.avgCost, f: (r) => r.measured > 0 ? formatAggregateCost(r.avg_cost, r.measured, r.cost_unknown_count) : <NA />, num: true },
         ]} />
       </div>
       <div className="grid3">
         <div className="card"><Head title={m.ttft} /><Bars mono fmt={fmtMs} data={ttft.map((r) => ({ label: r.key, value: r.avg_ttft_ms! }))} /></div>
         <div className="card"><Head title={m.speed} /><Bars mono data={speed.map((r) => ({ label: r.key, value: r.output_tokens_per_s, display: t.stats.tokPerS(fmtNum(Math.round(r.output_tokens_per_s))) }))} /></div>
-        <div className="card"><Head title={m.costPerRequest} />{rows.some(hasUnknownCost) ? <div className="muted">{t.common.unknownCost}</div> : <Bars mono fmt={fmtUsd} data={perReq.map(({ r, v }) => ({ label: r.key, value: v }))} />}</div>
+        <div className="card"><Head title={m.costPerRequest} /><Bars mono fmt={fmtUsd} data={perReq.map(({ r, v }) => ({ label: r.key, value: v }))} /></div>
       </div>
     </>
   );
@@ -528,7 +525,7 @@ function Limits() {
               <span>{s.scope[scope]}</span>
               {r ? (
                 <>
-                  {r.cost_unknown_count || r.spent_usd == null ? <span /> : <Meter fraction={r.limit_usd > 0 ? r.spent_usd / r.limit_usd : 1} />}
+                  {r.spent_usd == null ? <span /> : <Meter fraction={r.limit_usd > 0 ? r.spent_usd / r.limit_usd : 1} />}
                   <span className="num">{s.spentOf(formatAggregateCost(r.spent_usd, (r.cost_known_count ?? 0) + (r.cost_unknown_count ?? 0), r.cost_unknown_count), fmtUsd(r.limit_usd))}</span>
                   <span className="muted small">{s.since(fmtDate(r.period_start))}</span>
                   {r.exceeded ? <span className="tag bad"><Icon name="exclamation" /> {s.exceeded}</span> : <span />}
@@ -562,8 +559,8 @@ function CacheContext({ filter, fkey, from, bucket, bots }: P) {
       {c && x && (
         <div className="stat-grid">
           <Stat label={s.cacheReadRate} v={fmtPct(x.cache_read_rate)} sub={s.cacheRW(fmtNum(x.cache_read_tokens), fmtNum(x.cache_write_tokens))} spark={ax.rate((p) => p.cache_read_rate).map((v) => v ?? 0)} />
-          <Stat label={s.cacheSavings} v={aggregateCost(x, x.cache_savings)} sub={s.noCache(aggregateCost(x, x.cost_no_cache))} spark={hasUnknownDetails(x) || (series.data ?? []).some(hasUnknownDetails) ? undefined : ax.of((p) => p.cache_savings ?? 0)} />
-          <Stat label={s.lostToMisses} v={formatCostSum([c.miss_cost_total])} sub={s.breaksN(fmtInt(c.breaks.reduce((a, b) => a + b.count, 0)))} />
+          <Stat label={s.cacheSavings} v={aggregateCost(x, x.cache_savings)} sub={s.noCache(aggregateCost(x, x.cost_no_cache))} spark={ax.of((p) => p.cache_savings ?? 0)} />
+          <Stat label={s.lostToMisses} v={formatAggregateCost(c.miss_cost_total, x.requests, c.miss_cost_unknown_count)} sub={s.breaksN(fmtInt(c.breaks.reduce((a, b) => a + b.count, 0)))} />
           <Stat label={s.warmCompactions} v={c.compactions.length ? fmtPct(warm / c.compactions.length) : <NA />} sub={s.ofN(fmtInt(warm), fmtInt(c.compactions.length))} />
         </div>
       )}
@@ -576,7 +573,7 @@ function CacheContext({ filter, fkey, from, bucket, bots }: P) {
         <div className="grid2">
           <div className="card">
             <Head title={s.whichSection} />
-            {c.breaks.some((b) => b.miss_cost == null) ? <div className="muted">{t.common.unknownCost}</div> : <Bars fmt={fmtUsd} data={c.breaks.map((b) => ({ label: b.section, value: b.miss_cost!, display: s.breaks(fmtInt(b.count), fmtUsd(b.miss_cost)) }))} />}
+            <Bars fmt={fmtUsd} data={c.breaks.map((b) => ({ label: b.section, value: b.miss_cost ?? 0, display: s.breaks(fmtInt(b.count), formatAggregateCost(b.miss_cost, b.count, b.cost_unknown_count)) }))} />
           </div>
           <div className="card">
             <Head title={s.compactionWarm} />
@@ -602,7 +599,7 @@ function CacheContext({ filter, fkey, from, bucket, bots }: P) {
             { h: s.colEpoch, f: (r) => opt(r.epoch, String) },
             { h: s.colRequests, f: (r) => fmtInt(r.requests), num: true },
             { h: s.colCacheRead, f: (r) => <CellBar fraction={r.cache_read_rate}>{fmtPct(r.cache_read_rate)}</CellBar>, num: true },
-            { h: s.colMissCost, f: (r) => formatCostSum([r.miss_cost]), num: true },
+            { h: s.colMissCost, f: (r) => formatAggregateCost(r.miss_cost, r.requests, r.cost_unknown_count), num: true },
           ]} />
         </div>
       )}
