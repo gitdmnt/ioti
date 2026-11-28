@@ -701,8 +701,11 @@ fn migrates_a_real_copy() {
             assert_eq!(&now, first);
         }
         shape = Some(now);
-        db.with(|c| Ok(assert_eq!(own_effort(c, "effort"), efforts)))
-            .unwrap();
+        db.with(|c| {
+            assert_eq!(own_effort(c, "effort"), efforts);
+            Ok(())
+        })
+        .unwrap();
         db.with(|c| {
             let after: Vec<i64> = KEPT.iter().map(|t| count(c, t)).collect();
             assert_eq!(before, after, "{KEPT:?}");

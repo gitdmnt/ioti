@@ -71,10 +71,10 @@ async fn set_renaming(
     renames: &[Rename],
 ) -> anyhow::Result<()> {
     for server in &mut config.servers {
-        if let Connection::Http { token, .. } = &mut server.connection {
-            if token.as_deref() == Some("") {
-                *token = None;
-            }
+        if let Connection::Http { token, .. } = &mut server.connection
+            && token.as_deref() == Some("")
+        {
+            *token = None;
         }
     }
     let previous = mcp_config::get(core)?;

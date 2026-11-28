@@ -491,7 +491,7 @@ pub enum SendMode {
     Queue,
 }
 
-pub use ioti_core::turns::{Queued, Taken};
+pub use ioti_core::turns::Queued;
 
 /// The bot's default conversation; an error for an unknown bot.
 fn main_thread(core: &Core, bot_id: i64) -> anyhow::Result<i64> {
@@ -523,7 +523,7 @@ pub fn send_channel_input(
     thread_id: i64,
     content: Vec<Content>,
     speaker: Option<i64>,
-) -> anyhow::Result<Taken> {
+) -> anyhow::Result<ioti_core::turns::Taken> {
     ioti_core::turns::send_channel_input(core, thread_id, content, speaker)
 }
 
@@ -1515,7 +1515,13 @@ for line in sys.stdin:
 
         send_user_message(&core, bot.id, "go".into()).unwrap();
         eventually(|| get(&core, bot.id).unwrap().unread == 1).await;
-        let got = notes(&mut events);
+        // The notification follows the unread count.
+        let mut got = Vec::new();
+        eventually(|| {
+            got.extend(notes(&mut events));
+            !got.is_empty()
+        })
+        .await;
         let [n] = &got[..] else { panic!("{got:?}") };
         assert!(matches!(n.kind, NotificationKind::BotReply));
         assert_eq!(
