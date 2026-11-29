@@ -27,7 +27,7 @@ use ioti_core::{
 
 pub(crate) use schema::SCHEMA;
 
-/// Registers the app's scope kinds (`bot`, `project`), tools, turn setup, hooks and event handlers on a new Core.
+/// Registers the app's scope kinds (`bot`, `project`), image roots, tools, turn setup, hooks and event handlers on a new Core.
 pub(crate) fn register(core: &Arc<Core>) {
     for kind in [
         Arc::new(bots::BotScope) as Arc<dyn ioti_core::scopes::ScopeKind>,
@@ -41,6 +41,10 @@ pub(crate) fn register(core: &Arc<Core>) {
     core.set_hooks(app).expect("a new Core");
     handle_events(core);
     forms::post_in_chat(core);
+    // The directories whose images the transcript and Discord replies may read.
+    for dir in ["tool-outputs", "bots"] {
+        core.add_image_root(core.data_dir.join(dir));
+    }
 }
 
 struct App;
@@ -451,5 +455,53 @@ async fn routine_ended(core: Arc<Core>, routine_id: i64, thread_id: i64, text: S
     };
     if let Err(e) = notify::send(&core, n).await {
         tracing::warn!("routine {routine_id} notification failed: {e:#}");
+    }
+}
+
+#[cfg(test)]
+mod image_root_tests {
+    use super::*;
+
+    #[test]
+    fn registered_core_reads_tool_outputs_and_bots_only() {
+        use crate::projects::tests::test_model;
+        let dir = tempfile::tempdir().unwrap();
+        let png = {
+            let img = ::image::RgbImage::from_pixel(2, 2, ::image::Rgb([1, 2, 3]));
+            let mut out = Vec::new();
+            img.write_to(
+                &mut std::io::Cursor::new(&mut out),
+                ::image::ImageFormat::Png,
+            )
+            .unwrap();
+            out
+        };
+        let at = |d: &str| {
+            std::fs::create_dir_all(dir.path().join(d)).unwrap();
+            let p = dir.path().join(d).join("a.png");
+            std::fs::write(&p, &png).unwrap();
+            p.display().to_string()
+        };
+        let paths = [at("tool-outputs/1"), at("bots/1")];
+        let other = at("elsewhere");
+        let open = || {
+            Core::open_in_memory_with(
+                dir.path().to_path_buf(),
+                Arc::new(ioti_router::ScriptedLlm::default()),
+                Arc::new(ioti_router::Catalog::from_models(vec![test_model()])),
+                &[&SCHEMA],
+            )
+            .unwrap()
+        };
+        let core = open();
+        core.set_image_roots(vec![]);
+        for p in &paths {
+            assert!(crate::tools::image::read_output(&core, p).is_err());
+        }
+        register(&core);
+        for p in &paths {
+            assert_eq!(crate::tools::image::read_output(&core, p).unwrap(), png);
+        }
+        assert!(crate::tools::image::read_output(&core, &other).is_err());
     }
 }
