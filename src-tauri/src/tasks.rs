@@ -2597,7 +2597,12 @@ mod tests {
     async fn configured_mcp_tool_runs_in_task_turn() {
         let (core, llm, _dir) = testutil::core(
             vec![
-                ScriptedLlm::tool_call("c1", "test__echo", json!({"text":"from task"})),
+                ScriptedLlm::tool_call("m1", "mcp_list", json!({})),
+                ScriptedLlm::tool_call(
+                    "c1",
+                    "mcp_call",
+                    json!({"name":"test__echo","arguments":{"text":"from task"}}),
+                ),
                 ScriptedLlm::text("Done"),
                 ScriptedLlm::tool_call(
                     "c2",
@@ -2640,7 +2645,7 @@ for line in sys.stdin:
         let seen = llm.seen.lock().unwrap();
         assert!(
             seen.iter()
-                .any(|ctx| ctx.tools.iter().any(|tool| tool.name == "test__echo"))
+                .any(|ctx| ctx.tools.iter().any(|tool| tool.name == "mcp_call"))
         );
         assert!(seen.iter().any(|ctx| {
             ctx.messages

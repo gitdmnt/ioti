@@ -885,7 +885,12 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn configured_mcp_tool_runs_in_bot_turn() {
         let script = vec![
-            ScriptedLlm::tool_call("c1", "test__echo", serde_json::json!({"text":"from bot"})),
+            ScriptedLlm::tool_call("m1", "mcp_list", serde_json::json!({})),
+            ScriptedLlm::tool_call(
+                "c1",
+                "mcp_call",
+                serde_json::json!({"name":"test__echo","arguments":{"text":"from bot"}}),
+            ),
             ScriptedLlm::text("done"),
             ScriptedLlm::text(r#"{"reconsider":false}"#),
             ScriptedLlm::text(NOOP),
@@ -933,7 +938,7 @@ for line in sys.stdin:
         let seen = llm.seen.lock().unwrap();
         assert!(
             seen.iter()
-                .any(|ctx| ctx.tools.iter().any(|tool| tool.name == "test__echo"))
+                .any(|ctx| ctx.tools.iter().any(|tool| tool.name == "mcp_call"))
         );
         assert!(seen.iter().any(|ctx| {
             ctx.messages
