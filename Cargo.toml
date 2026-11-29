@@ -14,9 +14,9 @@ serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7"
 tracing = "0.1"
-ioti-router = { git = "https://github.com/gitdmnt/ioti-core", rev = "a5b51367b4e0ff681379c4d529150e0c33447952" }
-ioti-core = { git = "https://github.com/gitdmnt/ioti-core", rev = "a5b51367b4e0ff681379c4d529150e0c33447952" }
-ioti-discord = { git = "https://github.com/gitdmnt/ioti-core", rev = "a5b51367b4e0ff681379c4d529150e0c33447952" }
+ioti-router = { git = "https://github.com/gitdmnt/ioti-core", rev = "792dcbf34528a43f4f0ec98f0055f0f770a7d99d" }
+ioti-core = { git = "https://github.com/gitdmnt/ioti-core", rev = "792dcbf34528a43f4f0ec98f0055f0f770a7d99d" }
+ioti-discord = { git = "https://github.com/gitdmnt/ioti-core", rev = "792dcbf34528a43f4f0ec98f0055f0f770a7d99d" }
 
 # macOS defaults to split-debuginfo=unpacked, which keeps every stale .o of every incremental
 # session in target/debug/build/*/*/out (tens of GB). packed deletes them after dsymutil and keeps
