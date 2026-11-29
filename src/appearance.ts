@@ -26,7 +26,7 @@ export const BODY_PT = 14;
 export const TEXT_MIN = 4;
 export const TEXT_MAX = 32;
 export const DEFAULT_APPEARANCE: Appearance = { hue: 240, accent: 80, wall: "bundled", dim: 0, size: BODY_PT, ui: "", mono: "", blur: true };
-export const BUNDLED_UI = "Zen Maru Gothic";
+export const BUNDLED_UI = "LINE Seed JP";
 export const BUNDLED_MONO = "M PLUS 1 Code";
 
 const clamp = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);

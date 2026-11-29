@@ -15,7 +15,7 @@
   /* control heights; the floors keep small text clickable */
   --h-sm: max(16px, calc(20px * var(--fz))); --h-ctl: max(20px, calc(28px * var(--fz))); --h-in: max(22px, calc(32px * var(--fz))); --h-row: max(28px, calc(48px * var(--fz)));
   /* type */
-  --ui: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif;
+  --ui: "LINE Seed JP", "Hiragino Sans", sans-serif;
   --mono: "M PLUS 1 Code", "SF Mono", Menlo, monospace;
   --f-s: calc(11px * var(--fz)); --fs: calc(12px * var(--fz)); --f-b: calc(14px * var(--fz)); --f-h: calc(17px * var(--fz)); --f-xl: calc(20px * var(--fz));
   --w-body: 500; --w-strong: 700; --w-head: 900; --w-mono-strong: 600;

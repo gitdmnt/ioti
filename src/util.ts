@@ -101,7 +101,7 @@ function applyTheme() {
   set("--ph", a.accent === DEFAULT_APPEARANCE.accent ? null : String(a.accent));
   set("--dim", a.dim ? `${a.dim}%` : null);
   set("--fz", a.size === BODY_PT ? null : String(a.size / BODY_PT));
-  set("--ui", fontStack(a.ui) ? `${fontStack(a.ui)}, "Zen Maru Gothic", "Hiragino Maru Gothic ProN", sans-serif` : null);
+  set("--ui", fontStack(a.ui) ? `${fontStack(a.ui)}, "LINE Seed JP", "Hiragino Sans", sans-serif` : null);
   set("--mono", fontStack(a.mono) ? `${fontStack(a.mono)}, "M PLUS 1 Code", Menlo, monospace` : null);
   if (a.blur) delete root.dataset.blur;
   else root.dataset.blur = "off";
