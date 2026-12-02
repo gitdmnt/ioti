@@ -71,6 +71,8 @@ pub fn register_app(reg: &ToolRegistry) {
                     core: core.clone(),
                     bot_id: bot_of(core, turn)?,
                     name,
+                    in_task: false,
+                    task_project: None,
                 }))
             }),
         );

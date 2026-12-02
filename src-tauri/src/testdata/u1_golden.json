@@ -9,7 +9,7 @@
       "hashes": {
         "skills": "9430be5910ea8144",
         "soul": "fec6ac84f47bee0f",
-        "system": "66736e2890f841f7"
+        "system": "83be0671ac453258"
       },
       "tools": {
         "names": [
@@ -54,7 +54,7 @@
           "web_search",
           "write"
         ],
-        "hash": "5ed9695019de452d"
+        "hash": "871a40d875bd17a0"
       }
     },
     "channel": {
@@ -93,7 +93,7 @@
       "hashes": {
         "skills": "9430be5910ea8144",
         "soul": "fec6ac84f47bee0f",
-        "system": "71c1ddb221d32e21"
+        "system": "ea95fe0de6009c3a"
       },
       "tools": {
         "names": [
@@ -129,7 +129,7 @@
           "task_move",
           "task_start"
         ],
-        "hash": "4c87e1457bf6e02d"
+        "hash": "6eda2300c2d067fc"
       }
     },
     "channel": {

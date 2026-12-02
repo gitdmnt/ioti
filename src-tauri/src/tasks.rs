@@ -1663,7 +1663,7 @@ fn prepare(
 }
 
 /// Coding tools from the tool registry (filtered by `bot.tools` when non-empty), `memory_search`, `memory_get`,
-/// `skill` and `task_progress`.
+/// `skill`, `task_progress` and the development server tools.
 fn task_tools(
     core: &Arc<Core>,
     bot: &bots::Bot,
@@ -1682,6 +1682,15 @@ fn task_tools(
         .filter_map(|n| core.tools.make(n, core, &turn))
         .collect();
     all.extend(tools::sub_agent_tools(core, task_id));
+    all.extend(tools::dev_servers::NAMES.map(|name| {
+        Arc::new(tools::dev_servers::DevServers {
+            core: core.clone(),
+            bot_id: bot.id,
+            name,
+            in_task: true,
+            task_project: project_id,
+        }) as Arc<dyn Tool>
+    }));
     all.push(tools::skill_tool(core, bot.id, project_id));
     all
 }
@@ -2711,6 +2720,10 @@ for line in sys.stdin:
             tools,
             [
                 "bash",
+                "dev_server_list",
+                "dev_server_log",
+                "dev_server_start",
+                "dev_server_stop",
                 "edit",
                 "glob",
                 "grep",

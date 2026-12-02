@@ -26,11 +26,16 @@ pub const NAMES: [&str; 4] = [
 /// Lines of the log `dev_server_log` returns when not told.
 const LOG_LINES: usize = 50;
 
-/// One of the development server tools (`name` in `NAMES`) for the bot's conversations.
+/// One of the development server tools (`name` in `NAMES`) for the bot's conversations and its tasks.
 pub struct DevServers {
     pub core: Arc<Core>,
     pub bot_id: i64,
     pub name: &'static str,
+    /// Made for a task (sub-agent): its tools are the bot's tools even with `tools_tasks_only`.
+    pub in_task: bool,
+    /// The task's project: a command it starts in this project runs in the task's directory (its worktree), with
+    /// a relative `cwd` taken from there.
+    pub task_project: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -75,7 +80,7 @@ impl DevServers {
                     "project": project,
                     "name": { "type": "string", "description": "A configured server of the project, or the name to give a server started with `command`." },
                     "command": { "type": "string", "description": "Start this command (one line for `bash -c`) under `name` instead of a configured server. Not allowed for a configured name." },
-                    "cwd": { "type": "string", "description": "With `command`: working directory, relative to the project's root or absolute. Default: the root." },
+                    "cwd": { "type": "string", "description": "With `command`: working directory, relative to the project's root (in a task of this project: to your working directory, the worktree) or absolute. Default: that directory." },
                     "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "With `command`: environment variables to add." },
                     "port": { "type": "integer", "description": "With `command`: the port it listens on, shown in the list." }
                 },
@@ -147,16 +152,14 @@ impl DevServers {
             })
     }
 
-    /// A command of the moment is a shell command: only for a bot whose conversation has `bash`.
+    /// A command of the moment is a shell command: only for a bot whose conversation (or task) has `bash`.
     fn may_run_commands(&self) -> anyhow::Result<bool> {
         let bot = bots::get(&self.core, self.bot_id)?;
-        Ok(
-            !bot.tools_tasks_only
-                && (bot.tools.is_empty() || bot.tools.iter().any(|t| t == "bash")),
-        )
+        Ok((self.in_task || !bot.tools_tasks_only)
+            && (bot.tools.is_empty() || bot.tools.iter().any(|t| t == "bash")))
     }
 
-    async fn run(&self, args: Value) -> Result<String, ToolOutput> {
+    async fn run(&self, args: Value, cx: &ToolCx) -> Result<String, ToolOutput> {
         let schema = self.schema();
         let err = |e: String| ToolOutput::error(format!("{} failed: {e}", self.name));
         let fail = |e: anyhow::Error| err(format!("{e:#}"));
@@ -198,7 +201,11 @@ impl DevServers {
                         Some(Spec {
                             name: a.name.clone(),
                             command,
-                            cwd: a.cwd,
+                            cwd: match a.cwd.trim() {
+                                _ if self.task_project != Some(p.id) => a.cwd.clone(),
+                                "" => cx.cwd.to_string_lossy().into_owned(),
+                                cwd => cx.cwd.join(cwd).to_string_lossy().into_owned(),
+                            },
                             env: a.env,
                             port: a.port,
                         })
@@ -304,8 +311,12 @@ impl Tool for DevServers {
         }
     }
 
-    fn call<'a>(&'a self, args: Value, _cx: &'a ToolCx) -> BoxFuture<'a, ToolOutput> {
-        Box::pin(async move { self.run(args).await.map_or_else(|e| e, ToolOutput::text) })
+    fn call<'a>(&'a self, args: Value, cx: &'a ToolCx) -> BoxFuture<'a, ToolOutput> {
+        Box::pin(async move {
+            self.run(args, cx)
+                .await
+                .map_or_else(|e| e, ToolOutput::text)
+        })
     }
 }
 
@@ -423,6 +434,27 @@ mod tests {
         assert!(err && out.contains("no `bash`"), "{out}");
         let (out, _) = call(&other, "dev_server_list", json!({"project": 1})).await;
         assert!(out.contains("started by b"), "{out}");
+
+        // In its task, the same bot runs commands, in the task's directory.
+        let task: Vec<Arc<dyn Tool>> = NAMES
+            .map(|name| {
+                Arc::new(DevServers {
+                    core: core.clone(),
+                    bot_id: 2,
+                    name,
+                    in_task: true,
+                    task_project: Some(1),
+                }) as Arc<dyn Tool>
+            })
+            .to_vec();
+        let (out, err) = call(
+            &task,
+            "dev_server_start",
+            json!({"project": 1, "name": "tree", "command": "sleep 300"}),
+        )
+        .await;
+        let cwd = format!("cwd {}", std::env::temp_dir().display());
+        assert!(!err && out.contains(&cwd), "{out}");
 
         let mut log = String::new();
         for _ in 0..200 {
