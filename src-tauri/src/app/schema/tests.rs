@@ -652,8 +652,9 @@ fn migrates_a_real_copy() {
         let s4 = db::has_column(&c, "memories", "bot_id")
             .unwrap()
             .then(|| S4Before::read(&c));
-        // A copy of the current shape: the start changes neither a table nor a row (S6 split the schema). A copy
-        // with the skill history (before task #444) loses it at the first start.
+        // A copy of the current shape: the start changes neither a table nor a row (S6 split the schema), and only
+        // adds the tables made since (`dev_servers`). A copy with the skill history (before task #444) loses it at
+        // the first start.
         let current = s4.is_none()
             && !db::has_table(&c, "skill_events").unwrap()
             && !db::has_column(&c, "threads", "kind").unwrap()
@@ -687,15 +688,25 @@ fn migrates_a_real_copy() {
         if let Some(s4) = &s4 {
             s4.check(&db);
         }
-        // The second start changes nothing.
+        // The start only adds the tables made since the copy's shape, empty; the second changes nothing.
         let now = db.with(|c| Ok(table_counts(c))).unwrap();
         if let Some(first) = &tables {
-            assert_eq!(&now, first);
+            let (kept, added): (Vec<_>, Vec<_>) = now
+                .iter()
+                .cloned()
+                .partition(|(n, _)| first.iter().any(|(f, _)| f == n));
+            assert_eq!(&kept, first);
+            assert!(added.iter().all(|(_, rows)| *rows == 0), "{added:?}");
         }
         tables = Some(now);
         let now = db.with(|c| Ok(schema_sql(c))).unwrap();
         if let Some(first) = &shape {
-            assert_eq!(&now, first);
+            let kept: Vec<_> = now
+                .iter()
+                .filter(|(_, n, _)| first.iter().any(|(_, f, _)| f == n))
+                .cloned()
+                .collect();
+            assert_eq!(&kept, first);
         }
         shape = Some(now);
         db.with(|c| {

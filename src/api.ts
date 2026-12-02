@@ -93,7 +93,8 @@ export type CoreEvent =
   | { type: "report_changed"; report_id: number; bot_id: number; status: QueueStatus }
   | { type: "form_changed"; form_id: number; bot_id: number; status: UserForm["status"] }
   | { type: "discord_changed"; bot_id: number }
-  | { type: "queue_changed"; bot_id: number };
+  | { type: "queue_changed"; bot_id: number }
+  | { type: "dev_servers_changed"; project_id: number };
 
 export type LoginUiEvent =
   | { type: "open_url"; provider: string; url: string }
@@ -233,6 +234,20 @@ export interface Project {
 /** A `projects_list` row: the project plus counts. A count is null when the core does not report it (yet). */
 export interface ProjectRow extends Project {
   running_tasks: number | null; waiting_tasks: number | null; worktrees: number | null; branches: number | null;
+}
+/** What starts a development server. `cwd`: relative to the project's path or absolute ("" = the path). */
+export interface DevServerSpec { name: string; command: string; cwd: string; env: Record<string, string>; port: number | null }
+/** A development server kept in the project's settings. */
+export interface DevServerConfig extends DevServerSpec { id: number; project_id: number }
+/** `exited`: ended by itself, with `exit_code`, or `signal` when a signal killed it. */
+export type DevServerStatus = "stopped" | "running" | "exited";
+/** A configured server (started or not) or one started with a command of the moment (`config_id` null). */
+export interface DevServer extends DevServerSpec {
+  project_id: number; config_id: number | null; status: DevServerStatus; exit_code: number | null; signal: number | null;
+  /** null: never started since the app started. */
+  started_at: number | null;
+  /** The bot that started it; null with `started_at` = by hand. */
+  started_by: number | null;
 }
 /** `project_check`: `ok` registers as is, `init` registers after `git init`, `refused` gives the reason. */
 export interface ProjectCheck {
@@ -442,6 +457,16 @@ export const api = {
   projectCreate: (path: string, name?: string | null) => invoke<Record<string, unknown>>("project_create", { path, name: name || null }).then(toCreated),
   projectUpdate: (id: number, patch: ProjectPatch) => invoke<Record<string, unknown>>("project_update", { id, patch }).then(toProjectRow),
   projectDelete: (id: number) => invoke<void>("project_delete", { id }),
+  devServersList: () => invoke<DevServer[]>("dev_servers_list"),
+  devServerConfigs: (projectId: number) => invoke<DevServerConfig[]>("dev_server_configs", { projectId }),
+  /** `id` null adds one. */
+  devServerSave: (projectId: number, id: number | null, spec: DevServerSpec) => invoke<DevServerConfig>("dev_server_save", { projectId, id, spec }),
+  devServerDelete: (id: number) => invoke<void>("dev_server_delete", { id }),
+  devServerStart: (projectId: number, name: string) => invoke<void>("dev_server_start", { projectId, name }),
+  devServerStop: (projectId: number, name: string) => invoke<void>("dev_server_stop", { projectId, name }),
+  devServerRestart: (projectId: number, name: string) => invoke<void>("dev_server_restart", { projectId, name }),
+  /** The last `lines` lines of its log; null when it has none. */
+  devServerLog: (projectId: number, name: string, lines: number) => invoke<string | null>("dev_server_log", { projectId, name, lines }),
   /** Slow (walks the worktrees). null while the core lacks the command (S1 adds it). */
   worktreeSizes: (projectId: number) =>
     invoke<WorktreeSizes>("worktree_sizes", { projectId }).catch((e) => (isMissingCommand(e) ? null : Promise.reject(e))),

@@ -29,3 +29,18 @@ CREATE TABLE IF NOT EXISTS project_hooks (
   created_at INTEGER NOT NULL,
   UNIQUE (project_id, point, name)
 );
+
+-- A project's development servers (long-running local servers such as `vite`), started and stopped by the harness
+-- (`dev_servers`). Servers started with a command of the moment have no row. Content-bearing columns: name, command,
+-- cwd, env (not in the forget scope).
+CREATE TABLE IF NOT EXISTS dev_servers (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,                    -- unique per project
+  command TEXT NOT NULL,                 -- one line run with `bash -c`
+  cwd TEXT NOT NULL DEFAULT '',          -- working directory, relative to the project's path or absolute; '' = the path
+  env TEXT NOT NULL DEFAULT '{}',        -- JSON object of the variables added to the app's environment
+  port INTEGER,                          -- shown when set; never detected
+  created_at INTEGER NOT NULL,
+  UNIQUE (project_id, name)
+);

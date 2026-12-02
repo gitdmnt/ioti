@@ -9,7 +9,7 @@
       "hashes": {
         "skills": "9430be5910ea8144",
         "soul": "fec6ac84f47bee0f",
-        "system": "74e7cc80b7513568"
+        "system": "66736e2890f841f7"
       },
       "tools": {
         "names": [
@@ -18,6 +18,10 @@
           "bot_list",
           "bot_message",
           "conversation_search",
+          "dev_server_list",
+          "dev_server_log",
+          "dev_server_start",
+          "dev_server_stop",
           "edit",
           "glob",
           "grep",
@@ -50,7 +54,7 @@
           "web_search",
           "write"
         ],
-        "hash": "b64bbaa719e76a2e"
+        "hash": "5ed9695019de452d"
       }
     },
     "channel": {
@@ -89,7 +93,7 @@
       "hashes": {
         "skills": "9430be5910ea8144",
         "soul": "fec6ac84f47bee0f",
-        "system": "142ad8acf002b6aa"
+        "system": "71c1ddb221d32e21"
       },
       "tools": {
         "names": [
@@ -97,6 +101,10 @@
           "bot_list",
           "bot_message",
           "conversation_search",
+          "dev_server_list",
+          "dev_server_log",
+          "dev_server_start",
+          "dev_server_stop",
           "memory_add",
           "memory_get",
           "memory_remove",
@@ -121,7 +129,7 @@
           "task_move",
           "task_start"
         ],
-        "hash": "86f29935e52b4e70"
+        "hash": "4c87e1457bf6e02d"
       }
     },
     "channel": {

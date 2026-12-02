@@ -1,6 +1,7 @@
 //! Tauri commands. Names are flat (`area_action`) because Tauri keys commands by function name.
 
 mod bots;
+mod dev_servers;
 mod discord;
 mod embed;
 mod fonts;
@@ -109,6 +110,14 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             projects::project_create,
             projects::project_update,
             projects::project_delete,
+            dev_servers::dev_servers_list,
+            dev_servers::dev_server_configs,
+            dev_servers::dev_server_save,
+            dev_servers::dev_server_delete,
+            dev_servers::dev_server_start,
+            dev_servers::dev_server_stop,
+            dev_servers::dev_server_restart,
+            dev_servers::dev_server_log,
             mcp::mcp_default_discovery_path,
             mcp::mcp_config_get,
             mcp::mcp_config_set,

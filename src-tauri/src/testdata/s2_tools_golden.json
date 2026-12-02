@@ -7,6 +7,10 @@
         "bot_list",
         "bot_message",
         "conversation_search",
+        "dev_server_list",
+        "dev_server_log",
+        "dev_server_start",
+        "dev_server_stop",
         "edit",
         "glob",
         "grep",
@@ -39,7 +43,7 @@
         "web_search",
         "write"
       ],
-      "hash": "b64bbaa719e76a2e"
+      "hash": "5ed9695019de452d"
     },
     "channel_listed": {
       "names": [
@@ -61,6 +65,10 @@
         "bot_list",
         "bot_message",
         "conversation_search",
+        "dev_server_list",
+        "dev_server_log",
+        "dev_server_start",
+        "dev_server_stop",
         "edit",
         "glob",
         "grep",
@@ -93,7 +101,7 @@
         "web_search",
         "write"
       ],
-      "hash": "fc94c15c964ee916"
+      "hash": "f9b288556d5deacf"
     },
     "channel_narrowed": {
       "names": [
@@ -121,6 +129,10 @@
         "bot_list",
         "bot_message",
         "conversation_search",
+        "dev_server_list",
+        "dev_server_log",
+        "dev_server_start",
+        "dev_server_stop",
         "memory_add",
         "memory_get",
         "memory_remove",
@@ -145,7 +157,7 @@
         "task_move",
         "task_start"
       ],
-      "hash": "86f29935e52b4e70"
+      "hash": "4c87e1457bf6e02d"
     },
     "channel_listed": {
       "names": [
@@ -166,6 +178,10 @@
         "bot_list",
         "bot_message",
         "conversation_search",
+        "dev_server_list",
+        "dev_server_log",
+        "dev_server_start",
+        "dev_server_stop",
         "memory_add",
         "memory_get",
         "memory_remove",
@@ -192,7 +208,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "3dd3215f4b8d9bd2"
+      "hash": "9966e4de288a25e9"
     },
     "channel_narrowed": {
       "names": [
@@ -218,6 +234,10 @@
         "bot_list",
         "bot_message",
         "conversation_search",
+        "dev_server_list",
+        "dev_server_log",
+        "dev_server_start",
+        "dev_server_stop",
         "edit",
         "memory_add",
         "memory_get",
@@ -244,7 +264,7 @@
         "task_start",
         "web_fetch"
       ],
-      "hash": "8390a1c5e2420818"
+      "hash": "45e15b4ac79fb3a5"
     },
     "channel_listed": {
       "names": [
@@ -266,6 +286,10 @@
         "bot_list",
         "bot_message",
         "conversation_search",
+        "dev_server_list",
+        "dev_server_log",
+        "dev_server_start",
+        "dev_server_stop",
         "edit",
         "memory_add",
         "memory_get",
@@ -293,7 +317,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "aae973a6b36aeefd"
+      "hash": "7b3e640afc2f86b4"
     },
     "channel_narrowed": {
       "names": [
@@ -321,6 +345,10 @@
         "bot_list",
         "bot_message",
         "conversation_search",
+        "dev_server_list",
+        "dev_server_log",
+        "dev_server_start",
+        "dev_server_stop",
         "image_generate",
         "memory_add",
         "memory_get",
@@ -346,7 +374,7 @@
         "task_move",
         "task_start"
       ],
-      "hash": "53471050a562a8f8"
+      "hash": "fa7f29453a62e19f"
     },
     "channel_listed": {
       "names": [
@@ -367,6 +395,10 @@
         "bot_list",
         "bot_message",
         "conversation_search",
+        "dev_server_list",
+        "dev_server_log",
+        "dev_server_start",
+        "dev_server_stop",
         "image_generate",
         "memory_add",
         "memory_get",
@@ -394,7 +426,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "cf69a2d2b24ff23a"
+      "hash": "64661a49456d6683"
     },
     "channel_narrowed": {
       "names": [
@@ -419,6 +451,10 @@
         "bot_list",
         "bot_message",
         "conversation_search",
+        "dev_server_list",
+        "dev_server_log",
+        "dev_server_start",
+        "dev_server_stop",
         "memory_add",
         "memory_get",
         "memory_remove",
@@ -443,7 +479,7 @@
         "task_move",
         "task_start"
       ],
-      "hash": "86f29935e52b4e70"
+      "hash": "4c87e1457bf6e02d"
     },
     "channel_listed": {
       "names": [
@@ -464,6 +500,10 @@
         "bot_list",
         "bot_message",
         "conversation_search",
+        "dev_server_list",
+        "dev_server_log",
+        "dev_server_start",
+        "dev_server_stop",
         "memory_add",
         "memory_get",
         "memory_remove",
@@ -490,7 +530,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "3dd3215f4b8d9bd2"
+      "hash": "9966e4de288a25e9"
     },
     "channel_narrowed": {
       "names": [

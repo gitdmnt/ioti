@@ -1,7 +1,8 @@
 //! OWNER: CoreBots. The ioti app's tools beside core's (`crate::tools`, re-exported here): the task tools over
-//! the bot's own tasks, report and ask_user, the project tools, bot_list and bot_message, and the tools of a task's
-//! sub-agent.
+//! the bot's own tasks, report and ask_user, the project and development server tools, bot_list and bot_message, and
+//! the tools of a task's sub-agent.
 
+pub mod dev_servers;
 pub mod letters;
 pub mod projects;
 pub mod reports;
@@ -16,9 +17,9 @@ pub use ioti_core::tools::*;
 
 /// Registers the app's tools on `reg` after core's (`register_base`): task_create, task_list, task_get, task_message,
 /// task_cancel, task_move, task_merge over the bot's own tasks, report (report cards with answer forms), ask_user
-/// (quick forms for what must be asked right away), the project tools, and bot_list and bot_message (letters to the
-/// user's other bots). image_generate is registered again so it records for the bot of the thread and takes the
-/// bot's image model.
+/// (quick forms for what must be asked right away), the project tools, the development server tools, and bot_list
+/// and bot_message (letters to the user's other bots). image_generate is registered again so it records for the bot
+/// of the thread and takes the bot's image model.
 pub fn register_app(reg: &ToolRegistry) {
     for name in tasks::NAMES {
         reg.register(
@@ -55,6 +56,18 @@ pub fn register_app(reg: &ToolRegistry) {
             name,
             make(move |core, turn| {
                 Some(Arc::new(projects::Projects {
+                    core: core.clone(),
+                    bot_id: bot_of(core, turn)?,
+                    name,
+                }))
+            }),
+        );
+    }
+    for name in dev_servers::NAMES {
+        reg.register(
+            name,
+            make(move |core, turn| {
+                Some(Arc::new(dev_servers::DevServers {
                     core: core.clone(),
                     bot_id: bot_of(core, turn)?,
                     name,

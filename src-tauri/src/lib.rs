@@ -4,6 +4,7 @@ mod bots;
 mod build_env;
 mod calendar;
 mod commands;
+mod dev_servers;
 mod forget;
 mod forms;
 mod heatmap;
@@ -200,6 +201,41 @@ fn start_core(core: Arc<Core>) {
     });
 }
 
+/// INT, TERM and HUP (`bun run reload rust` sends INT to the dev runner's group) quit the app as the menu does, so
+/// `RunEvent::Exit` stops the development servers, which run in process groups of their own and get no signal. A second
+/// signal ends the process at once.
+fn quit_on_signals(app: tauri::AppHandle) {
+    use tokio::signal::unix::{SignalKind, signal};
+    tauri::async_runtime::spawn(async move {
+        let kinds = [
+            SignalKind::interrupt(),
+            SignalKind::terminate(),
+            SignalKind::hangup(),
+        ];
+        let mut streams = Vec::new();
+        for kind in kinds {
+            match signal(kind) {
+                Ok(s) => streams.push(s),
+                Err(e) => tracing::warn!("signal handler: {e}"),
+            }
+        }
+        if streams.is_empty() {
+            return;
+        }
+        let mut quitting = false;
+        loop {
+            futures::future::select_all(streams.iter_mut().map(|s| Box::pin(s.recv()))).await;
+            if quitting {
+                // A second signal: the quit hangs.
+                std::process::exit(130);
+            }
+            tracing::info!("quitting on a signal");
+            quitting = true;
+            app.exit(0);
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
@@ -242,6 +278,7 @@ pub fn run() {
             #[cfg(debug_assertions)]
             shell::selftest(handle.clone(), core.clone());
             start_core(core);
+            quit_on_signals(handle.clone());
             commands::stats::start_quota_poll(handle);
             Ok(())
         })
@@ -250,9 +287,14 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application");
 
-    app.run(|app, event| {
-        if let RunEvent::Reopen { .. } = event {
-            shell::show_main(app);
+    app.run(|app, event| match event {
+        RunEvent::Reopen { .. } => shell::show_main(app),
+        // Quitting (the menu, or a signal below) ends the development servers with their process groups.
+        RunEvent::Exit => {
+            if let Some(state) = app.try_state::<AppState>() {
+                crate::dev_servers::stop_all(&state.core);
+            }
         }
+        _ => {}
     });
 }

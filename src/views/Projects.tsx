@@ -5,6 +5,7 @@ import { api, type Bot, type Integrate, type ProjectCheck, type ProjectPatch, ty
 import { Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { CommitInput, required, useAutoSave } from "../fields";
+import { DevServerSettings } from "./DevServers";
 import { MemoryView } from "./Memory";
 import { attempt, errText, fmtBytes, fmtTime, useAsync, useCoreEvent } from "../util";
 
@@ -76,6 +77,7 @@ export function ProjectsSettings({ onChanged }: { onChanged?: () => void }) {
                     <tr className="project-detail">
                       <td colSpan={7}>
                         <ProjectDetail key={r.id} project={r} bots={bots.data ?? []} onSaved={changed} onDeleted={() => { setOpen(null); changed(); }} />
+                        <DevServerSettings key={`servers-${r.id}`} projectId={r.id} />
                         <section className="project-memory">
                           <h4><Icon name="brain" /> {p.memory}</h4>
                           <MemoryView key={r.id} scope={{ kind: "project", id: r.id }} />

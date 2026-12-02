@@ -931,8 +931,8 @@ pub fn update(core: &Core, id: i64, patch: &Patch) -> anyhow::Result<Project> {
     get(core, id)
 }
 
-/// Refuses while a task of the project is unfinished or still holds a worktree. The project's memories
-/// and hooks go with it; finished tasks stay and lose their project.
+/// Refuses while a task of the project is unfinished or still holds a worktree. The project's memories,
+/// hooks and development servers go with it; finished tasks stay and lose their project.
 pub fn delete(core: &Core, id: i64) -> anyhow::Result<()> {
     core.db.with(|c| {
         let (open, worktrees): (i64, i64) = c.query_row(
@@ -952,6 +952,7 @@ pub fn delete(core: &Core, id: i64) -> anyhow::Result<()> {
         Ok(())
     })?;
     ioti_core::scopes::forget(core, scope(id))?;
+    crate::dev_servers::forget_project(core, id);
     Ok(())
 }
 

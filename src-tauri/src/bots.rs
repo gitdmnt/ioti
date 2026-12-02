@@ -1414,11 +1414,15 @@ for line in sys.stdin:
             .collect()
     }
 
-    const ORCHESTRATION: [&str; 27] = [
+    const ORCHESTRATION: [&str; 31] = [
         "ask_user",
         "bot_list",
         "bot_message",
         "conversation_search",
+        "dev_server_list",
+        "dev_server_log",
+        "dev_server_start",
+        "dev_server_stop",
         "memory_add",
         "memory_get",
         "memory_remove",
