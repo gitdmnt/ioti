@@ -683,6 +683,7 @@ table.projects .tag { margin-left: var(--s2); background: var(--tint); }
 .add-project { padding-top: var(--s1); }
 .add-project .check-status { flex-basis: 100%; }
 .memory-targets { padding-top: var(--s2); }
+.arena-seats { padding-bottom: var(--s2); }
 /* settings, appearance */
 .swatches { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
 .swatches > button { width: var(--h-sm); height: var(--h-sm); padding: 0; border-radius: 50%; background: var(--c); }

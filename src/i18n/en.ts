@@ -516,6 +516,10 @@ export const en = {
     limitRetry: (at: string) => `Waiting for limit (next try ${at})`,
     limitWaitTitle: (what: string, left: string) => `${what} limit reached: resumes by itself in ${left}`,
   },
+  arena: {
+    lead: "lead",
+    speaking: "Members are speaking…",
+  },
   queue: {
     waiting: "Awaiting you",
     noneWaiting: "No report awaits you.",

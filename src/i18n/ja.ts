@@ -509,6 +509,10 @@ export const ja: Messages = {
     limitRetry: (at) => `制限待ち（${at} に再試行）`,
     limitWaitTitle: (what, left) => `${what} の上限に到達。${left}後に自動で再開します`,
   },
+  arena: {
+    lead: "まとめ役",
+    speaking: "メンバーが発言中…",
+  },
   queue: {
     waiting: "判断待ち",
     noneWaiting: "判断待ちの報告はありません。",

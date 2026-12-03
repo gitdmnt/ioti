@@ -12,6 +12,7 @@ import { noteOf } from "../forms";
 import { ReportCard } from "./Forms";
 import { attempt, errText, fmtTime, formatCostSum, useCoreEvent } from "../util";
 import { headEdge, tailEdge, toolGroups, type Group, type Kind } from "../toolGroups";
+import { ARENA_SAY, LEAD, USER, parseSay, postOf } from "../arena";
 
 type Assistant = Extract<Message, { role: "assistant" }>;
 type ToolResult = Extract<Message, { role: "tool_result" }>;
@@ -330,6 +331,8 @@ function UserBlock({ msg, origin, bots }: { msg: Message; origin: Origin; bots: 
       </>
     );
   }
+  const post = origin === "system" ? postOf(text) : null;
+  if (post) return <PostBlock from={post.from} text={post.text} />;
   // bots.rs wraps each queued input in <system-input>; a batch shares one message.
   const parts = [...text.matchAll(SYSTEM_INPUT)].map((m) => m[1]);
   return (
@@ -370,6 +373,7 @@ function contentKinds(c: Content, results: Map<string, ToolResult>): Kind[] {
 
 /** A tool block, and the images it generated under it, which end its run. */
 function toolKinds(name: string, result?: ToolResult): Kind[] {
+  if (name === ARENA_SAY) return [null];
   return generatedPaths(name, result).length ? ["tool", null] : ["tool"];
 }
 
@@ -377,7 +381,9 @@ function AssistantView({ msg, results, group }: { msg: Assistant; results: Map<s
   return (
     <div className="turn">
       {msg.content.map((c, i) =>
-        c.type === "tool_call" ? <ToolBlock key={i} name={c.name} args={c.arguments} result={results.get(c.id)} group={group(c)} /> : <ContentView key={i} c={c} group={group(c)} />,
+        c.type === "tool_call" ? (
+          c.name === ARENA_SAY ? <ArenaSay key={i} args={c.arguments} result={results.get(c.id)} /> : <ToolBlock key={i} name={c.name} args={c.arguments} result={results.get(c.id)} group={group(c)} />
+        ) : <ContentView key={i} c={c} group={group(c)} />,
       )}
       {msg.error && <div className="error pre">{msg.error}</div>}
     </div>
@@ -422,6 +428,37 @@ function preview(args: unknown): string {
   const a = args as Record<string, unknown>;
   const v = PREVIEW_KEYS.map((k) => a[k]).find((x) => x != null) ?? Object.values(a).find((x) => typeof x === "string");
   return v == null ? "" : String(v).split("\n")[0].slice(0, 120);
+}
+
+/** A post in an arena, open under its writer's name: the lead (with whom it gives the floor to), a member, or the
+ *  user. */
+function PostBlock({ from, text, to }: { from: string; text: string; to?: string[] }) {
+  const name = from === LEAD ? t.arena.lead : from === USER ? t.transcript.you : from;
+  return (
+    <div className="block letter">
+      <div className="who">
+        <Avatar avatar="" name={name} size={20} /> {name}
+        {to && to.length > 0 && <span className="muted"><Icon name="arrow-right" /> {to.join(", ")}</span>}
+      </div>
+      <Md text={text} />
+    </div>
+  );
+}
+
+/** The lead's `arena_say`: its post, then the members' posts it returned; a failed call stays a tool block. */
+function ArenaSay({ args, result }: { args: unknown; result?: ToolResult }) {
+  const a = args as { to?: unknown; text?: unknown };
+  const to = Array.isArray(a.to) ? a.to.map(String) : [];
+  if (typeof a.text !== "string" || result?.is_error) return <ToolBlock name={ARENA_SAY} args={args} result={result} />;
+  const { posts, notes } = parseSay(result?.content.map((c) => (c.type === "text" ? c.text : "")).join("\n") ?? "");
+  return (
+    <>
+      <PostBlock from={LEAD} text={a.text} to={to} />
+      {posts.map((p, i) => <PostBlock key={i} from={p.from} text={p.text} />)}
+      {notes.map((n, i) => <div key={`n${i}`} className="muted small">{n}</div>)}
+      {!result && <div className="muted small"><span className="spinner" /> {t.arena.speaking}</div>}
+    </>
+  );
 }
 
 /** A tool call and its result, collapsed to a one-line summary. */
