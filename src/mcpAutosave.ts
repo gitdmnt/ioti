@@ -112,7 +112,7 @@ export function defaultScopes(url: string): string[] {
   const google = (names: string[]) => names.map((n) => `https://www.googleapis.com/auth/${n}`);
   try {
     switch (new URL(url).host) {
-      case "gmailmcp.googleapis.com": return google(["gmail.readonly", "gmail.compose"]);
+      case "gmailmcp.googleapis.com": return google(["gmail.readonly"]);
       case "calendarmcp.googleapis.com": return google(["calendar.events", "calendar.calendarlist.readonly"]);
     }
   } catch {

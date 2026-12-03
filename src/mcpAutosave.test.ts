@@ -70,7 +70,7 @@ describe("MCP form", () => {
       transport: "http",
       url,
       token: null,
-      oauth: { client_id: "id", scopes: ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"] },
+      oauth: { client_id: "id", scopes: ["https://www.googleapis.com/auth/gmail.readonly"] },
     });
     expect(withClientSecret(save, "notes", "s").config.servers[0].connection).toMatchObject({ oauth: { client_secret: "s" } });
     expect(defaultScopes("https://calendarmcp.googleapis.com/mcp/v1self")).toEqual(["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.calendarlist.readonly"]);
