@@ -243,6 +243,7 @@ export const en = {
     tasks: "Tasks",
     maxTasks: "Max concurrent sub-agent tasks (all bots)",
     scopeCheck: "Hold the merge when a task changes files outside its scope",
+    serialCommands: "Commands run one at a time",
     sandbox: "Sandbox for the bash tool",
     sandboxBackend: "Backend",
     sandboxPodman: "podman executable",

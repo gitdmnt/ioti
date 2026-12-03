@@ -386,6 +386,7 @@ function BudgetsTasks() {
   const [monthly, saveMonthly] = useSetting<number | null>("budget_monthly_usd", null);
   const [maxTasks, saveMaxTasks] = useSetting<number>("max_concurrent_tasks", 4);
   const [scopeCheck, saveScopeCheck] = useSetting<boolean>("scope_check", false);
+  const [serial, saveSerial] = useSetting<string[]>("serial_commands", ["cargo"]);
   const [letters, saveLetters] = useSetting<number>("letter_chain_max", 10);
   const [forgetModel, saveForgetModel] = useSetting<string | null>("forget_model", null);
   return (
@@ -402,6 +403,7 @@ function BudgetsTasks() {
         <h4>{t.settings.tasks}</h4>
         <div className="row">
           <label>{t.settings.maxTasks}<CommitInput type="number" min={1} step={1} value={maxTasks} parse={whole(1)} onCommit={saveMaxTasks} /></label>
+          <label className="grow">{t.settings.serialCommands}<CommitInput value={serial} format={(names) => names.join(", ")} parse={(text) => text.split(/[\s,]+/).filter(Boolean)} onCommit={saveSerial} /></label>
         </div>
         <label className="check"><input type="checkbox" checked={scopeCheck} onChange={(e) => saveScopeCheck(e.target.checked)} /> {t.settings.scopeCheck}</label>
       </div>

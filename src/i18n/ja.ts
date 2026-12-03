@@ -241,6 +241,7 @@ export const ja: Messages = {
     tasks: "タスク",
     maxTasks: "サブエージェントのタスクの同時実行数 (全ボット)",
     scopeCheck: "タスクが範囲の外のファイルを変えたら取り込みを止める",
+    serialCommands: "1本ずつ動かすコマンド",
     sandbox: "bash ツールのサンドボックス",
     sandboxBackend: "実行先",
     sandboxPodman: "podman の実行ファイル",

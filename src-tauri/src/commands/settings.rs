@@ -19,6 +19,8 @@ const KEYS: &[&str] = &[
     "scope_check",
     // CoreProjects rustc processes of all tasks' builds together (unset = cores - 2), see build_env::JOBS_KEY
     "build_jobs",
+    // CoreProjects commands agents run one at a time (list of names, default ["cargo"]), see build_env::SERIAL_KEY
+    "serial_commands",
     // CoreBots memory budget (estimated tokens), see memory::BUDGET_KEYS
     "memory_budget_total",
     "memory_budget_pinned",
@@ -63,6 +65,14 @@ fn check(key: &str) -> anyhow::Result<()> {
 
 /// Rejects values the core would silently ignore (it falls back to the host when `sandbox` does not parse).
 fn validate(key: &str, value: &Value) -> anyhow::Result<()> {
+    if key == crate::build_env::SERIAL_KEY {
+        let names: Vec<String> = serde_json::from_value(value.clone())
+            .map_err(|e| anyhow::anyhow!("serial commands must be a list of names: {e}"))?;
+        if let Some(bad) = names.iter().find(|n| !crate::build_env::valid_name(n)) {
+            anyhow::bail!("{bad:?} is not a command name (letters, digits and ._+- only)");
+        }
+        return Ok(());
+    }
     if key != ioti_core::sandbox::KEY {
         return Ok(());
     }
@@ -113,6 +123,9 @@ pub fn settings_set(
     if key == crate::build_env::JOBS_KEY {
         crate::build_env::apply(&state.core);
     }
+    if key == crate::build_env::SERIAL_KEY {
+        crate::build_env::apply_serial(&state.core);
+    }
     if key == "max_concurrent_tasks" {
         crate::tasks::apply_concurrency(&state.core);
     }
@@ -140,6 +153,7 @@ mod tests {
         assert!(super::KEYS.contains(&crate::i18n::LANG_KEY));
         assert!(super::KEYS.contains(&crate::worktree::ROOT_KEY));
         assert!(super::KEYS.contains(&crate::build_env::JOBS_KEY));
+        assert!(super::KEYS.contains(&crate::build_env::SERIAL_KEY));
         assert!(super::KEYS.contains(&ioti_discord::CONFIG_KEY));
         assert!(super::KEYS.contains(&crate::scope::CHECK_KEY));
         assert!(super::KEYS.contains(&ioti_core::sandbox::KEY));
@@ -159,5 +173,16 @@ mod tests {
         assert!(!ok(json!({"pids": 0})));
         assert!(!ok(json!({"image": " "})));
         assert!(!ok(json!("podman")));
+    }
+
+    #[test]
+    fn serial_command_names_are_validated() {
+        use serde_json::json;
+        let ok = |v| super::validate(crate::build_env::SERIAL_KEY, &v).is_ok();
+        assert!(ok(json!(["cargo", "xcodebuild"])));
+        assert!(ok(json!([])));
+        assert!(!ok(json!(["../cargo"])));
+        assert!(!ok(json!(["a b"])));
+        assert!(!ok(json!("cargo")));
     }
 }
