@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { invalid, markSaved, promote, renameServer, toForm, toSave, uid, withToken, type Form } from "./mcpAutosave";
+import { defaultScopes, invalid, markSaved, promote, renameServer, rescoped, toForm, toSave, uid, withClientSecret, withToken, type Form } from "./mcpAutosave";
 
 const saved = (): Form => toForm({ servers: [{ name: "notes", bot_ids: [1], connection: { transport: "http", url: "https://example.com/mcp", token: null } }], projects: [] });
 const draftServer = (name: string, command = "") => ({ uid: uid(), draft: true, name, bot_ids: [], connection: { transport: "stdio" as const, command, args: ["", "a"], env: {} } });
@@ -58,5 +58,25 @@ describe("MCP form", () => {
     const save = toSave(f)!;
     expect(save.config.servers[0].connection).toMatchObject({ token: null });
     expect(withToken(save, "notes", "secret").config.servers[0].connection).toMatchObject({ token: "secret" });
+  });
+  test("an OAuth client is saved once it has a client ID, its secret only in a secret write", () => {
+    const f = saved();
+    const url = "https://gmailmcp.googleapis.com/mcp/v1self";
+    f.servers[0] = { ...f.servers[0], connection: { transport: "http", url, token: null, oauth: { client_id: " ", scopes: defaultScopes(url) } } };
+    expect(toSave(f)!.config.servers[0].connection).toMatchObject({ oauth: null });
+    f.servers[0] = { ...f.servers[0], connection: { transport: "http", url, token: null, oauth: { client_id: "id ", scopes: [...defaultScopes(url), ""] } } };
+    const save = toSave(f)!;
+    expect(save.config.servers[0].connection).toEqual({
+      transport: "http",
+      url,
+      token: null,
+      oauth: { client_id: "id", scopes: ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"] },
+    });
+    expect(withClientSecret(save, "notes", "s").config.servers[0].connection).toMatchObject({ oauth: { client_secret: "s" } });
+    expect(defaultScopes("https://calendarmcp.googleapis.com/mcp/v1self")).toEqual(["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.calendarlist.readonly"]);
+    expect(defaultScopes("https://example.com/mcp")).toEqual([]);
+    // Typing the URL after choosing sign-in fills the scopes; scopes the user wrote stay.
+    expect(rescoped({ client_id: "", scopes: [] }, "https://gmailmcp", url).scopes).toEqual(defaultScopes(url));
+    expect(rescoped({ client_id: "", scopes: ["x"] }, "", url).scopes).toEqual(["x"]);
   });
 });

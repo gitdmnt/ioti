@@ -1,8 +1,10 @@
 use ioti_core::mcp_config::{self, Config, Connection, ServerConfig};
-use tauri::State;
+use ioti_router::auth::SignInStatus;
+use tauri::{AppHandle, State};
 
 use super::Res;
 use crate::AppState;
+use crate::login::{LoginUiEvent, WebviewLoginUi};
 
 #[tauri::command]
 pub fn mcp_default_discovery_path() -> String {
@@ -129,12 +131,53 @@ async fn set_renaming(
     for key in moved {
         core.auth.remove(&key)?;
     }
+    // A sign-in cannot move (its client secret is not readable): the renamed server signs in again, and the old
+    // name keeps nothing a later server of that name would pick up.
+    for rename in renames {
+        let signed = previous.servers.iter().any(|s| {
+            s.name == rename.old && matches!(s.connection, Connection::Http { oauth: Some(_), .. })
+        });
+        if signed {
+            mcp_config::sign_out(core, &rename.old)?;
+            core.auth
+                .set_client_secret(&format!("mcp:{}", rename.old), None)?;
+        }
+    }
     Ok(())
 }
 
 #[tauri::command]
 pub async fn mcp_test(state: State<'_, AppState>, server: ServerConfig) -> Res<Vec<String>> {
     Ok(mcp_config::test_connection(&state.core, &server).await?)
+}
+
+/// Signs in to the saved HTTP server `name` with its OAuth client; progress reaches the webview as `login-ui`
+/// events, ending with `done`.
+#[tauri::command]
+pub async fn mcp_sign_in(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+) -> Res<SignInStatus> {
+    let ui = WebviewLoginUi {
+        app,
+        provider: name.clone(),
+        prompts: &state.prompts,
+    };
+    let res = mcp_config::sign_in(&state.core, &name, &ui).await;
+    ui.emit(LoginUiEvent::Done { provider: name });
+    Ok(res?)
+}
+
+/// The sign-in of server `name`, or `null` when it is not signed in.
+#[tauri::command]
+pub fn mcp_sign_in_status(state: State<'_, AppState>, name: String) -> Res<Option<SignInStatus>> {
+    Ok(mcp_config::sign_in_status(&state.core, &name)?)
+}
+
+#[tauri::command]
+pub fn mcp_sign_out(state: State<'_, AppState>, name: String) -> Res<()> {
+    Ok(mcp_config::sign_out(&state.core, &name)?)
 }
 
 #[cfg(test)]
@@ -165,6 +208,7 @@ mod tests {
                 connection: Connection::Http {
                     url: "http://127.0.0.1:1234/mcp".into(),
                     token: token.map(Into::into),
+                    oauth: None,
                 },
             }],
             projects: vec![],
@@ -230,5 +274,170 @@ mod tests {
             Some("secret")
         );
         assert_eq!(mcp_config::get(&core).unwrap().servers[0].name, "old");
+    }
+
+    /// A stand-in authorization server and MCP resource at `http://127.0.0.1:<port>`: metadata, and a token
+    /// endpoint that checks the client secret and answers with an ID token naming `me@example.com`.
+    async fn auth_server() -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let issuer = base.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let issuer = issuer.clone();
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    // Head, then the body its Content-Length announces.
+                    let request = loop {
+                        let n = sock.read(&mut chunk).await.unwrap();
+                        buf.extend_from_slice(&chunk[..n]);
+                        let text = String::from_utf8_lossy(&buf).to_string();
+                        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                            let len = head
+                                .lines()
+                                .find_map(|l| {
+                                    l.to_ascii_lowercase()
+                                        .strip_prefix("content-length:")
+                                        .map(|v| v.trim().parse::<usize>().unwrap())
+                                })
+                                .unwrap_or(0);
+                            if body.len() >= len || n == 0 {
+                                break text;
+                            }
+                        }
+                    };
+                    let line = request.lines().next().unwrap_or_default().to_string();
+                    let body = request.split_once("\r\n\r\n").unwrap().1;
+                    let (status, json) =
+                        if line.starts_with("GET /.well-known/oauth-protected-resource/mcp ") {
+                            (200, serde_json::json!({"authorization_servers": [issuer]}))
+                        } else if line.starts_with("GET /.well-known/oauth-authorization-server ") {
+                            (
+                                200,
+                                serde_json::json!({
+                                    "authorization_endpoint": format!("{issuer}/authorize"),
+                                    "token_endpoint": format!("{issuer}/token"),
+                                }),
+                            )
+                        } else if line.starts_with("POST /token ")
+                            && body.contains("client_secret=client-secret")
+                        {
+                            (
+                                200,
+                                serde_json::json!({
+                                    "access_token": "access-1",
+                                    "refresh_token": "refresh-1",
+                                    "expires_in": 3600,
+                                    // Payload: {"email":"me@example.com"}
+                                    "id_token": "e30.eyJlbWFpbCI6Im1lQGV4YW1wbGUuY29tIn0.sig",
+                                }),
+                            )
+                        } else {
+                            (400, serde_json::json!({"error": "invalid_request"}))
+                        };
+                    let json = json.to_string();
+                    let response = format!(
+                        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json}",
+                        json.len()
+                    );
+                    let _ = sock.write_all(response.as_bytes()).await;
+                });
+            }
+        });
+        base
+    }
+
+    /// Plays the browser: follows the authorization URL back to the loopback redirect with a code.
+    struct Browser;
+
+    impl ioti_router::auth::LoginUi for Browser {
+        fn open_url(&self, url: &str) {
+            let q: std::collections::HashMap<String, String> = reqwest::Url::parse(url)
+                .unwrap()
+                .query_pairs()
+                .into_owned()
+                .collect();
+            let target = format!("{}?code=code-1&state={}", q["redirect_uri"], q["state"]);
+            tokio::spawn(async move { reqwest::get(target).await.unwrap() });
+        }
+        fn show_device_code(&self, _: &str, _: &str) {}
+        fn prompt<'a>(
+            &'a self,
+            _: &'a str,
+        ) -> futures::future::BoxFuture<'a, anyhow::Result<String>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    fn signed(name: &str, url: &str, secret: Option<&str>) -> Config {
+        Config {
+            servers: vec![ServerConfig {
+                name: name.into(),
+                bot_ids: vec![],
+                connection: Connection::Http {
+                    url: format!("{url}/mcp"),
+                    token: None,
+                    oauth: Some(mcp_config::OAuth {
+                        client_id: "client-1".into(),
+                        scopes: vec!["mail.read".into()],
+                        client_secret: secret.map(Into::into),
+                    }),
+                },
+            }],
+            projects: vec![],
+        }
+    }
+
+    /// What the settings screen does: save the client, sign in, show the status, rename, sign out.
+    #[tokio::test]
+    async fn signs_in_shows_the_account_and_a_rename_or_sign_out_forgets_it() {
+        let core = core();
+        let url = auth_server().await;
+        set_renaming(&core, signed("mail", &url, Some("client-secret")), &[])
+            .await
+            .unwrap();
+        assert!(mcp_config::sign_in_status(&core, "mail").unwrap().is_none());
+
+        let status = mcp_config::sign_in(&core, "mail", &Browser).await.unwrap();
+        assert_eq!(status.email.as_deref(), Some("me@example.com"));
+        assert_eq!(
+            mcp_config::sign_in_status(&core, "mail").unwrap(),
+            Some(status)
+        );
+        // The client secret stays out of the saved config.
+        let saved = mcp_config::get(&core).unwrap();
+        assert!(
+            matches!(&saved.servers[0].connection, Connection::Http { oauth: Some(o), .. } if o.client_secret.is_none())
+        );
+
+        // Saving the form again (no secret typed) keeps the sign-in.
+        set_renaming(&core, signed("mail", &url, None), &[])
+            .await
+            .unwrap();
+        assert!(mcp_config::sign_in_status(&core, "mail").unwrap().is_some());
+
+        mcp_config::sign_out(&core, "mail").unwrap();
+        assert!(mcp_config::sign_in_status(&core, "mail").unwrap().is_none());
+
+        // A rename forgets the sign-in and the client secret of the old name: a server that takes the old name
+        // again cannot sign in until its own secret is saved (the token endpoint wants it).
+        mcp_config::sign_in(&core, "mail", &Browser).await.unwrap();
+        set_renaming(&core, signed("post", &url, None), &rename("mail", "post"))
+            .await
+            .unwrap();
+        assert!(mcp_config::sign_in_status(&core, "mail").unwrap().is_none());
+        assert!(mcp_config::sign_in_status(&core, "post").unwrap().is_none());
+        set_renaming(&core, signed("mail", &url, None), &rename("post", "mail"))
+            .await
+            .unwrap();
+        assert!(mcp_config::sign_in(&core, "mail", &Browser).await.is_err());
+        set_renaming(&core, signed("mail", &url, Some("client-secret")), &[])
+            .await
+            .unwrap();
+        mcp_config::sign_in(&core, "mail", &Browser).await.unwrap();
+        assert!(mcp_config::sign_in_status(&core, "mail").unwrap().is_some());
     }
 }

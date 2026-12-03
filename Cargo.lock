@@ -2994,7 +2994,7 @@ dependencies = [
 [[package]]
 name = "ioti-core"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=792dcbf34528a43f4f0ec98f0055f0f770a7d99d#792dcbf34528a43f4f0ec98f0055f0f770a7d99d"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=b1a5aba5827ca2d0b1dd40c0b5ec212b812c2342#b1a5aba5827ca2d0b1dd40c0b5ec212b812c2342"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3025,7 +3025,7 @@ dependencies = [
 [[package]]
 name = "ioti-discord"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=792dcbf34528a43f4f0ec98f0055f0f770a7d99d#792dcbf34528a43f4f0ec98f0055f0f770a7d99d"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=b1a5aba5827ca2d0b1dd40c0b5ec212b812c2342#b1a5aba5827ca2d0b1dd40c0b5ec212b812c2342"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3049,7 +3049,7 @@ dependencies = [
 [[package]]
 name = "ioti-router"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=792dcbf34528a43f4f0ec98f0055f0f770a7d99d#792dcbf34528a43f4f0ec98f0055f0f770a7d99d"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=b1a5aba5827ca2d0b1dd40c0b5ec212b812c2342#b1a5aba5827ca2d0b1dd40c0b5ec212b812c2342"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3077,7 +3077,7 @@ dependencies = [
 [[package]]
 name = "ioti-web"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=792dcbf34528a43f4f0ec98f0055f0f770a7d99d#792dcbf34528a43f4f0ec98f0055f0f770a7d99d"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=b1a5aba5827ca2d0b1dd40c0b5ec212b812c2342#b1a5aba5827ca2d0b1dd40c0b5ec212b812c2342"
 dependencies = [
  "anyhow",
  "base64 0.23.1",

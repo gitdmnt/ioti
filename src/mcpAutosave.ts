@@ -2,7 +2,9 @@
 // until its required fields are valid, then it joins the saved config when a field is left; the config is
 // written only when every saved row is valid (`mcp_config::set` rejects the whole of it otherwise).
 
-export type Connection = { transport: "http"; url: string; token: string | null } | { transport: "discovery"; path: string } | { transport: "stdio"; command: string; args: string[]; env: Record<string, string> };
+/** The OAuth client an HTTP server signs in with. `client_secret` is write-only (it goes to the Keychain). */
+export type OAuth = { client_id: string; scopes: string[]; client_secret?: string };
+export type Connection = { transport: "http"; url: string; token: string | null; oauth?: OAuth | null } | { transport: "discovery"; path: string } | { transport: "stdio"; command: string; args: string[]; env: Record<string, string> };
 export type Server = { name: string; bot_ids: number[]; connection: Connection };
 export type Link = { project_id: number; server: string; vault_root: string; folder: string; brief: string[] };
 export type Config = { servers: Server[]; projects: Link[] };
@@ -74,7 +76,7 @@ export function toSave(f: Form): Save | null {
         name,
         bot_ids,
         connection: connection.transport === "stdio" ? { ...connection, args: connection.args.filter(Boolean) }
-          : connection.transport === "http" ? { ...connection, token: null }
+          : connection.transport === "http" ? { ...connection, token: null, oauth: savedOAuth(connection.oauth) }
           : connection,
       })),
       projects: f.projects.filter((p) => !p.draft).map(({ project_id, server, vault_root, folder, brief }) => ({ project_id, server, vault_root, folder, brief: brief.filter(Boolean) })),
@@ -92,6 +94,33 @@ export function withToken(save: Save, name: string, token: string): Save {
   };
 }
 
+/** The client as saved: none while the client ID is empty; blank scope lines dropped. */
+export const savedOAuth = (o: OAuth | null | undefined): OAuth | null =>
+  o?.client_id.trim() ? { client_id: o.client_id.trim(), scopes: o.scopes.map((s) => s.trim()).filter(Boolean) } : null;
+
+/** `save` with the client secret typed for one server. */
+export function withClientSecret(save: Save, name: string, secret: string): Save {
+  return {
+    ...save,
+    config: { ...save.config, servers: save.config.servers.map((s) => (s.name === name && s.connection.transport === "http" && s.connection.oauth ? { ...s, connection: { ...s.connection, oauth: { ...s.connection.oauth, client_secret: secret } } } : s)) },
+  };
+}
+
+/** The scopes the settings start an HTTP server with (Google's Gmail and Calendar MCP servers: read, Calendar
+ *  events, Gmail drafts); none for other servers. */
+export function defaultScopes(url: string): string[] {
+  const google = (names: string[]) => names.map((n) => `https://www.googleapis.com/auth/${n}`);
+  try {
+    switch (new URL(url).host) {
+      case "gmailmcp.googleapis.com": return google(["gmail.readonly", "gmail.compose"]);
+      case "calendarmcp.googleapis.com": return google(["calendar.events", "calendar.calendarlist.readonly"]);
+    }
+  } catch {
+    // Not a URL yet.
+  }
+  return [];
+}
+
 /** A server renamed in the form: the links to it follow. */
 export function renameServer(f: Form, uid: number, name: string): Form {
   const old = f.servers.find((s) => s.uid === uid)?.name;
@@ -104,4 +133,11 @@ export function renameServer(f: Form, uid: number, name: string): Form {
 /** After a write: the servers in it are saved under the names it gave them. */
 export function markSaved(f: Form, names: Map<number, string>): Form {
   return { ...f, servers: f.servers.map((s) => (names.has(s.uid) ? { ...s, saved: names.get(s.uid) } : s)) };
+}
+
+/** `o` after its server's URL changed: scopes still empty or at the old URL's defaults take the new URL's. */
+export function rescoped(o: OAuth, from: string, to: string): OAuth {
+  const old = defaultScopes(from);
+  const untouched = o.scopes.filter(Boolean).length === 0 || (o.scopes.length === old.length && o.scopes.every((s, i) => s === old[i]));
+  return untouched ? { ...o, scopes: defaultScopes(to) } : o;
 }
