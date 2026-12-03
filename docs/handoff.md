@@ -80,13 +80,15 @@ CI (`.github/workflows/ci.yml`) も同じ内容を実行する。
 
 ### ビルドの調停と sccache
 
-タスクの `bash` が起動するプロセスには、ハーネスが次の環境変数を入れる (`crates/core/src/build_env.rs`)。
+タスクの `bash` が起動するプロセスには、ハーネスが次の環境変数を入れる (`src-tauri/src/build_env.rs`)。
 複数のタスクが同時に cargo を動かしても、マシン全体で動く rustc の数を一定に保つためである。
 
 - `CARGO_MAKEFLAGS=--jobserver-auth=fifo:~/Library/Caches/net.udama.ioti/build/jobserver`。ハーネスが GNU make 互換の jobserver (トークンの入った fifo) を一つ持ち、すべての cargo、rustc、sccache がそこからトークンを取る。トークンの数は設定 `build_jobs` で、未設定ならコア数から 2 を引いた数になる。cargo は 1 本ごとに自前のトークンを 1 個持つので、n 本が同時に動くと rustc は最大でトークン数 + n 本になる。`MAKEFLAGS` には入れない (macOS の make 3.81 は `fifo:` を解釈できない)。
 - `RUSTC_WRAPPER=sccache` と `SCCACHE_DIR`、`SCCACHE_SERVER_UDS`、`SCCACHE_CACHE_SIZE=4G`、`SCCACHE_ALLOW_INCREMENTAL=1`。キャッシュとサーバーのソケットは `~/Library/Caches/net.udama.ioti/build/` に置く。sccache が見つからなければ (PATH、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.cargo/bin` を探す) この組は入れず、jobserver だけが働く。入れるには `brew install sccache` のあとアプリを再起動する。
 
 タイムアウトや取り消しで kill されたコマンドは、持っていたトークンを返さない。`bash` が 1 本も動いていない瞬間には誰もトークンを使っていないので、最後の 1 本が終わるたびに fifo を空にして入れ直す。`build_jobs` の変更も同じ瞬間に反映される。
+
+cargo はマシン全体で 1 本ずつ動く。ボットとタスクの `bash` では `PATH` の先頭に `~/Library/Caches/net.udama.ioti/build/bin` が入り、そこにアプリが起動のたびに書き出す `cargo` (シェルスクリプトのシム) が、`/usr/bin/lockf -k ~/Library/Caches/net.udama.ioti/build/cargo-lock` でロックを取ってから、`PATH` 上でシム自身を除いた次の `cargo` を実行する。サブコマンドは区別しない。1 秒以上待ったときだけ「cargo のロックを N 秒待った」と stderr に 1 行出る。待ち時間は `bash` の制限時間に含まれ、時間切れや取り消しでプロセスグループが kill されると `lockf` も死んでロックはすぐ外れる。ロックを取ったシムは `IOTI_CARGO_LOCK_HELD=1` を立てるので、build.rs やテストの中から呼ばれる cargo は待たずに素通りする。開発用サーバー (`dev_server_start`) とユーザーが手で起動する `tauri dev` にはこの `PATH` を渡さないので対象外である。
 
 sccache で共有されるのは依存 crate である。worktree の `target` は本体の複製なので dev ビルドの成果物は最初からあるが、clippy 用の成果物 (check) は本体で作られないため、タスクごとに依存 500 個余りを作り直していた。これがキャッシュから出る。workspace の crate は incremental のまま、キャッシュしない。
 `SCCACHE_BASEDIRS` は使わない。依存のソースは `~/.cargo` にあってどの worktree からも同じパスなので、指定しなくても新しい worktree で 87% がヒットする (外れるのは `OUT_DIR` を読む crate とその下流)。basedirs はサーバーの起動時に固定されるため、増減する worktree を追うにはサーバーの再起動が要る。
