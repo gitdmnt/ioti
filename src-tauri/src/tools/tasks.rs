@@ -63,6 +63,8 @@ struct CreateArgs {
     skills: Vec<String>,
     #[serde(default)]
     after: Vec<i64>,
+    #[serde(default)]
+    members: Vec<tasks::MemberInput>,
 }
 
 #[derive(Deserialize)]
@@ -129,7 +131,20 @@ impl Orchestrate {
                     "project": { "type": ["integer", "string"], "description": format!("Work in this project's repository. {PROJECT} The task gets its own git worktree and branch, and the harness merges its commits into the default branch when a turn ends. Do not write the repository's path into the other fields. Default: your workspace.") },
                     "worktree": { "type": "boolean", "description": "With `project`: false runs the task in the project's main checkout, without a worktree or branch, for reading and research only (it must not change files there). Default true." },
                     "after": { "type": "array", "items": { "type": "integer" }, "description": "Ids of your tasks this one waits for. It is created waiting: no worktree, no run. When a task it waits for ends, the report lists the tasks that come after it and whether each can start; you start one with `task_start` once every task it waits for is done and merged. The first turn then cuts the worktree from the default branch as it is by then, and the results of those tasks follow the instruction. A prerequisite that fails, is cancelled or is not merged leaves it waiting." },
-                    "skills": { "type": "array", "items": { "type": "string" }, "description": "Names of skills (your Skills list, or the project's) the sub-agent must read before it starts; it is told so in front of the instruction. Do not copy a skill's text into the other fields." }
+                    "skills": { "type": "array", "items": { "type": "string" }, "description": "Names of skills (your Skills list, or the project's) the sub-agent must read before it starts; it is told so in front of the instruction. Do not copy a skill's text into the other fields." },
+                    "members": {
+                        "type": "array",
+                        "description": "Members that make the task an arena: participants made for this task only, beside its sub-agent (the lead), for hard or open-ended work that gains from several views. Each has its own conversation and the lead's tools in the same working directory, but no report tools. The lead gives them the floor with `arena_say`; a member gives it to another with `@name`. The lead alone reports, and the task ends, merges and reports as any task. Default: none, an ordinary task.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": { "type": "string", "description": "One word, unique in the task (not `lead` or `user`): the others write `@name` to give it the floor." },
+                                "view": { "type": "string", "description": "The view it brings and what it does, e.g. `argues against the plan and looks for holes`, `checks claims against the real data`." },
+                                "role": { "type": "string", "description": "Model role, as for the task. Default: the task's role." }
+                            },
+                            "required": ["name", "view"]
+                        }
+                    }
                 },
                 "required": ["title", "goal", "scope", "acceptance", "solution_space"]
             }),
@@ -248,6 +263,7 @@ impl Orchestrate {
                     project_id: project.as_ref().map(|(p, _)| p.id),
                     worktree: a.worktree,
                     skills: a.skills,
+                    members: a.members,
                     after: a.after,
                 };
                 let t = tasks::create(&self.core, self.bot_id, &input).map_err(fail)?;
@@ -271,6 +287,14 @@ impl Orchestrate {
                     t.effort.as_deref().unwrap_or("default"),
                     project.map(|(p, _)| place(&p, &t)).unwrap_or_default()
                 ));
+                if !t.members.is_empty() {
+                    let members: Vec<String> = t
+                        .members
+                        .iter()
+                        .map(|m| format!("`{}` (role {}, model {})", m.name, m.role, m.model))
+                        .collect();
+                    s.push_str(&format!(" An arena with members {}.", members.join(", ")));
+                }
                 Ok(s)
             }
             "task_list" => {

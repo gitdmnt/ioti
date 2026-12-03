@@ -344,13 +344,13 @@ pub fn breakdown_series(
 }
 
 /// Which comparison row a request belongs to over requests alias `r` and threads alias `th`: `project`
-/// (recorded with a project), `unassigned` (a task thread without one) or `bot` (the bots' own work:
+/// (recorded with a project), `unassigned` (a task thread or an arena member's without one) or `bot` (the bots' own work:
 /// conversation, memory passes, compaction of a bot thread, images outside a task, forget).
 const PROJECT_GROUP_SQL: &str = concat!(
     "CASE WHEN ",
     req_project!(),
     " IS NOT NULL THEN 'project'
-    WHEN r.thread_kind = 'task' OR th.id IN (SELECT thread_id FROM tasks) THEN 'unassigned' ELSE 'bot' END"
+    WHEN r.thread_kind IN ('task', 'arena') OR th.id IN (SELECT thread_id FROM tasks) THEN 'unassigned' ELSE 'bot' END"
 );
 
 /// Whether a request ran on a task thread (its turns and compactions).
