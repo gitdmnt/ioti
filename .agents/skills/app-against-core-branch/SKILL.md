@@ -5,27 +5,31 @@ description: "Building and testing my-harness (src-tauri) against an unmerged io
 
 # Checking the app against an ioti-core branch
 
-Use this when a my-harness task follows an ioti-core change that is not yet on ioti-core's main (moved modules, a new `Core::open`, renamed paths). The workspace `Cargo.toml` takes ioti-core by path from `../ioti-core`, which is the sibling of the worktree. In a task worktree that is `wt/<n>/ioti-core`, and it normally does not exist.
+Use this when a my-harness task follows an ioti-core change that is not yet on ioti-core's main (moved modules, a new `Core::open`, renamed paths). First look at how the workspace `Cargo.toml` takes ioti-core (`grep -n ioti Cargo.toml`): by a git `rev` from GitHub (the current form, below), or by path from `../ioti-core` (the older form: see "Path form" at the end).
 
 ## Steps
 
-1. Check the core branch out detached in a temporary place, and link it next to the worktree:
+1. Pin the core commit and let cargo fetch it from the local ioti-core, since an unmerged commit is not on GitHub:
    ```
-   mkdir -p /tmp/<t>
-   git -C ~/programs/ioti-core worktree add --detach /tmp/<t>/ioti-core <core branch>
-   ln -s /tmp/<t>/ioti-core ../ioti-core
-   mkdir -p dist && touch dist/index.html   # tauri's build script needs it; dist/ is ignored
+   sed -i '' 's/<old rev>/<full core commit>/g' Cargo.toml Cargo.lock   # check the core's own Cargo files did not change: git -C ~/programs/ioti-core diff --stat <old rev> <commit> -- '*Cargo.toml' Cargo.lock
+   mkdir -p /tmp/<t> dist && touch dist/index.html   # tauri's build script needs it; dist/ is ignored
    export CARGO_TARGET_DIR=/tmp/<t>/target   # keep the shared target clean
+   export CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_CONFIG_COUNT=1 \
+     GIT_CONFIG_KEY_0=url.$HOME/programs/ioti-core.insteadOf GIT_CONFIG_VALUE_0=https://github.com/gitdmnt/ioti-core
    ```
+   Put the exports in `/tmp/<t>/env.sh` and source it in every `bash` call. The committed files then name GitHub and the real rev, so the branch builds elsewhere only once ioti-core's main has that commit **and is pushed**: say so in the report.
 2. From `src-tauri/`: `cargo check --tests`, `cargo test --lib`, `cargo clippy --all-targets`. Warnings from the workspace manifest show up too (for example "unused workspace dependency"). Fix them: src-tauri can take `serde.workspace = true`.
 3. Real DB migration: make a copy with `sqlite3 'file:<data dir>/harness.db?mode=ro' "VACUUM INTO '/tmp/<t>/copy.db'"` (about 600 MB, takes a few seconds). Then run `HARNESS_DB_COPY=/tmp/<t>/copy.db cargo test --lib -- --ignored real_copy`. On a copy of the current shape, `migrates_a_real_copy` also checks that two starts change neither the tables nor the row counts.
 4. Patches from an earlier task: if main has not moved since they were made, `git am 0001-*.patch 0002-*.patch` applies them as they are. To check a bundle against them: `git fetch <bundle>`, then `git diff --stat FETCH_HEAD <your head>` should be empty.
-5. Clean up: `rm ../ioti-core`, `git -C ~/programs/ioti-core worktree remove --force /tmp/<t>/ioti-core && git -C ~/programs/ioti-core worktree prune`, `rm -rf /tmp/<t> dist`.
+5. Clean up: `rm -rf /tmp/<t> dist`.
 
 ## Pitfalls
 
 - Flaky tests: many tests moved from core wait for one state change (`eventually(status == "done")`, `unread == 1`) and then check something the code writes a moment later (`record_turn` after `set_status`, the notification after the unread count). In a normal run they fail about once in 50. Fix the test by waiting for the thing it checks, never the code. To reproduce, run the test binary `$CARGO_TARGET_DIR/debug/build/my-harness/*/out/app_lib-*` (filter by module name) 8 times in parallel, several rounds. With the full suite 4 at a time, more timing tests fail. Those failures come only from the load, so leave them.
 - Golden hash files (`src-tauri/src/testdata/*_golden.json`): regenerate with `U1_GOLDEN_WRITE=1 S2_GOLDEN_WRITE=1 cargo test --lib`. That run fails after it has written the files, so it is not a pass. Then run `cargo test --lib` again with no env vars; that run is the real check.
-- If `../ioti-core` is missing and main is the target, the symlink in step 1 is enough (`ln -s ~/programs/ioti-core ../ioti-core`); remove it after.
 - `clippy --fix` on a test can write `let _: () = assert_eq!(..)`. Rewrite that by hand. Check every file you touch with `rustfmt --edition 2024 --check <file>`, and do not run a whole-crate fmt.
 - Merge order: my-harness on the new core does not build against ioti-core's old main, and the other way round. Hold the my-harness merge (`hold_merge`). In the report, say that ioti-core's main is fast-forwarded first (`git -C ~/programs/ioti-core merge-base --is-ancestor main <branch>` shows whether `--ff-only` works), and that this branch goes in right after.
+
+## Path form
+
+When `Cargo.toml` takes ioti-core by path from `../ioti-core` (the sibling of the worktree, normally missing in a task worktree): `git -C ~/programs/ioti-core worktree add --detach /tmp/<t>/ioti-core <core branch>` and `ln -s /tmp/<t>/ioti-core ../ioti-core` instead of step 1 (with main as the target, `ln -s ~/programs/ioti-core ../ioti-core` is enough). Clean up with `rm ../ioti-core` and `git -C ~/programs/ioti-core worktree remove --force /tmp/<t>/ioti-core && git -C ~/programs/ioti-core worktree prune`.

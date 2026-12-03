@@ -53,4 +53,4 @@ A task changed something under `src/` (a view, a label) and its acceptance asks 
 ## Check
 
 Both themes exist for every screen changed, the new control is visible in them, and no temporary file is left in `/tmp` or the worktree.
-- If `/tmp/mh-shots/node_modules/playwright-core` has no `package.json` (broken copy), or the `write` tool refuses `/tmp` (it writes only inside the worktree): make an untracked temporary directory inside the worktree, run `bun add playwright-core` there, write the script there, and delete the directory afterwards (`git status --short` clean).
+- If `/tmp/mh-shots/node_modules/playwright-core` is missing or has no `package.json` (broken copy), or the `write` tool refuses `/tmp` (it writes only inside the worktree): make an untracked temporary directory inside the worktree, write `{"name":"shots","private":true}` to its `package.json` first (without it `bun add` climbs to the repository root and changes its `package.json`, `bun.lock` and `node_modules`), run `bun add playwright-core` there, write the script there, and delete the directory afterwards (`git status --short` clean).
