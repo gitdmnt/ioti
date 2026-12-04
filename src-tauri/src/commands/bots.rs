@@ -4,7 +4,7 @@ use crate::bots::{self, Bot, BotInput};
 use crate::routines::{self, Routine, RoutineInput};
 use ioti_core::memory::{self, Memory, Scope};
 use ioti_core::persona;
-use ioti_core::thread::{self, EventRow};
+use ioti_core::thread::EventRow;
 use tauri::State;
 
 use super::Res;
@@ -234,7 +234,7 @@ pub fn tool_names() -> Vec<String> {
     crate::tools::names()
 }
 
-/// Newest `limit` events with id < `before_id`, ascending.
+/// Newest `limit` events with id < `before_id`, ascending, as the transcript shows them (`transcript.rs`).
 #[tauri::command]
 pub fn thread_events(
     state: State<'_, AppState>,
@@ -242,7 +242,7 @@ pub fn thread_events(
     before_id: Option<i64>,
     limit: Option<usize>,
 ) -> Res<Vec<EventRow>> {
-    Ok(thread::events(
+    Ok(crate::transcript::events(
         &state.core,
         thread_id,
         before_id,

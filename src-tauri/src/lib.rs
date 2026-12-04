@@ -32,6 +32,7 @@ mod tasks;
 #[cfg(test)]
 mod testutil;
 mod tools;
+mod transcript;
 mod unread;
 mod worktree;
 
