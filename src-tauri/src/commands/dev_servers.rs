@@ -37,7 +37,7 @@ pub fn dev_server_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
 /// Starts a server by hand.
 #[tauri::command]
 pub fn dev_server_start(state: State<'_, AppState>, project_id: i64, name: String) -> Res<()> {
-    dev_servers::start(&state.core, project_id, &name, None, None)?;
+    dev_servers::start(&state.core, project_id, &name, None, None, None)?;
     Ok(())
 }
 

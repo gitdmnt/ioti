@@ -107,7 +107,7 @@ fn start_logs_tails_refuses_twice_and_stops_the_group() {
         "no log before a start"
     );
 
-    let Started::Started(started) = start(&core, 1, "web", None, Some(7)).unwrap() else {
+    let Started::Started(started) = start(&core, 1, "web", None, Some(7), None).unwrap() else {
         panic!("not started")
     };
     assert_eq!(
@@ -126,7 +126,7 @@ fn start_logs_tails_refuses_twice_and_stops_the_group() {
     assert_eq!(tail(&core, 1, "web", 1).unwrap().unwrap(), "oops");
 
     // Not twice.
-    let again = start(&core, 1, "web", None, None).unwrap();
+    let again = start(&core, 1, "web", None, None, None).unwrap();
     assert!(
         matches!(again, Started::Running(ref s) if s.started_by == Some(7)),
         "{again:?}"
@@ -161,14 +161,14 @@ fn start_logs_tails_refuses_twice_and_stops_the_group() {
 fn a_server_that_ends_by_itself_reads_exited_with_its_code() {
     let (core, _dir) = setup();
     save(&core, 1, None, &spec("bad", "echo bye; exit 3")).unwrap();
-    start(&core, 1, "bad", None, None).unwrap();
+    start(&core, 1, "bad", None, None, None).unwrap();
     until("the end", || status(&core, "bad").status == Status::Exited);
     let s = status(&core, "bad");
     assert_eq!((s.exit_code, s.signal), (Some(3), None));
     assert_eq!(tail(&core, 1, "bad", 5).unwrap().unwrap(), "bye");
 
     save(&core, 1, None, &spec("killed", "kill -9 $$")).unwrap();
-    start(&core, 1, "killed", None, None).unwrap();
+    start(&core, 1, "killed", None, None, None).unwrap();
     until("the end", || {
         status(&core, "killed").status == Status::Exited
     });
@@ -186,7 +186,7 @@ fn a_group_that_ignores_term_gets_kill() {
         &spec("stubborn", "trap '' TERM; sleep 300 & wait"),
     )
     .unwrap();
-    start(&core, 1, "stubborn", None, None).unwrap();
+    start(&core, 1, "stubborn", None, None, None).unwrap();
     std::thread::sleep(Duration::from_millis(200));
     let pid = pid(&core, "stubborn");
     let t = Instant::now();
@@ -200,18 +200,18 @@ fn a_group_that_ignores_term_gets_kill() {
 fn commands_of_the_moment_are_listed_and_named_apart_from_configured_ones() {
     let (core, _dir) = setup();
     save(&core, 1, None, &spec("web", "sleep 300")).unwrap();
-    let err = start(&core, 1, "web", Some(&spec("", "sleep 1")), None).unwrap_err();
+    let err = start(&core, 1, "web", Some(&spec("", "sleep 1")), None, None).unwrap_err();
     assert!(format!("{err:#}").contains("configured"), "{err:#}");
-    let err = start(&core, 1, "other", None, None).unwrap_err();
+    let err = start(&core, 1, "other", None, None, None).unwrap_err();
     assert!(format!("{err:#}").contains("configured: web"), "{err:#}");
     let mut adhoc = spec("", "echo adhoc; sleep 300");
     adhoc.cwd = "missing".into();
     assert!(
-        start(&core, 1, "docs", Some(&adhoc), None).is_err(),
+        start(&core, 1, "docs", Some(&adhoc), None, None).is_err(),
         "no such directory"
     );
     adhoc.cwd = String::new();
-    start(&core, 1, "docs", Some(&adhoc), Some(3)).unwrap();
+    start(&core, 1, "docs", Some(&adhoc), Some(3), None).unwrap();
     let all = list(&core, Some(1)).unwrap();
     let names: Vec<(&str, Option<i64>, Status)> = all
         .iter()
@@ -236,7 +236,7 @@ fn stop_all_ends_every_group() {
     let (core, _dir) = setup();
     for name in ["a", "b"] {
         save(&core, 1, None, &spec(name, "sleep 300 & sleep 300")).unwrap();
-        start(&core, 1, name, None, None).unwrap();
+        start(&core, 1, name, None, None, None).unwrap();
     }
     let pids = [pid(&core, "a"), pid(&core, "b")];
     assert!(pids.iter().all(|p| group_alive(*p)));
@@ -250,6 +250,27 @@ fn stop_all_ends_every_group() {
     );
 }
 
+#[test]
+fn a_task_s_servers_go_with_its_worktree() {
+    let (core, _dir) = setup();
+    let adhoc = spec("", "sleep 300 & sleep 300");
+    start(&core, 1, "mine", Some(&adhoc), Some(3), Some(9)).unwrap();
+    start(&core, 1, "other", Some(&adhoc), Some(3), Some(8)).unwrap();
+    let (mine, other) = (pid(&core, "mine"), pid(&core, "other"));
+    // A restart by hand keeps it the task's.
+    restart(&core, 1, "mine", None).unwrap();
+    let mine_again = pid(&core, "mine");
+    assert!(!group_alive(mine) && group_alive(mine_again));
+    forget_task(&core, 9);
+    until("the task's group to go", || !group_alive(mine_again));
+    until("the task's server to leave the list", || {
+        get(&core, 1, "mine").unwrap().is_none()
+    });
+    assert!(group_alive(other));
+    assert_eq!(status(&core, "other").status, Status::Running);
+    stop_all(&core);
+}
+
 /// Run by `a_group_ends_when_the_app_is_killed` as the app: starts a server whose command leaves children in its
 /// group, prints the group and waits to be killed.
 #[test]
@@ -260,7 +281,7 @@ fn app_holding_a_server() {
     }
     let (core, _dir) = setup();
     save(&core, 1, None, &spec("web", "sleep 300 & sleep 300")).unwrap();
-    start(&core, 1, "web", None, None).unwrap();
+    start(&core, 1, "web", None, None, None).unwrap();
     println!("group {}", pid(&core, "web"));
     std::thread::sleep(Duration::from_secs(60));
 }

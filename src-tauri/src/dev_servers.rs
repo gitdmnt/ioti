@@ -5,9 +5,10 @@
 //! a bot may also start a command of the moment under a name of its own, which the list shows the same way until
 //! the app quits. Each server runs `bash -c <command>` in its own process group, with stdout and stderr in one log
 //! file under the data dir (`dev-servers/<project id>/<name>.log`), rewritten at each start. Stopping signals the
-//! whole group (TERM, then KILL after [`GRACE`]). The app stops every server when it quits ([`stop_all`]), and a
-//! watcher in each group ([`watch`]) ends the group when the app ends without doing so (a second quit signal, a
-//! crash, KILL); nothing about the processes is saved, so none is taken back after a restart.
+//! whole group (TERM, then KILL after [`GRACE`]). The servers a task started stop and leave the list when its worktree
+//! goes ([`forget_task`]). The app stops every server when it quits ([`stop_all`]), and a watcher in each group
+//! ([`watch`]) ends the group when the app ends without doing so (a second quit signal, a crash, KILL); nothing about
+//! the processes is saved, so none is taken back after a restart.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
@@ -95,6 +96,8 @@ struct Live {
     signal: Option<i32>,
     started_at: i64,
     started_by: Option<i64>,
+    /// The task that started it: it stops and leaves the list when the task's worktree goes ([`forget_task`]).
+    task: Option<i64>,
     /// A stop was asked for: the end reads `Stopped`, not `Exited`.
     stopping: bool,
     /// The write end of the watcher's pipe ([`watch`]), held only to be closed when the app ends.
@@ -397,13 +400,15 @@ pub enum Started {
 
 /// Starts the server `name` of the project and returns once the process is there. `adhoc`: a command of the moment
 /// to start under that name, which no configured server may have; without it, the configured server, else the one
-/// of a command of the moment started before under that name. `by`: the bot that starts it (None = by hand).
+/// of a command of the moment started before under that name. `by`: the bot that starts it (None = by hand); `task`:
+/// the task it starts it in.
 pub fn start(
     core: &Arc<Core>,
     project_id: i64,
     name: &str,
     adhoc: Option<&Spec>,
     by: Option<i64>,
+    task: Option<i64>,
 ) -> anyhow::Result<Started> {
     let project = crate::projects::get(core, project_id)?;
     let name = name.trim();
@@ -487,6 +492,7 @@ pub fn start(
         signal: None,
         started_at: now_ms(),
         started_by: by,
+        task,
         stopping: false,
         _lifeline: lifeline,
     };
@@ -567,15 +573,19 @@ pub fn stop(core: &Core, project_id: i64, name: &str) -> bool {
     running
 }
 
-/// Stops the server when it runs and starts it again (blocks while it stops).
+/// Stops the server when it runs and starts it again (blocks while it stops). It stays the task's it was.
 pub fn restart(
     core: &Arc<Core>,
     project_id: i64,
     name: &str,
     by: Option<i64>,
 ) -> anyhow::Result<Server> {
+    let task = servers(core)
+        .lock()
+        .get(&(project_id, name.to_string()))
+        .and_then(|l| l.task);
     stop(core, project_id, name);
-    match start(core, project_id, name, None, by)? {
+    match start(core, project_id, name, None, by, task)? {
         Started::Started(s) | Started::Running(s) => Ok(s),
     }
 }
@@ -589,12 +599,21 @@ pub fn stop_all(core: &Core) {
 
 /// A project goes: its servers stop (in the background) and leave the list.
 pub fn forget_project(core: &Core, project_id: i64) {
+    forget(core, |(p, _), _| *p == project_id);
+}
+
+/// A task's worktree goes: the servers the task started stop (in the background) and leave the list.
+pub fn forget_task(core: &Core, task_id: i64) {
+    forget(core, |_, l| l.task == Some(task_id));
+}
+
+fn forget(core: &Core, which: impl Fn(&Key, &Live) -> bool) {
     let servers = servers(core);
     let keys: Vec<Key> = servers
         .lock()
-        .keys()
-        .filter(|(p, _)| *p == project_id)
-        .cloned()
+        .iter()
+        .filter(|(k, l)| which(k, l))
+        .map(|(k, _)| k.clone())
         .collect();
     if keys.is_empty() {
         return;

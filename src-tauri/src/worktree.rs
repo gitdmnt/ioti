@@ -792,6 +792,7 @@ fn remove(core: &Core, row: &Row, keep_branch: bool) -> anyhow::Result<()> {
 /// `remove` for a caller that holds the repo lock. The directory goes entirely, so nothing empty is left
 /// at the worktree's path.
 fn remove_locked(core: &Core, row: &Row, keep_branch: bool) -> anyhow::Result<()> {
+    crate::dev_servers::forget_task(core, row.task_id);
     let (repo, branch) = (row.repo(), row.branch());
     if let Some(path) = row.worktree.as_deref().map(Path::new)
         && path.exists()
@@ -1382,9 +1383,33 @@ pub(crate) mod tests {
         assert!(!tree.join("n.txt").exists());
         // Removed with commits on the branch: the branch stays and the next turn's worktree is made from it.
         sh(&tree, "git checkout -q a.txt");
+        // A server the task started goes with its worktree.
+        let server = crate::dev_servers::Spec {
+            name: String::new(),
+            command: "sleep 300".into(),
+            cwd: tree.to_string_lossy().into_owned(),
+            env: Default::default(),
+            port: None,
+        };
+        crate::dev_servers::start(&f.core, f.project.id, "web", Some(&server), None, Some(a))
+            .unwrap();
         remove(&f.core, &f.row(a), false).unwrap();
         let row = f.row(a);
         assert!(row.worktree.is_none() && !tree.exists());
+        for _ in 0..200 {
+            if crate::dev_servers::get(&f.core, f.project.id, "web")
+                .unwrap()
+                .is_none()
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(
+            crate::dev_servers::get(&f.core, f.project.id, "web")
+                .unwrap()
+                .is_none()
+        );
         assert!(git(f.main(), &["rev-parse", "--verify", &row.branch()]).is_ok());
         let back = ensure(&f.core, a).unwrap().unwrap();
         assert!(back.created);

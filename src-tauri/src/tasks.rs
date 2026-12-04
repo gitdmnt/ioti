@@ -1759,7 +1759,7 @@ fn task_tools(
             core: core.clone(),
             bot_id: bot.id,
             name,
-            in_task: true,
+            task: Some(task_id),
             task_project: project_id,
         }) as Arc<dyn Tool>
     }));

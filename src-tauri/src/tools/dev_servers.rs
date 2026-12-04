@@ -31,8 +31,9 @@ pub struct DevServers {
     pub core: Arc<Core>,
     pub bot_id: i64,
     pub name: &'static str,
-    /// Made for a task (sub-agent): its tools are the bot's tools even with `tools_tasks_only`.
-    pub in_task: bool,
+    /// The task it is made for (sub-agent): its tools are the bot's tools even with `tools_tasks_only`, and the
+    /// servers it starts are the task's.
+    pub task: Option<i64>,
     /// The task's project: a command it starts in this project runs in the task's directory (its worktree), with
     /// a relative `cwd` taken from there.
     pub task_project: Option<i64>,
@@ -155,7 +156,7 @@ impl DevServers {
     /// A command of the moment is a shell command: only for a bot whose conversation (or task) has `bash`.
     fn may_run_commands(&self) -> anyhow::Result<bool> {
         let bot = bots::get(&self.core, self.bot_id)?;
-        Ok((self.in_task || !bot.tools_tasks_only)
+        Ok((self.task.is_some() || !bot.tools_tasks_only)
             && (bot.tools.is_empty() || bot.tools.iter().any(|t| t == "bash")))
     }
 
@@ -218,6 +219,7 @@ impl DevServers {
                     &a.name,
                     adhoc.as_ref(),
                     Some(self.bot_id),
+                    self.task,
                 )
                 .map_err(fail)?;
                 let log = dev_servers::log_path(&self.core, p.id, a.name.trim());
@@ -442,7 +444,7 @@ mod tests {
                     core: core.clone(),
                     bot_id: 2,
                     name,
-                    in_task: true,
+                    task: Some(1),
                     task_project: Some(1),
                 }) as Arc<dyn Tool>
             })
