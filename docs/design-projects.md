@@ -445,7 +445,7 @@ rebase が衝突したら、ハーネスは `git rebase --abort` で戻し、同
 
 `pre_merge` のフックが失敗したときも同じ形で戻す。文面は「取り込みの前のフック <名前> が失敗した。<出力の末尾>。直して commit してからターンを終える」とする。
 
-衝突とフックの失敗を合わせて、2 回まで戻す。それでも取り込めなければ `merge_state` を `conflict` か `hook_failed` にし、引き渡しの文面にその旨を足す。ブランチと worktree は残る。
+衝突とフックの失敗を合わせて、2 回まで戻す。それでも取り込めなければ `merge_state` を `conflict` か `hook_failed` にし、引き渡しの文面にその旨を足す。ブランチは残る。worktree は手番の終わりに片付ける (5.6)。
 このとき報告に判断事項がなくても、メインエージェントへ system input として届くので、メインエージェントが次の手 (もう一度指示する、捨てる、ユーザーに聞く) を決める。
 戻している間は取り込みのロックを放す。ほかのタスクの取り込みを止めないためである。
 
@@ -453,8 +453,9 @@ rebase が衝突したら、ハーネスは `git rebase --abort` で戻し、同
 
 worktree を消す (`git worktree remove --force` と `git worktree prune`) のは次のときである。
 
-- タスクが `done` で、`merge_state` が `merged` か `none` で、そのタスクの未解決のキュー (`queued` か `taken`) がないとき。取り込みの直後か、最後の 1 件が解決されたときに消す。ブランチも消す (D12 の回答)。
-- タスクが `done` で `merge_state` が `pr_open` か `stacked` で、未解決のキューがないとき。PR は開いたままになりうるので、worktree だけ消してブランチは残す。再開や積み直しのときは、ブランチから作り直す。
+- タスクが `done` で、そのタスクの未解決のキュー (`queued` か `taken`) がなく、worktree に未コミットの変更がないとき。`merge_state` は問わない。手番の終わりの取り込みの直後、`task_merge` のあと、最後の 1 件が解決されたとき、起動時に消す。ブランチは、基点にない commit があるか、`merge_state` が `pr_open` か `stacked` なら残し、それ以外は消す (D12 の回答)。
+- `held`、`blocked`、`conflict`、`hook_failed` のタスクも、取り込みを待つ間 worktree を持ち続けない。取り込みを待つ commit はブランチにある。`task_merge` と再開は、worktree がなければブランチから作り直してから取り込む (5.4)。`task_merge` が作り直してから取り込み終えるまでは、片付けはそのタスクに触れない。2026-12 には、`pr` の取り込みが未実装で常に `blocked` になる project (survey) と、`held` のまま判断されないタスクの worktree が残り続け、合わせて 100 GB を超えた。
+- git が使えない中身 (`.git` だけが残ったもの、本体側の記録が消えたもの) は、未コミットの変更を持たないとみなす。`ensure` も同じものを消して作り直すからである。project のリポジトリそのものがなくなっていれば、ディレクトリを消して `worktree` を NULL にし、`branch` は残す。
 - タスクが `cancelled` か `failed` になってから 24 時間たったとき。未取り込みの commit があればブランチは残し、なければ消す。
 - `task_move` で別の project に移したとき。
 - 起動時に、どのタスクにも結び付いていない worktree が置き場にあれば消す。
@@ -841,7 +842,7 @@ role は Bot のロール表の名前である。`slow` は強くて深いモデ
 | D9 | `target` の扱い | APFS クローン。`cargo test`、clippy、Tauri のビルドでの確認を最初の段階に入れる | 5.7、10 章の V0 |
 | D10 | worktree の置き場 | `~/Library/Caches/<identifier>/wt` | 5.1 |
 | D11 | 上限 | なし。数と容量の表示と、個別の削除を作る | 5.6、6.2 |
-| D12 | worktree を消すタイミング | 取り込み済みで判断待ちがなくなったらすぐ | 5.6 |
+| D12 | worktree を消すタイミング | 手番を終えて判断待ちがなくなったらすぐ。取り込み済みかどうかは問わない (2026-12 に変更) | 5.6 |
 | D13 | 読むだけのタスク | `worktree: false` で本体を読む | 5.2 |
 | D14 | project の一覧の置き場 | 設定の中の節 | 6.2 |
 | D15 | GitHub 連携と PR | 今回作る。取り込み方の一つとして PR を選べる。既定は rebase と fast-forward。Issues は番号のひも付け | 8 章 |

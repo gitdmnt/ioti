@@ -802,6 +802,18 @@ fn remove_locked(core: &Core, row: &Row, keep_branch: bool) -> anyhow::Result<()
             tracing::warn!("task {} worktree clean-up: {e:#}", row.task_id);
         }
     }
+    if !repo.is_dir() {
+        // The project's repository is gone (moved or deleted): nothing to prune, and the branch lives in it,
+        // so the row keeps its name.
+        core.db.with(|c| {
+            c.execute(
+                "UPDATE tasks SET worktree = NULL WHERE id = ?1",
+                [row.task_id],
+            )?;
+            Ok(())
+        })?;
+        return Ok(());
+    }
     git(repo, &["worktree", "prune"])?;
     let exists = git(repo, &["rev-parse", "--verify", "--quiet", &branch]).is_ok();
     let gone = !exists
@@ -836,14 +848,45 @@ fn discard(core: &Core, path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Some(keep_branch) when the task is finished with its worktree (5.6).
+/// Tasks whose worktree `task_merge` is making again and integrating (`merging`), by app data dir and task
+/// id: the clean-up leaves them.
+static MERGING: LazyLock<Mutex<HashSet<(PathBuf, i64)>>> = LazyLock::new(Mutex::default);
+
+/// Keeps the clean-up (`settle`, `sweep_stale`) away from the task's worktree until it is dropped.
+pub struct Merging((PathBuf, i64));
+
+impl Drop for Merging {
+    fn drop(&mut self) {
+        MERGING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
+    }
+}
+
+/// `task_merge` holds it over `ensure` and `integrate` of a finished task.
+pub fn merging(core: &Core, task_id: i64) -> Merging {
+    let key = (core.data_dir.clone(), task_id);
+    MERGING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key.clone());
+    Merging(key)
+}
+
+fn is_merging(core: &Core, task_id: i64) -> bool {
+    MERGING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&(core.data_dir.clone(), task_id))
+}
+
+/// Some(keep_branch) when the task is finished with its worktree (5.6): `done`, no open queue entry, no
+/// `task_merge` under way, and no uncommitted change. How the integration stands does not matter: commits
+/// not integrated yet (`held`, `blocked`, `conflict`...) stay on the branch (`remove_locked` keeps a branch
+/// its base lacks commits of), and `task_merge` or the next turn makes the worktree again from it.
 fn finished_with(core: &Core, row: &Row) -> anyhow::Result<Option<bool>> {
-    let keep_branch = match row.merge_state.as_str() {
-        "merged" | "none" => false,
-        "pr_open" | "stacked" => true,
-        _ => return Ok(None),
-    };
-    if row.status != "done" || row.worktree.is_none() {
+    if row.status != "done" || row.worktree.is_none() || is_merging(core, row.task_id) {
         return Ok(None);
     }
     let open: i64 = core.db.with(|c| {
@@ -854,16 +897,24 @@ fn finished_with(core: &Core, row: &Row) -> anyhow::Result<Option<bool>> {
         )?)
     })?;
     // Uncommitted changes are work nobody else has: the worktree stays until the task commits or the user
-    // deletes it.
-    if open > 0 || row.tree().is_some_and(|t| is_dirty(&t).unwrap_or(true)) {
+    // deletes it. What git cannot read (a `.git` left alone, pruned bookkeeping) holds none: `ensure` would
+    // delete it too.
+    if open > 0
+        || row
+            .live_tree()
+            .is_some_and(|t| is_dirty(&t).unwrap_or(true))
+    {
         return Ok(None);
     }
-    Ok(Some(keep_branch))
+    Ok(Some(matches!(
+        row.merge_state.as_str(),
+        "pr_open" | "stacked"
+    )))
 }
 
-/// Removes the worktree of a task that is finished with it (5.6): `done`, integrated (or nothing to
-/// integrate, or waiting on a pull request: then the branch stays) and no open queue entry. Called after a
-/// turn's handover and when a queue entry closes. Returns whether it removed the worktree.
+/// Removes the worktree of a task that is finished with it (`finished_with`); the branch stays when it has
+/// commits its base lacks or waits on a pull request. Called after a turn's handover, after `task_merge`,
+/// when a queue entry closes and at app start. Returns whether it removed the worktree.
 pub fn settle(core: &Core, task_id: i64) -> anyhow::Result<bool> {
     let Some(first) = load(core, task_id)? else {
         return Ok(false);
@@ -985,7 +1036,8 @@ pub fn sweep_stale(core: &Core) -> anyhow::Result<()> {
             Some(row) => with_repo(row.repo(), || match load(core, id)? {
                 Some(now)
                     if now.project.id == row.project.id
-                        && matches!(now.status.as_str(), "cancelled" | "failed") =>
+                        && matches!(now.status.as_str(), "cancelled" | "failed")
+                        && !is_merging(core, id) =>
                 {
                     remove_locked(core, &now, false).map(|()| changed(core, &now))
                 }
@@ -1166,6 +1218,23 @@ pub(crate) mod tests {
                 .outcome
         }
 
+        /// What `task_merge` does: the worktree again from the branch, the integration, the clean-up.
+        async fn merge_again(&self, id: i64) -> Outcome {
+            let held = merging(&self.core, id);
+            ensure(&self.core, id).unwrap();
+            let outcome = self.integrate(id).await;
+            drop(held);
+            settle(&self.core, id).unwrap();
+            outcome
+        }
+
+        fn set(&self, id: i64, sql: &str) {
+            self.core
+                .db
+                .with(|c| Ok(c.execute(&format!("UPDATE tasks SET {sql} WHERE id = ?1"), [id])?))
+                .unwrap();
+        }
+
         fn log(&self, range: &str) -> Vec<String> {
             let out = git(self.main(), &["log", "--format=%s", range]).unwrap();
             out.lines().map(String::from).collect()
@@ -1266,8 +1335,16 @@ pub(crate) mod tests {
         );
         give_up(&f.core, b, "conflict").unwrap();
         assert_eq!(f.state(b), "conflict");
-        assert!(!settle(&f.core, b).unwrap());
-        // The task resolves it by itself (it rebased, so the recorded base is no longer under the branch).
+        // Done with its turn: the worktree goes, the branch keeps the commit.
+        assert!(settle(&f.core, b).unwrap() && !tree_b.exists());
+        assert_eq!(
+            f.log(&format!("main..{}", branch_name(b))),
+            ["README.md from-b"]
+        );
+        // Reopened, the task gets it back from the branch and resolves it by itself (it rebases, so the
+        // recorded base is no longer under the branch).
+        assert!(ensure(&f.core, b).unwrap().unwrap().created);
+        assert_eq!(read(&tree_b, "README.md"), "from-b");
         sh(
             &tree_b,
             "git rebase main >/dev/null 2>&1; echo both > README.md && git add -A && GIT_EDITOR=true git rebase --continue >/dev/null",
@@ -1299,19 +1376,22 @@ pub(crate) mod tests {
             ("blocked".into(), "mine".into())
         );
         assert_eq!(f.log("main"), ["init"]);
-        assert!(!settle(&f.core, a).unwrap());
+        // The worktree goes; the next try makes it again from the branch (`task_merge`).
+        assert!(settle(&f.core, a).unwrap() && !tree.exists());
         // Another branch checked out in the main checkout.
         sh(
             f.main(),
             "git checkout -q README.md && rm new.txt && git checkout -q -b side",
         );
-        let Outcome::Blocked(why) = f.integrate(a).await else {
+        let Outcome::Blocked(why) = f.merge_again(a).await else {
             panic!("not blocked")
         };
         assert!(why.contains("is on `side`, not on `main`"), "{why}");
+        assert!(!tree.exists());
         // Out of the way (the unrelated untracked file stays): the next try merges.
         sh(f.main(), "git checkout -q main");
-        assert!(merged(&f.integrate(a).await));
+        assert!(merged(&f.merge_again(a).await));
+        assert!(!tree.exists() && f.row(a).worktree.is_none());
         assert_eq!(
             (read(f.main(), "README.md"), read(f.main(), "unrelated.txt")),
             ("task".into(), "other".into())
@@ -1609,5 +1689,101 @@ pub(crate) mod tests {
         assert!(!tree_c.exists() && branch(c) && f.row(c).worktree.is_none());
         assert!(!orphan.exists() && foreign.exists() && tree_e.exists());
         assert!(f.row(e).worktree.is_some());
+    }
+
+    /// A finished task with one commit on its branch, held by its sub-agent.
+    async fn held(f: &Fix, file: &str) -> (i64, PathBuf) {
+        let (id, tree) = f.task("done");
+        commit(&tree, file, "x");
+        let r = integrate(&f.core, id, true).await.unwrap().unwrap();
+        assert_eq!(r.outcome, Outcome::Held);
+        (id, tree)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn finished_tasks_give_up_their_worktree_whatever_the_integration() {
+        let f = Fix::new();
+        let unmerged = |id: i64| f.log(&format!("main..{}", branch_name(id)));
+        // Held, and blocked because integrating by pull request is not there yet: the worktree goes, the
+        // branch keeps the commit.
+        let (h, tree_h) = held(&f, "h.txt").await;
+        let (p, tree_p) = f.task("done");
+        commit(&tree_p, "p.txt", "x");
+        f.set(p, "integrate = 'pr'");
+        assert!(matches!(f.integrate(p).await, Outcome::Blocked(_)));
+        for (id, tree) in [(h, &tree_h), (p, &tree_p)] {
+            assert!(settle(&f.core, id).unwrap() && !tree.exists());
+            assert!(f.row(id).worktree.is_none());
+            assert_eq!(unmerged(id).len(), 1);
+        }
+        // `task_merge` makes it again from the branch and merges; nothing stays behind.
+        assert!(merged(&f.merge_again(h).await));
+        assert_eq!(read(f.main(), "h.txt"), "x");
+        assert!(!tree_h.exists() && f.row(h).worktree.is_none());
+        // Still by pull request: blocked again, and the worktree does not stay either.
+        assert!(matches!(f.merge_again(p).await, Outcome::Blocked(_)));
+        assert!(!tree_p.exists() && f.row(p).worktree.is_none());
+        // Reopened, the next turn works on the branch's commit.
+        f.set(p, "status = 'queued'");
+        assert!(ensure(&f.core, p).unwrap().unwrap().created);
+        assert_eq!(read(&tree_p, "p.txt"), "x");
+        f.set(p, "status = 'done', integrate = 'local'");
+        assert!(merged(&f.merge_again(p).await));
+        assert!(!tree_p.exists());
+
+        // While `task_merge` holds a task, the clean-up leaves its worktree alone.
+        let (m, tree_m) = f.task("done");
+        let merging_m = merging(&f.core, m);
+        assert!(!settle(&f.core, m).unwrap() && tree_m.exists());
+        drop(merging_m);
+        assert!(settle(&f.core, m).unwrap() && !tree_m.exists());
+
+        // Deleted by hand (2026-12): the row names a directory that is gone. `task_get`'s diff reads the
+        // branch, and `task_merge` makes the worktree again.
+        let (g, tree_g) = held(&f, "g.txt").await;
+        std::fs::remove_dir_all(&tree_g).unwrap();
+        git(f.main(), &["worktree", "prune"]).unwrap();
+        assert_eq!(diff(&f.core, g).unwrap().unwrap().ahead, 1);
+        assert!(merged(&f.merge_again(g).await));
+        assert!(!tree_g.exists() && f.row(g).worktree.is_none());
+        // The same, cleared at app start: the row lets go of the path, the branch stays.
+        let (s, tree_s) = held(&f, "s.txt").await;
+        std::fs::remove_dir_all(&tree_s).unwrap();
+        // Remnants git cannot use: a `.git` file alone, and a worktree whose bookkeeping is gone (its loose
+        // file is no uncommitted work: `ensure` would delete it too).
+        let (k, tree_k) = held(&f, "k.txt").await;
+        std::fs::remove_dir_all(&tree_k).unwrap();
+        std::fs::create_dir_all(&tree_k).unwrap();
+        std::fs::write(tree_k.join(".git"), "gitdir: /nonexistent/worktrees/k\n").unwrap();
+        let (u, tree_u) = held(&f, "u.txt").await;
+        sh(&tree_u, "echo loose > loose.txt");
+        let admin = git(&tree_u, &["rev-parse", "--absolute-git-dir"]).unwrap();
+        std::fs::remove_dir_all(admin).unwrap();
+        sweep(&f.core).unwrap();
+        for (id, tree) in [(s, &tree_s), (k, &tree_k), (u, &tree_u)] {
+            assert!(!tree.exists() && f.row(id).worktree.is_none(), "{id}");
+            assert_eq!(unmerged(id).len(), 1);
+        }
+        assert_eq!(
+            git(f.main(), &["worktree", "list"])
+                .unwrap()
+                .lines()
+                .count(),
+            1
+        );
+        assert!(merged(&f.merge_again(u).await));
+        assert_eq!(read(f.main(), "u.txt"), "x");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn worktree_of_a_project_whose_repository_is_gone_is_cleared() {
+        let f = Fix::new();
+        let (a, tree) = held(&f, "a.txt").await;
+        let away = f.main().with_extension("away");
+        std::fs::rename(f.main(), &away).unwrap();
+        let removed = settle(&f.core, a);
+        std::fs::rename(&away, f.main()).unwrap();
+        assert!(removed.unwrap() && !tree.exists() && f.row(a).worktree.is_none());
+        assert_eq!(f.log(&format!("main..{}", branch_name(a))).len(), 1);
     }
 }

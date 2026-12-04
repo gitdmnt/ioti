@@ -951,8 +951,10 @@ pub(crate) async fn merge(
         t.worktree.is_some() || t.branch.is_some(),
         "task #{id} has no branch left, so it has nothing to merge"
     );
-    // A worktree removed with its branch kept (a stale task's) is made again from the branch.
+    // A finished task's worktree is removed with its branch kept (`worktree::settle`): it is made again from
+    // the branch, and the clean-up leaves it alone until the integration has ended.
     // ponytail: that clones `target` again just to rebase; a rebase without a worktree would do.
+    let merging = worktree::merging(core, id);
     {
         let core = core.clone();
         tokio::task::spawn_blocking(move || worktree::ensure(&core, id)).await??;
@@ -971,6 +973,7 @@ pub(crate) async fn merge(
         },
         None => anyhow::bail!("task #{id} has no worktree"),
     };
+    drop(merging);
     if let Err(e) = worktree::settle(core, id) {
         tracing::warn!("task {id} worktree clean-up: {e:#}");
     }
@@ -1952,7 +1955,7 @@ fn describe(core: &Core, id: i64, r: worktree::Integration, sent_back: Option<us
         ),
     };
     let (branch, default) = (&r.branch, &r.default_branch);
-    let kept = format!("Branch `{branch}` and its worktree are kept");
+    let kept = format!("Branch `{branch}` is kept");
     let give_up = |state: &str| {
         if let Err(e) = worktree::give_up(core, id, state) {
             tracing::warn!("task {id} merge state: {e:#}");
@@ -3348,16 +3351,23 @@ for line in sys.stdin:
         assert!(
             report.contains(
                 "Not merged: rebasing onto `main` still conflicts after 2 retries (README.md)."
-            ) && report.contains(&format!("Branch `{branch}` and its worktree are kept")),
+            ) && report.contains(&format!("Branch `{branch}` is kept")),
             "{report}"
         );
+        // The turn is over: the worktree goes, the branch keeps the commit for task_merge or the next turn.
+        eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
         let t = get(&core, t.id).unwrap();
         assert_eq!(
-            (t.status.as_str(), t.merge_state.as_str()),
-            ("done", "conflict")
+            (
+                t.status.as_str(),
+                t.merge_state.as_str(),
+                t.branch.as_deref()
+            ),
+            ("done", "conflict", Some(branch.as_str()))
         );
-        assert!(tree.exists());
+        assert!(!tree.exists());
         assert_eq!(git(main, &["log", "--format=%s", "main"]), "main\ninit");
+        assert_eq!(git(main, &["log", "--format=%s", &branch]), "task\ninit");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -3559,9 +3569,13 @@ for line in sys.stdin:
         );
         assert!(!main.join("a.txt").exists());
         assert_eq!(git(&main, &["log", "--format=%s", &branch]), "a\ninit");
-        // Held: the worktree stays for the next turn.
-        let tree = t.worktree.unwrap();
-        assert!(std::path::Path::new(&tree).join("a.txt").exists());
+        // Held: the worktree goes once the turn has ended; the branch keeps the commit.
+        eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
+        assert_eq!(get(&core, t.id).unwrap().branch, Some(branch.clone()));
+        let tree = worktree::path_for(&core, project.id, t.id)
+            .display()
+            .to_string();
+        assert!(!std::path::Path::new(&tree).exists());
 
         let seen = llm.seen.lock().unwrap();
         // The prompt names the worktree, the branch and the rules.
@@ -3590,6 +3604,91 @@ for line in sys.stdin:
             )),
             "{results}"
         );
+    }
+
+    /// A finished task whose row names a worktree that is gone (deleted by hand, 2026-12): `task_get`, the
+    /// card's 「破棄」, `task_merge` and a reopening all work, and nothing is left on disk afterwards.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn finished_task_with_its_worktree_deleted_by_hand() {
+        let (core, llm, _dir) = testutil::core(
+            vec![
+                bash("c1", "echo one > a.txt && git add -A && git commit -qm one"),
+                ScriptedLlm::text("Done"),
+                ScriptedLlm::tool_call(
+                    "report",
+                    "task_report",
+                    json!({"outcome": "held", "decisions": [], "hold_merge": true}),
+                ),
+                ScriptedLlm::text("Reported."),
+                ScriptedLlm::text("Relayed"),
+                ScriptedLlm::text(NOOP),
+                // Reopened: works in the worktree made again from the branch.
+                bash("c2", "echo two > b.txt && git add -A && git commit -qm two"),
+                ScriptedLlm::text("Edited"),
+                filed("edited b.txt"),
+                ScriptedLlm::text("Reported."),
+                ScriptedLlm::text("Relayed"),
+                ScriptedLlm::text(NOOP),
+            ],
+            200_000,
+        );
+        let bot = new_bot(&core);
+        let (repo, t) = project_task(&core, &bot);
+        let main = repo.path();
+        let tree = worktree::path_for(&core, t.project_id.unwrap(), t.id);
+        let gone = |core: &Core| {
+            core.db
+                .with(|c| {
+                    c.execute(
+                        "UPDATE tasks SET worktree = ?2 WHERE id = ?1",
+                        params![t.id, tree.to_string_lossy()],
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+        };
+        // Held: the turn's end removes the worktree, the branch keeps the commit.
+        eventually(|| bot_inputs(&core, &bot).len() == 1).await;
+        eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 6).await;
+        assert!(!tree.exists());
+        gone(&core);
+
+        let (out, err) = call_tool(&core, &bot, "task_get", json!({"id": t.id})).await;
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert!(
+            !err && v["worktree_state"] == "missing" && v["diff"]["ahead"] == 1,
+            "{out}"
+        );
+
+        // The user's 「破棄」 on a card of the task: closes it, and the row lets go of the path.
+        let entry = core
+            .db
+            .with(|c| {
+                c.execute(
+                    "INSERT INTO task_reports(bot_id, task_id, kind, body, raw, created_at, updated_at)
+                     VALUES (?1, ?2, 'report', '{}', '', 1, 1)",
+                    params![bot.id, t.id],
+                )?;
+                Ok(c.last_insert_rowid())
+            })
+            .unwrap();
+        reports::dismiss(&core, None, entry).unwrap();
+        assert!(get(&core, t.id).unwrap().worktree.is_none() && !tree.exists());
+        gone(&core);
+
+        let (out, err) = call_tool(&core, &bot, "task_merge", json!({"id": t.id})).await;
+        assert!(!err && out.contains("Merged into `main`: "), "{out}");
+        assert_eq!(git(main, &["log", "--format=%s", "main"]), "one\ninit");
+        let after = get(&core, t.id).unwrap();
+        assert!(after.worktree.is_none() && after.branch.is_none() && !tree.exists());
+
+        gone(&core);
+        send_as(&core, t.id, "also add b.txt".into(), false).unwrap();
+        eventually(|| llm.seen.lock().unwrap().len() == 12).await;
+        eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
+        assert_eq!(git(main, &["log", "--format=%s", "main"]), "two\none\ninit");
+        assert!(!tree.exists());
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -3849,9 +3948,10 @@ for line in sys.stdin:
         assert!(!err, "{out}");
         eventually(|| bot_inputs(&core, &bot).len() == 1).await;
         eventually(|| llm.seen.lock().unwrap().len() == 6).await;
+        // Held: the worktree goes with the turn, and `task_get` reads the branch.
+        eventually(|| get(&core, 1).unwrap().worktree.is_none()).await;
         let t = get(&core, 1).unwrap();
         assert_eq!(t.merge_state, "held");
-        let tree = PathBuf::from(t.worktree.clone().unwrap());
 
         let (out, err) = call_tool(&core, &bot, "task_get", json!({"id": 1})).await;
         assert!(!err, "{out}");
@@ -3860,7 +3960,7 @@ for line in sys.stdin:
         assert_eq!(v["project"]["default_branch"], "main");
         assert_eq!(v["branch"], "harness/task-1");
         assert_eq!(v["merge_state"], "held");
-        assert_eq!(v["worktree"], tree.to_str().unwrap());
+        assert_eq!(v["worktree_state"], "none");
         assert_eq!(
             (v["diff"]["ahead"].as_u64(), v["diff"]["behind"].as_u64()),
             (Some(1), Some(0))
@@ -3873,7 +3973,9 @@ for line in sys.stdin:
             "{out}"
         );
 
-        // Uncommitted changes, then unmerged commits, keep it where it is.
+        // Made again from the branch (as a reopened turn does): uncommitted changes, then unmerged commits,
+        // keep it where it is.
+        let tree = worktree::ensure(&core, 1).unwrap().unwrap().path;
         std::fs::write(tree.join("scratch.txt"), "wip").unwrap();
         let (out, err) = call_tool(
             &core,
