@@ -5,15 +5,16 @@
 //! a bot may also start a command of the moment under a name of its own, which the list shows the same way until
 //! the app quits. Each server runs `bash -c <command>` in its own process group, with stdout and stderr in one log
 //! file under the data dir (`dev-servers/<project id>/<name>.log`), rewritten at each start. Stopping signals the
-//! whole group (TERM, then KILL after [`GRACE`]). The app stops every server when it quits ([`stop_all`]); nothing
-//! about the processes is saved, so none is taken back after a restart.
+//! whole group (TERM, then KILL after [`GRACE`]). The app stops every server when it quits ([`stop_all`]), and a
+//! watcher in each group ([`watch`]) ends the group when the app ends without doing so (a second quit signal, a
+//! crash, KILL); nothing about the processes is saved, so none is taken back after a restart.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -96,6 +97,8 @@ struct Live {
     started_by: Option<i64>,
     /// A stop was asked for: the end reads `Stopped`, not `Exited`.
     stopping: bool,
+    /// The write end of the watcher's pipe ([`watch`]), held only to be closed when the app ends.
+    _lifeline: ChildStdin,
 }
 
 /// The servers started since the app started, in `Core::state`.
@@ -465,6 +468,15 @@ pub fn start(
         .spawn()
         .context("starting bash")?;
     let pid = child.id();
+    let mut watcher = match watch(pid) {
+        Ok(w) => w,
+        Err(e) => {
+            signal_group(pid, libc::SIGKILL);
+            let _ = child.wait();
+            return Err(e);
+        }
+    };
+    let lifeline = watcher.stdin.take().expect("piped");
     let run = servers.runs.fetch_add(1, Ordering::Relaxed) + 1;
     let l = Live {
         spec: spec.clone(),
@@ -476,6 +488,7 @@ pub fn start(
         started_at: now_ms(),
         started_by: by,
         stopping: false,
+        _lifeline: lifeline,
     };
     let shown = server(project_id, config_id, spec, Some(&l));
     live.insert(key.clone(), l);
@@ -483,15 +496,36 @@ pub fn start(
     let (weak, held) = (Arc::downgrade(core), servers.clone());
     std::thread::Builder::new()
         .name(format!("dev-server {pid}"))
-        .spawn(move || wait(child.wait(), weak, held, key, run, pid))
+        .spawn(move || wait(child.wait(), watcher, weak, held, key, run, pid))
         .context("starting the waiter thread")?;
     changed(core, project_id);
     Ok(Started::Started(shown))
 }
 
-/// The end of a server's process: what is left of its group goes too, and the list says how it ended.
+/// Starts the watcher of the server whose group is `pgid`: a process in that group that reads a pipe whose write end
+/// only the app holds (`Live::_lifeline`, closed on exec in every other child). When the app ends in any way, the pipe
+/// closes and the watcher ends the group as [`Servers::stop`] would. It ignores TERM, so a stop leaves it to the
+/// waiter's KILL.
+fn watch(pgid: u32) -> anyhow::Result<Child> {
+    Command::new("/bin/sh")
+        .arg("-c")
+        .arg(format!(
+            "trap '' TERM INT HUP; /bin/cat >/dev/null; kill -TERM 0; /bin/sleep {}; kill -KILL 0",
+            GRACE.as_secs()
+        ))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(pgid as i32)
+        .spawn()
+        .context("starting the server's watcher")
+}
+
+/// The end of a server's process: what is left of its group goes too (its watcher with it), and the list says how it
+/// ended.
 fn wait(
     status: std::io::Result<std::process::ExitStatus>,
+    mut watcher: Child,
     core: Weak<Core>,
     servers: Arc<Servers>,
     key: Key,
@@ -499,6 +533,7 @@ fn wait(
     pid: u32,
 ) {
     signal_group(pid, libc::SIGKILL);
+    let _ = watcher.wait();
     {
         let mut live = servers.lock();
         let Some(l) = live.get_mut(&key).filter(|l| l.run == run) else {

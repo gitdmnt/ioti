@@ -42,5 +42,13 @@ Bun.serve({
   },
 });
 
-for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => void stop().then(() => process.exit(0)));
+// Ctrl-C reaches this runner twice (from the terminal and forwarded by `bun run dev:manual`): stop once, or the app
+// gets a second INT and ends at once instead of quitting.
+let quitting = false;
+for (const sig of ["SIGINT", "SIGTERM"] as const)
+  process.on(sig, () => {
+    if (quitting) return;
+    quitting = true;
+    void stop().then(() => process.exit(0));
+  });
 start();

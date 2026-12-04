@@ -249,3 +249,44 @@ fn stop_all_ends_every_group() {
             .all(|s| s.status == Status::Stopped)
     );
 }
+
+/// Run by `a_group_ends_when_the_app_is_killed` as the app: starts a server whose command leaves children in its
+/// group, prints the group and waits to be killed.
+#[test]
+#[ignore = "run by a_group_ends_when_the_app_is_killed"]
+fn app_holding_a_server() {
+    if std::env::var_os("DEV_SERVERS_TEST_APP").is_none() {
+        return;
+    }
+    let (core, _dir) = setup();
+    save(&core, 1, None, &spec("web", "sleep 300 & sleep 300")).unwrap();
+    start(&core, 1, "web", None, None).unwrap();
+    println!("group {}", pid(&core, "web"));
+    std::thread::sleep(Duration::from_secs(60));
+}
+
+#[test]
+fn a_group_ends_when_the_app_is_killed() {
+    use std::io::{BufRead, BufReader};
+    let mut app = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "dev_servers::tests::app_holding_a_server",
+            "--exact",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("DEV_SERVERS_TEST_APP", "1")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let group: u32 = BufReader::new(app.stdout.take().unwrap())
+        .lines()
+        .map_while(Result::ok)
+        .find_map(|l| l.strip_prefix("group ").map(|p| p.parse().unwrap()))
+        .expect("the app's server");
+    assert!(group_alive(group));
+    // No quit, no `stop_all`: only the watcher can end the group.
+    app.kill().unwrap();
+    app.wait().unwrap();
+    until("the group to go", || !group_alive(group));
+}

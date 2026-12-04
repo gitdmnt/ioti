@@ -203,7 +203,7 @@ fn start_core(core: Arc<Core>) {
 
 /// INT, TERM and HUP (`bun run reload rust` sends INT to the dev runner's group) quit the app as the menu does, so
 /// `RunEvent::Exit` stops the development servers, which run in process groups of their own and get no signal. A second
-/// signal ends the process at once.
+/// signal ends the process at once; the servers' watchers then end their groups (`dev_servers::watch`).
 fn quit_on_signals(app: tauri::AppHandle) {
     use tokio::signal::unix::{SignalKind, signal};
     tauri::async_runtime::spawn(async move {
