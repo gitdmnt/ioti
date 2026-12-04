@@ -2042,7 +2042,8 @@ fn describe(core: &Core, id: i64, r: worktree::Integration, sent_back: Option<us
             line.push(' ');
         }
         line.push_str(
-            "Uncommitted changes are left in the task's worktree (only commits are merged).",
+            "Uncommitted changes in the task's worktree were not merged (only commits are); they are \
+             deleted with the worktree once the task is finished.",
         );
     }
     match out_of_scope {

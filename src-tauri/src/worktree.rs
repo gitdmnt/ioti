@@ -536,7 +536,7 @@ pub enum Outcome {
 #[derive(Debug)]
 pub struct Integration {
     pub outcome: Outcome,
-    /// Uncommitted changes are left in the worktree (only commits are integrated).
+    /// The worktree has uncommitted changes (only commits are integrated).
     pub dirty: bool,
     /// Files the branch changes outside the task's scope that did not hold it: the scope check is off.
     pub unchecked: Vec<Change>,
@@ -881,10 +881,11 @@ fn is_merging(core: &Core, task_id: i64) -> bool {
         .contains(&(core.data_dir.clone(), task_id))
 }
 
-/// Some(keep_branch) when the task is finished with its worktree (5.6): `done`, no open queue entry, no
-/// `task_merge` under way, and no uncommitted change. How the integration stands does not matter: commits
-/// not integrated yet (`held`, `blocked`, `conflict`...) stay on the branch (`remove_locked` keeps a branch
-/// its base lacks commits of), and `task_merge` or the next turn makes the worktree again from it.
+/// Some(keep_branch) when the task is finished with its worktree (5.6): `done`, no open queue entry and no
+/// `task_merge` under way. How the integration stands does not matter: commits not integrated yet (`held`,
+/// `blocked`, `conflict`...) stay on the branch (`remove_locked` keeps a branch its base lacks commits of),
+/// and `task_merge` or the next turn makes the worktree again from it. Uncommitted changes go with the
+/// worktree (D12).
 fn finished_with(core: &Core, row: &Row) -> anyhow::Result<Option<bool>> {
     if row.status != "done" || row.worktree.is_none() || is_merging(core, row.task_id) {
         return Ok(None);
@@ -896,14 +897,7 @@ fn finished_with(core: &Core, row: &Row) -> anyhow::Result<Option<bool>> {
             |r| r.get(0),
         )?)
     })?;
-    // Uncommitted changes are work nobody else has: the worktree stays until the task commits or the user
-    // deletes it. What git cannot read (a `.git` left alone, pruned bookkeeping) holds none: `ensure` would
-    // delete it too.
-    if open > 0
-        || row
-            .live_tree()
-            .is_some_and(|t| is_dirty(&t).unwrap_or(true))
-    {
+    if open > 0 {
         return Ok(None);
     }
     Ok(Some(matches!(
@@ -1410,11 +1404,11 @@ pub(crate) mod tests {
             (f.state(a), f.log("main")),
             ("held".into(), vec!["init".to_owned()])
         );
-        assert!(!settle(&f.core, a).unwrap() && tree.exists());
-        // A later turn without the hold merges; the uncommitted file is reported and stays.
+        // A later turn without the hold merges; the uncommitted file is reported and goes with the worktree.
         let r = integrate(&f.core, a, false).await.unwrap().unwrap();
         assert!(merged(&r.outcome) && r.dirty);
         assert!(!f.main().join("wip.txt").exists());
+        assert!(settle(&f.core, a).unwrap() && !tree.exists());
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1653,14 +1647,12 @@ pub(crate) mod tests {
             1
         );
 
-        // Still running, or uncommitted changes: kept.
+        // Still running: kept.
         let (b, tree_b) = f.task("working");
         assert!(!settle(&f.core, b).unwrap());
+        // Done with nothing to integrate: removed with its branch, uncommitted changes and all.
         set(b, "status = 'done'");
-        sh(&tree_b, "echo wip > wip.txt");
-        assert!(!settle(&f.core, b).unwrap() && tree_b.exists());
-        // Nothing to integrate and clean: removed with its branch.
-        sh(&tree_b, "rm wip.txt");
+        sh(&tree_b, "echo wip > wip.txt && echo more >> README.md");
         assert!(settle(&f.core, b).unwrap() && !tree_b.exists() && !branch(b));
         // Waiting on a pull request: the worktree goes, the branch stays.
         let (p, tree_p) = f.task("done");

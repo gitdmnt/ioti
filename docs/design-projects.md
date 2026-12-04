@@ -392,7 +392,7 @@ project を持つタスクのプレフィックスに、次の内容を足す (�
 git の管理情報を書き換える短い操作 (worktree の作成と削除、fast-forward) は、これとは別のリポジトリごとのロックで守る。worktree の作成が取り込みに待たされないようにするためである。
 
 1. `hold_merge` が true なら `merge_state` を `held` にして終わる。
-2. worktree に未コミットの変更があれば、取り込みは commit 済みの分だけで進め、引き渡しの文面に「未コミットの変更が worktree に残っている」と足す。ハーネスが勝手に commit することはしない。
+2. worktree に未コミットの変更があれば、取り込みは commit 済みの分だけで進め、引き渡しの文面に「未コミットの変更は取り込まれず、タスクが終われば worktree ごと消える」と足す。ハーネスが勝手に commit することはしない。
 3. ブランチが基点より進んでいなければ `none` で終わる。前に取り込んだことがあれば `merged` のままにする。どちらも「取り込むものが残っていない」の意味で、`merge_state` は毎回ブランチの実際の状態から決め直す。片付けのあとで再開してブランチを既定ブランチから作り直したときも、特別に戻す処理はいらない。新しい commit があれば、次のターンの終わりに `pending` から通常どおり取り込む。
 4. 取り込みのロックを取る。
 5. worktree で `git rebase --onto <基点> <base_sha>` を行う。衝突したら 5.5 へ。`--onto` と `base_sha` を使うのは、基点の側が rebase や squash で書き換わっていても、自分の commit だけを載せ替えるためである。
@@ -453,9 +453,9 @@ rebase が衝突したら、ハーネスは `git rebase --abort` で戻し、同
 
 worktree を消す (`git worktree remove --force` と `git worktree prune`) のは次のときである。
 
-- タスクが `done` で、そのタスクの未解決のキュー (`queued` か `taken`) がなく、worktree に未コミットの変更がないとき。`merge_state` は問わない。手番の終わりの取り込みの直後、`task_merge` のあと、最後の 1 件が解決されたとき、起動時に消す。ブランチは、基点にない commit があるか、`merge_state` が `pr_open` か `stacked` なら残し、それ以外は消す (D12 の回答)。
+- タスクが `done` で、そのタスクの未解決のキュー (`queued` か `taken`) がないとき。`merge_state` も未コミットの変更の有無も問わない。未コミットの変更は worktree ごと消える。手番の終わりの取り込みの直後、`task_merge` のあと、最後の 1 件が解決されたとき、起動時に消す。ブランチは、基点にない commit があるか、`merge_state` が `pr_open` か `stacked` なら残し、それ以外は消す (D12 の回答)。
 - `held`、`blocked`、`conflict`、`hook_failed` のタスクも、取り込みを待つ間 worktree を持ち続けない。取り込みを待つ commit はブランチにある。`task_merge` と再開は、worktree がなければブランチから作り直してから取り込む (5.4)。`task_merge` が作り直してから取り込み終えるまでは、片付けはそのタスクに触れない。2026-12 には、`pr` の取り込みが未実装で常に `blocked` になる project (survey) と、`held` のまま判断されないタスクの worktree が残り続け、合わせて 100 GB を超えた。
-- git が使えない中身 (`.git` だけが残ったもの、本体側の記録が消えたもの) は、未コミットの変更を持たないとみなす。`ensure` も同じものを消して作り直すからである。project のリポジトリそのものがなくなっていれば、ディレクトリを消して `worktree` を NULL にし、`branch` は残す。
+- git が使えない中身 (`.git` だけが残ったもの、本体側の記録が消えたもの) も同じく消す。project のリポジトリそのものがなくなっていれば、ディレクトリを消して `worktree` を NULL にし、`branch` は残す。
 - タスクが `cancelled` か `failed` になってから 24 時間たったとき。未取り込みの commit があればブランチは残し、なければ消す。
 - `task_move` で別の project に移したとき。
 - 起動時に、どのタスクにも結び付いていない worktree が置き場にあれば消す。
@@ -842,7 +842,7 @@ role は Bot のロール表の名前である。`slow` は強くて深いモデ
 | D9 | `target` の扱い | APFS クローン。`cargo test`、clippy、Tauri のビルドでの確認を最初の段階に入れる | 5.7、10 章の V0 |
 | D10 | worktree の置き場 | `~/Library/Caches/<identifier>/wt` | 5.1 |
 | D11 | 上限 | なし。数と容量の表示と、個別の削除を作る | 5.6、6.2 |
-| D12 | worktree を消すタイミング | 手番を終えて判断待ちがなくなったらすぐ。取り込み済みかどうかは問わない (2026-12 に変更) | 5.6 |
+| D12 | worktree を消すタイミング | 手番を終えて判断待ちがなくなったらすぐ。取り込み済みかどうかも、未コミットの変更があるかどうかも問わない (2026-12 に変更) | 5.6 |
 | D13 | 読むだけのタスク | `worktree: false` で本体を読む | 5.2 |
 | D14 | project の一覧の置き場 | 設定の中の節 | 6.2 |
 | D15 | GitHub 連携と PR | 今回作る。取り込み方の一つとして PR を選べる。既定は rebase と fast-forward。Issues は番号のひも付け | 8 章 |
