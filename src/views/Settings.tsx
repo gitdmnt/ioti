@@ -381,12 +381,45 @@ function Sandbox() {
   );
 }
 
+type CommandLimit = { name: string; limit: number };
+
+/** The commands agents run at most `limit` at a time (build_env.rs); a name the backend rejects puts the list back. */
+function CommandLimits() {
+  const [limits, save] = useSetting<CommandLimit[]>("command_limits", [{ name: "cargo", limit: 1 }]);
+  const [name, setName] = useState("");
+  const [limit, setLimit] = useState(1);
+  const put = (i: number, patch: Partial<CommandLimit>) => save(limits.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const index = (l: CommandLimit) => limits.indexOf(l);
+  return (
+    <div className="card form">
+      <h4>{t.settings.commandLimits}</h4>
+      <Table rows={limits} empty={t.settings.noCommandLimits} cols={[
+        { h: t.settings.commandName, f: (l) => <CommitInput aria-label={t.settings.commandName} value={l.name} parse={required} onCommit={(name) => put(index(l), { name })} /> },
+        { h: t.settings.commandLimit, f: (l) => <CommitInput aria-label={t.settings.commandLimit} type="number" min={1} step={1} value={l.limit} parse={whole(1)} onCommit={(limit) => put(index(l), { limit })} /> },
+        { h: "", f: (l) => <button className="ghost small" aria-label={t.settings.removeCommandLimit(l.name)} title={t.common.delete} onClick={() => save(limits.filter((x) => x !== l))}><Icon name="trash" /></button> },
+      ]} />
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save([...limits, { name: name.trim(), limit }]);
+          setName("");
+          setLimit(1);
+        }}
+      >
+        <input className="grow" placeholder={t.settings.commandName} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+        <CommitInput aria-label={t.settings.commandLimit} type="number" min={1} step={1} value={limit} parse={whole(1)} onCommit={setLimit} />
+        <button type="submit" disabled={!name.trim()}><Icon name="plus" /> {t.common.add}</button>
+      </form>
+    </div>
+  );
+}
+
 function BudgetsTasks() {
   const [daily, saveDaily] = useSetting<number | null>("budget_daily_usd", null);
   const [monthly, saveMonthly] = useSetting<number | null>("budget_monthly_usd", null);
   const [maxTasks, saveMaxTasks] = useSetting<number>("max_concurrent_tasks", 4);
   const [scopeCheck, saveScopeCheck] = useSetting<boolean>("scope_check", false);
-  const [serial, saveSerial] = useSetting<string[]>("serial_commands", ["cargo"]);
   const [letters, saveLetters] = useSetting<number>("letter_chain_max", 10);
   const [forgetModel, saveForgetModel] = useSetting<string | null>("forget_model", null);
   return (
@@ -403,10 +436,10 @@ function BudgetsTasks() {
         <h4>{t.settings.tasks}</h4>
         <div className="row">
           <label>{t.settings.maxTasks}<CommitInput type="number" min={1} step={1} value={maxTasks} parse={whole(1)} onCommit={saveMaxTasks} /></label>
-          <label className="grow">{t.settings.serialCommands}<CommitInput value={serial} format={(names) => names.join(", ")} parse={(text) => text.split(/[\s,]+/).filter(Boolean)} onCommit={saveSerial} /></label>
         </div>
         <label className="check"><input type="checkbox" checked={scopeCheck} onChange={(e) => saveScopeCheck(e.target.checked)} /> {t.settings.scopeCheck}</label>
       </div>
+      <CommandLimits />
       <div className="card form">
         <h4>{t.settings.letters}</h4>
         <div className="row">

@@ -19,8 +19,9 @@ const KEYS: &[&str] = &[
     "scope_check",
     // CoreProjects rustc processes of all tasks' builds together (unset = cores - 2), see build_env::JOBS_KEY
     "build_jobs",
-    // CoreProjects commands agents run one at a time (list of names, default ["cargo"]), see build_env::SERIAL_KEY
-    "serial_commands",
+    // CoreProjects commands agents run at most so many at a time (list of {name, limit}, default cargo 1), see
+    // build_env::LIMITS_KEY
+    "command_limits",
     // CoreBots memory budget (estimated tokens), see memory::BUDGET_KEYS
     "memory_budget_total",
     "memory_budget_pinned",
@@ -65,11 +66,23 @@ fn check(key: &str) -> anyhow::Result<()> {
 
 /// Rejects values the core would silently ignore (it falls back to the host when `sandbox` does not parse).
 fn validate(key: &str, value: &Value) -> anyhow::Result<()> {
-    if key == crate::build_env::SERIAL_KEY {
-        let names: Vec<String> = serde_json::from_value(value.clone())
-            .map_err(|e| anyhow::anyhow!("serial commands must be a list of names: {e}"))?;
-        if let Some(bad) = names.iter().find(|n| !crate::build_env::valid_name(n)) {
-            anyhow::bail!("{bad:?} is not a command name (letters, digits and ._+- only)");
+    if key == crate::build_env::LIMITS_KEY {
+        let limits: Vec<crate::build_env::CommandLimit> = serde_json::from_value(value.clone())
+            .map_err(|e| {
+                anyhow::anyhow!("command limits must be a list of names and limits: {e}")
+            })?;
+        for (i, l) in limits.iter().enumerate() {
+            anyhow::ensure!(
+                crate::build_env::valid_name(&l.name),
+                "{:?} is not a command name (letters, digits and ._+- only)",
+                l.name
+            );
+            anyhow::ensure!(l.limit >= 1, "the limit of {} must be 1 or more", l.name);
+            anyhow::ensure!(
+                !limits[..i].iter().any(|o| o.name == l.name),
+                "{} is listed twice",
+                l.name
+            );
         }
         return Ok(());
     }
@@ -123,8 +136,8 @@ pub fn settings_set(
     if key == crate::build_env::JOBS_KEY {
         crate::build_env::apply(&state.core);
     }
-    if key == crate::build_env::SERIAL_KEY {
-        crate::build_env::apply_serial(&state.core);
+    if key == crate::build_env::LIMITS_KEY {
+        crate::build_env::apply_limits(&state.core);
     }
     if key == "max_concurrent_tasks" {
         crate::tasks::apply_concurrency(&state.core);
@@ -153,7 +166,7 @@ mod tests {
         assert!(super::KEYS.contains(&crate::i18n::LANG_KEY));
         assert!(super::KEYS.contains(&crate::worktree::ROOT_KEY));
         assert!(super::KEYS.contains(&crate::build_env::JOBS_KEY));
-        assert!(super::KEYS.contains(&crate::build_env::SERIAL_KEY));
+        assert!(super::KEYS.contains(&crate::build_env::LIMITS_KEY));
         assert!(super::KEYS.contains(&ioti_discord::CONFIG_KEY));
         assert!(super::KEYS.contains(&crate::scope::CHECK_KEY));
         assert!(super::KEYS.contains(&ioti_core::sandbox::KEY));
@@ -176,13 +189,20 @@ mod tests {
     }
 
     #[test]
-    fn serial_command_names_are_validated() {
+    fn command_limits_are_validated() {
         use serde_json::json;
-        let ok = |v| super::validate(crate::build_env::SERIAL_KEY, &v).is_ok();
-        assert!(ok(json!(["cargo", "xcodebuild"])));
+        let ok = |v| super::validate(crate::build_env::LIMITS_KEY, &v).is_ok();
+        assert!(ok(
+            json!([{"name": "cargo", "limit": 1}, {"name": "xcodebuild", "limit": 3}])
+        ));
         assert!(ok(json!([])));
-        assert!(!ok(json!(["../cargo"])));
-        assert!(!ok(json!(["a b"])));
-        assert!(!ok(json!("cargo")));
+        assert!(!ok(json!([{"name": "../cargo", "limit": 1}])));
+        assert!(!ok(json!([{"name": "a b", "limit": 1}])));
+        assert!(!ok(json!([{"name": "cargo", "limit": 0}])));
+        assert!(!ok(json!([{"name": "cargo"}])));
+        assert!(!ok(
+            json!([{"name": "cargo", "limit": 1}, {"name": "cargo", "limit": 2}])
+        ));
+        assert!(!ok(json!(["cargo"])));
     }
 }

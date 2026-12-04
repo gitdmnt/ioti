@@ -14,19 +14,21 @@
 //!   No `SCCACHE_CLIENT_SIDE` either: a full clippy of a fresh worktree took 3 times the CPU with it.
 //!   The server compiles with a pool of its own, but each of its clients waits holding a cargo token, so
 //!   the count above holds but for the server's short dep-info runs (15 rustc seen with 8 tokens, 3 builds).
-//! - One run at a time of each command named in [`SERIAL_KEY`] (default `cargo`): `PATH` starts with
-//!   `<build>/bin`, where [`write_shims`] puts for each name a shim that takes `<build>/<name>-lock` with
-//!   `/usr/bin/lockf` and execs the next `<name>` on `PATH`: with the jobserver alone, the cargos of parallel
-//!   tasks still ran side by side and made the machine heavy. Each name has a lock of its own. The wait counts
-//!   in the command's timeout; killing the group kills `lockf` and so frees the lock. The shim sets
-//!   `IOTI_<NAME>_LOCK_HELD`, so a cargo run under a cargo (a build script, a test) does not wait for itself.
-//!   Dev servers and the user's `tauri dev` do not get this `PATH`.
+//! - At most `limit` runs at a time of each command in [`LIMITS_KEY`] (default `cargo`, 1): `PATH` starts with
+//!   `<build>/bin`, where [`write_shims`] puts for each name a shim that takes one of the slots
+//!   `<build>/<name>-lock.1` to `.<limit>` with `/usr/bin/lockf` and runs the next `<name>` on `PATH`: with the
+//!   jobserver alone, the cargos of parallel tasks still ran side by side and made the machine heavy. Each name
+//!   has slots of its own. The shim holds its slot on a descriptor of its own and waits for the command, which
+//!   does not get the descriptor: killing the group (timeout, cancel) kills the shim and so frees the slot. The
+//!   wait counts in the command's timeout. The shim sets `IOTI_<NAME>_LOCK_HELD`, so a cargo run under a cargo
+//!   (a build script, a test) does not wait for itself. Dev servers and the user's `tauri dev` do not get this
+//!   `PATH`.
 //!
 //! A command killed on timeout or cancel loses the tokens its processes held. No command running means no
 //! token is in use, so the pool is filled again each time the last one ends.
 //!
 //! Settings: `build_jobs`, number of tokens; unset = cores - 2. Read at start and when saved ([`apply`]).
-//! `serial_commands`, the names run one at a time; written at start and when saved ([`apply_serial`]).
+//! `command_limits`, the names and their limits; written at start and when saved ([`apply_limits`]).
 //! Nothing is set before [`init`] (tests).
 
 use std::ffi::OsString;
@@ -38,8 +40,17 @@ use std::sync::Mutex;
 use ioti_core::Core;
 
 pub const JOBS_KEY: &str = "build_jobs";
-pub const SERIAL_KEY: &str = "serial_commands";
+pub const LIMITS_KEY: &str = "command_limits";
+/// The setting [`LIMITS_KEY`] replaced: a list of names, each run one at a time ([`migrate_serial`]).
+const SERIAL_KEY: &str = "serial_commands";
 const SCCACHE_SIZE: &str = "4G";
+
+/// One entry of [`LIMITS_KEY`]: at most `limit` runs of `name` at a time.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CommandLimit {
+    pub name: String,
+    pub limit: usize,
+}
 
 struct Pool {
     jobs: usize,
@@ -62,7 +73,7 @@ fn jobs(core: &Core) -> usize {
         .clamp(1, 256)
 }
 
-/// Makes the jobserver, the shims of [`SERIAL_KEY`] and finds sccache. Called once at app start.
+/// Makes the jobserver, the shims of [`LIMITS_KEY`] and finds sccache. Called once at app start.
 pub fn init(core: &Core) {
     let dir = build_dir(core);
     let mut pool = Pool {
@@ -79,12 +90,12 @@ pub fn init(core: &Core) {
         }
         Err(e) => tracing::warn!("build jobserver: {e:#}"),
     }
-    apply_serial(core);
+    apply_limits(core);
     let path = std::env::var_os("PATH").unwrap_or_default();
     match std::env::join_paths(std::iter::once(dir.join("bin")).chain(std::env::split_paths(&path)))
     {
         Ok(path) => pool.vars.push(("PATH", path)),
-        Err(e) => tracing::warn!("serial commands: {e}"),
+        Err(e) => tracing::warn!("command limits: {e}"),
     }
     match find_sccache(core.home.as_deref()) {
         Some(sccache) => pool.vars.extend([
@@ -107,17 +118,54 @@ fn build_dir(core: &Core) -> PathBuf {
     crate::worktree::cache_dir(&core.data_dir).join("build")
 }
 
-/// Writes the shims of the names in [`SERIAL_KEY`] and removes the others.
-pub fn apply_serial(core: &Core) {
-    let names = core
+/// Writes the shims of [`LIMITS_KEY`] and removes the others.
+pub fn apply_limits(core: &Core) {
+    let limits = core
         .db
-        .setting::<Vec<String>>(SERIAL_KEY)
+        .setting::<Vec<CommandLimit>>(LIMITS_KEY)
         .ok()
         .flatten()
-        .unwrap_or_else(|| vec!["cargo".into()]);
-    if let Err(e) = write_shims(&build_dir(core), &names) {
-        tracing::warn!("serial commands: {e:#}");
+        .unwrap_or_else(|| {
+            vec![CommandLimit {
+                name: "cargo".into(),
+                limit: 1,
+            }]
+        });
+    if let Err(e) = write_shims(&build_dir(core), &limits) {
+        tracing::warn!("command limits: {e:#}");
     }
+}
+
+/// Moves the names of [`SERIAL_KEY`] into [`LIMITS_KEY`] with a limit of 1 each, unless that is set already,
+/// then deletes [`SERIAL_KEY`].
+pub(crate) fn migrate_serial(conn: &rusqlite::Connection) -> anyhow::Result<()> {
+    use rusqlite::OptionalExtension;
+    let get = |key: &str| {
+        conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()
+    };
+    let Some(json) = get(SERIAL_KEY)? else {
+        return Ok(());
+    };
+    if get(LIMITS_KEY)?.is_none() {
+        match serde_json::from_str::<Vec<String>>(&json) {
+            Ok(names) => {
+                let limits: Vec<CommandLimit> = names
+                    .into_iter()
+                    .map(|name| CommandLimit { name, limit: 1 })
+                    .collect();
+                conn.execute(
+                    "INSERT INTO settings(key, value) VALUES (?1, ?2)",
+                    (LIMITS_KEY, serde_json::to_string(&limits)?),
+                )?;
+            }
+            Err(e) => tracing::warn!("setting {SERIAL_KEY} is invalid, dropped: {e}"),
+        }
+    }
+    conn.execute("DELETE FROM settings WHERE key = ?1", [SERIAL_KEY])?;
+    Ok(())
 }
 
 /// Applies a changed `build_jobs`: at once when no command runs, else when the last one ends.
@@ -177,25 +225,44 @@ fn find_sccache(home: Option<&Path>) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// The shim of one name. `@NAME@`, `@SHIM@` and `@LOCK@` are the name, its path and the lock file's, quoted;
-/// `@VAR@` is the name's `IOTI_<NAME>_LOCK_HELD`: `since:<epoch>` from the shim waiting at `lockf` to the one
-/// it runs, then `1` for every run below.
+/// The shim of one name. `@NAME@`, `@SHIM@` and `@LOCK@` are the name, its path and the prefix of its slots'
+/// files, quoted; `@LIMIT@` is the number of slots and `@VAR@` the name's `IOTI_<NAME>_LOCK_HELD`, set for every
+/// run below. It tries each slot without waiting (`lockf -t 0` on descriptor 9, which keeps the lock after
+/// `lockf` exits), then again each second while all are taken, and runs the command without descriptor 9.
 const SHIM: &str = r#"#!/bin/sh
-# Written by IOTI (src-tauri/src/build_env.rs): its agents run one @NAME@ at a time.
+# Written by IOTI (src-tauri/src/build_env.rs): its agents run at most @LIMIT@ @NAME@ at a time.
 name=@NAME@
 shim=@SHIM@
-case $@VAR@ in
-'') @VAR@=since:$(date +%s) exec /usr/bin/lockf -k @LOCK@ "$shim" "$@" ;;
-since:*)
-    waited=$(( $(date +%s) - ${@VAR@#since:} ))
-    [ "$waited" -gt 0 ] && echo "$name のロックを $waited 秒待った" >&2 ;;
-esac
-export @VAR@=1
+held=
+if [ -z "$@VAR@" ]; then
+    start=$(date +%s)
+    waited=
+    while [ -z "$held" ]; do
+        i=1
+        while [ "$i" -le @LIMIT@ ]; do
+            exec 9>>@LOCK@.$i
+            if /usr/bin/lockf -s -t 0 9; then
+                held=1
+                break
+            fi
+            i=$((i + 1))
+        done
+        if [ -z "$held" ]; then
+            exec 9>&-
+            waited=1
+            sleep 1
+        fi
+    done
+    [ -n "$waited" ] && echo "$name のロックを $(( $(date +%s) - start )) 秒待った" >&2
+    export @VAR@=1
+fi
 set -f
 IFS=:
 for dir in $PATH; do
     if [ -n "$dir" ] && [ -f "$dir/$name" ] && [ -x "$dir/$name" ] && ! [ "$dir/$name" -ef "$shim" ]; then
-        exec "$dir/$name" "$@"
+        [ -n "$held" ] || exec "$dir/$name" "$@"
+        "$dir/$name" "$@" 9>&-
+        exit
     fi
 done
 echo "$name: not found on PATH" >&2
@@ -211,9 +278,9 @@ pub fn valid_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
 }
 
-/// Writes `<dir>/bin/<name>` for each of `names`, each taking `<dir>/<name>-lock`, and removes every other
-/// file of `<dir>/bin`. Invalid names are left out.
-fn write_shims(dir: &Path, names: &[String]) -> anyhow::Result<()> {
+/// Writes `<dir>/bin/<name>` for each of `limits`, taking the slots `<dir>/<name>-lock.<i>`, and removes every
+/// other file of `<dir>/bin`. Invalid names and limits of 0 are left out.
+fn write_shims(dir: &Path, limits: &[CommandLimit]) -> anyhow::Result<()> {
     use anyhow::Context;
     use std::os::unix::fs::PermissionsExt;
     let quote = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
@@ -225,12 +292,11 @@ fn write_shims(dir: &Path, names: &[String]) -> anyhow::Result<()> {
     };
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin)?;
-    let names: Vec<&str> = names
+    let limits: Vec<&CommandLimit> = limits
         .iter()
-        .map(|n| n.as_str())
-        .filter(|n| valid_name(n))
+        .filter(|l| valid_name(&l.name) && l.limit > 0)
         .collect();
-    for name in &names {
+    for CommandLimit { name, limit } in &limits {
         let shim = bin.join(name);
         let var: String = name
             .chars()
@@ -246,6 +312,7 @@ fn write_shims(dir: &Path, names: &[String]) -> anyhow::Result<()> {
             .replace("@NAME@", &quote(name))
             .replace("@SHIM@", &path(&shim)?)
             .replace("@LOCK@", &path(&dir.join(format!("{name}-lock")))?)
+            .replace("@LIMIT@", &limit.to_string())
             .replace("@VAR@", &format!("IOTI_{var}_LOCK_HELD"));
         // Renamed into place: a command starting now runs the old shim or the new one, never half of one.
         let tmp = bin.join(format!(".{name}.tmp"));
@@ -255,7 +322,7 @@ fn write_shims(dir: &Path, names: &[String]) -> anyhow::Result<()> {
     }
     for entry in std::fs::read_dir(&bin)? {
         let entry = entry?;
-        if !names.iter().any(|n| entry.file_name() == **n) {
+        if !limits.iter().any(|l| entry.file_name() == *l.name) {
             std::fs::remove_file(entry.path())?;
         }
     }
@@ -330,10 +397,19 @@ mod tests {
         assert!(open_fifo(&dir.path().join("Application Support/js")).is_err());
     }
 
-    /// The shims of `cargo` and `xcodebuild` at `<dir>/build/bin`, put before fakes at `<dir>/real` that print
-    /// their arguments, make a file then sleep (`sleep <file> <s>`) or run a cargo below them (`nest`).
-    /// Returns the `PATH`.
-    fn shim(dir: &Path) -> OsString {
+    fn limits(l: &[(&str, usize)]) -> Vec<CommandLimit> {
+        l.iter()
+            .map(|(name, limit)| CommandLimit {
+                name: name.to_string(),
+                limit: *limit,
+            })
+            .collect()
+    }
+
+    /// The shims of `cargo` (at most `cargo` at a time) and `xcodebuild` (1) at `<dir>/build/bin`, put before
+    /// fakes at `<dir>/real` that print their arguments, make a file then sleep (`sleep <file> <s>`) or run a
+    /// cargo below them (`nest`). Returns the `PATH`.
+    fn shim(dir: &Path, cargo: usize) -> OsString {
         use std::os::unix::fs::PermissionsExt;
         let real = dir.join("real");
         std::fs::create_dir_all(&real).unwrap();
@@ -344,7 +420,11 @@ mod tests {
             std::fs::set_permissions(real.join(name), std::fs::Permissions::from_mode(0o755))
                 .unwrap();
         }
-        write_shims(&dir.join("build"), &["cargo".into(), "xcodebuild".into()]).unwrap();
+        write_shims(
+            &dir.join("build"),
+            &limits(&[("cargo", cargo), ("xcodebuild", 1)]),
+        )
+        .unwrap();
         let rest = std::env::var_os("PATH").unwrap_or_default();
         let first = [dir.join("build/bin"), real];
         std::env::join_paths(first.into_iter().chain(std::env::split_paths(&rest))).unwrap()
@@ -364,12 +444,26 @@ mod tests {
         c
     }
 
+    /// `command` started in the background with its output piped.
+    fn spawn(path: &OsStr, command: &str) -> std::process::Child {
+        bash(path, command)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    /// Kills the group of `child`, as `bash` does on timeout or cancel.
+    fn kill(child: &std::process::Child) {
+        unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+    }
+
     /// The output of `child`, which must end within 20 s.
     fn output(mut child: std::process::Child) -> (String, String, bool) {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while child.try_wait().unwrap().is_none() {
             if std::time::Instant::now() > end {
-                unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+                kill(&child);
                 panic!("the command did not end");
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -380,13 +474,7 @@ mod tests {
     }
 
     fn run(path: &OsStr, command: &str) -> (String, String, bool) {
-        output(
-            bash(path, command)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap(),
-        )
+        output(spawn(path, command))
     }
 
     fn until_exists(file: &Path) {
@@ -397,11 +485,17 @@ mod tests {
         }
     }
 
+    fn is_wait_line(err: &str, name: &str) -> bool {
+        err.starts_with(&format!("{name} のロックを "))
+            && err.ends_with(" 秒待った\n")
+            && err.lines().count() == 1
+    }
+
     #[test]
     fn agents_find_the_shim_and_dev_servers_do_not() {
         let dir = tempfile::tempdir().unwrap();
         let before = std::env::var_os("PATH");
-        let path = shim(dir.path());
+        let path = shim(dir.path(), 1);
         let shim = dir.path().join("build/bin/cargo");
         assert_eq!(
             run(&path, "command -v cargo").0.trim(),
@@ -422,10 +516,15 @@ mod tests {
     #[test]
     fn the_shim_runs_the_next_cargo_on_path_and_never_itself() {
         let dir = tempfile::tempdir().unwrap();
-        let path = shim(dir.path());
+        let path = shim(dir.path(), 1);
+        // Taking a free slot says nothing, however slow the machine is.
         assert_eq!(
-            run(&path, "cargo fmt --all 'a b'"),
-            ("real fmt --all a b\n".into(), String::new(), true)
+            run(&path, "cargo fmt --all 'a b'; echo $?"),
+            ("real fmt --all a b\n0\n".into(), String::new(), true)
+        );
+        assert_eq!(
+            run(&path, "cargo; echo $?; cargo nest; exit 3"),
+            ("real \n0\nreal echo inner\n".into(), String::new(), false)
         );
         // Its own directory twice and a link to it, but no other cargo: an error, not a loop.
         let bin = dir.path().join("build/bin");
@@ -441,15 +540,26 @@ mod tests {
     }
 
     #[test]
+    fn the_exit_status_of_the_command_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = shim(dir.path(), 1);
+        std::fs::write(
+            dir.path().join("real/cargo"),
+            "#!/bin/sh\necho \"$@\"; exit 75\n",
+        )
+        .unwrap();
+        assert_eq!(
+            run(&path, "cargo a 'b c'; echo $?"),
+            ("a b c\n75\n".into(), String::new(), true)
+        );
+    }
+
+    #[test]
     fn a_second_cargo_waits_and_says_how_long() {
         let dir = tempfile::tempdir().unwrap();
-        let path = shim(dir.path());
+        let path = shim(dir.path(), 1);
         let held = dir.path().join("held");
-        let first = bash(&path, &format!("cargo sleep {} 3", held.display()))
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let first = spawn(&path, &format!("cargo sleep {} 3", held.display()));
         until_exists(&held);
         let start = std::time::Instant::now();
         let (out, err, ok) = run(&path, "cargo test");
@@ -459,20 +569,41 @@ mod tests {
         );
         assert!(ok);
         assert_eq!(out, "real test\n");
-        assert!(
-            err.starts_with("cargo のロックを ")
-                && err.ends_with(" 秒待った\n")
-                && err.lines().count() == 1,
-            "{err}"
-        );
+        assert!(is_wait_line(&err, "cargo"), "{err}");
         // The first did not wait: nothing said.
         assert_eq!(output(first), (String::new(), String::new(), true));
     }
 
     #[test]
+    fn a_limit_of_two_runs_two_and_the_third_waits_for_a_freed_slot() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = shim(dir.path(), 2);
+        let file = |name: &str| dir.path().join(name);
+        let sleep = |name: &str| spawn(&path, &format!("cargo sleep {} 60", file(name).display()));
+        let a = sleep("a");
+        let b = sleep("b");
+        // Both run at once.
+        until_exists(&file("a"));
+        until_exists(&file("b"));
+        let c = sleep("c");
+        std::thread::sleep(std::time::Duration::from_millis(2500));
+        assert!(!file("c").exists(), "a third cargo ran beside two");
+        // Killing one frees its slot for the third.
+        kill(&a);
+        until_exists(&file("c"));
+        for child in [&b, &c] {
+            kill(child);
+        }
+        assert!(!output(a).2);
+        assert_eq!(output(b).1, "");
+        let (_, err, _) = output(c);
+        assert!(is_wait_line(&err, "cargo"), "{err}");
+    }
+
+    #[test]
     fn a_cargo_under_a_cargo_does_not_wait_for_it() {
         let dir = tempfile::tempdir().unwrap();
-        let path = shim(dir.path());
+        let path = shim(dir.path(), 1);
         assert_eq!(
             run(&path, "cargo nest"),
             ("real echo inner\n".into(), String::new(), true)
@@ -482,15 +613,12 @@ mod tests {
     #[test]
     fn killing_the_group_frees_the_lock() {
         let dir = tempfile::tempdir().unwrap();
-        let path = shim(dir.path());
+        let path = shim(dir.path(), 1);
         let held = dir.path().join("held");
-        let mut first = bash(&path, &format!("cargo sleep {} 60", held.display()))
-            .spawn()
-            .unwrap();
+        let first = spawn(&path, &format!("cargo sleep {} 60", held.display()));
         until_exists(&held);
-        // What `bash` does on timeout or cancel.
-        unsafe { libc::killpg(first.id() as libc::pid_t, libc::SIGKILL) };
-        first.wait().unwrap();
+        kill(&first);
+        output(first);
         let start = std::time::Instant::now();
         let (out, err, ok) = run(&path, "cargo build");
         assert!(start.elapsed() < std::time::Duration::from_secs(5));
@@ -500,28 +628,32 @@ mod tests {
     #[test]
     fn each_name_has_a_lock_of_its_own() {
         let dir = tempfile::tempdir().unwrap();
-        let path = shim(dir.path());
+        let path = shim(dir.path(), 1);
         let held = dir.path().join("held");
-        let mut first = bash(&path, &format!("cargo sleep {} 60", held.display()))
-            .spawn()
-            .unwrap();
+        let first = spawn(&path, &format!("cargo sleep {} 60", held.display()));
         until_exists(&held);
         let start = std::time::Instant::now();
         let ran = run(&path, "xcodebuild -scheme x");
         assert!(start.elapsed() < std::time::Duration::from_secs(5));
-        unsafe { libc::killpg(first.id() as libc::pid_t, libc::SIGKILL) };
-        first.wait().unwrap();
+        kill(&first);
+        output(first);
         assert_eq!(ran, ("real -scheme x\n".into(), String::new(), true));
     }
 
     #[test]
     fn a_changed_list_rewrites_the_shims_and_drops_the_others() {
         let dir = tempfile::tempdir().unwrap();
-        let names = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        write_shims(dir.path(), &names(&["cargo", "xcodebuild"])).unwrap();
+        write_shims(dir.path(), &limits(&[("cargo", 1), ("xcodebuild", 1)])).unwrap();
         write_shims(
             dir.path(),
-            &names(&["xcodebuild", "../up", ".hidden", "a b", ""]),
+            &limits(&[
+                ("xcodebuild", 3),
+                ("rustc", 0),
+                ("../up", 1),
+                (".hidden", 1),
+                ("a b", 1),
+                ("", 1),
+            ]),
         )
         .unwrap();
         let left: Vec<_> = std::fs::read_dir(dir.path().join("bin"))
@@ -530,6 +662,44 @@ mod tests {
             .collect();
         assert_eq!(left, ["xcodebuild"]);
         assert!(!dir.path().join("up").exists());
+        let script = std::fs::read_to_string(dir.path().join("bin/xcodebuild")).unwrap();
+        assert!(script.contains("-le 3 ]"), "{script}");
         assert!(valid_name("rustc") && valid_name("g++") && valid_name("swift-build"));
+    }
+
+    #[test]
+    fn serial_commands_become_limits_of_one() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            .unwrap();
+        let set = |k: &str, v: &str| {
+            conn.execute(
+                "INSERT OR REPLACE INTO settings(key, value) VALUES (?1, ?2)",
+                (k, v),
+            )
+            .unwrap();
+        };
+        let get = |k: &str| -> Option<String> {
+            use rusqlite::OptionalExtension;
+            conn.query_row("SELECT value FROM settings WHERE key = ?1", [k], |r| {
+                r.get(0)
+            })
+            .optional()
+            .unwrap()
+        };
+        // Nothing to move: the default stays.
+        migrate_serial(&conn).unwrap();
+        assert_eq!(get(LIMITS_KEY), None);
+        set(SERIAL_KEY, r#"["cargo","xcodebuild"]"#);
+        migrate_serial(&conn).unwrap();
+        let moved: Vec<CommandLimit> = serde_json::from_str(&get(LIMITS_KEY).unwrap()).unwrap();
+        assert_eq!(moved, limits(&[("cargo", 1), ("xcodebuild", 1)]));
+        assert_eq!(get(SERIAL_KEY), None);
+        // A value set since is kept; the old key goes anyway.
+        set(SERIAL_KEY, r#"["swift"]"#);
+        migrate_serial(&conn).unwrap();
+        let kept: Vec<CommandLimit> = serde_json::from_str(&get(LIMITS_KEY).unwrap()).unwrap();
+        assert_eq!(kept, moved);
+        assert_eq!(get(SERIAL_KEY), None);
     }
 }

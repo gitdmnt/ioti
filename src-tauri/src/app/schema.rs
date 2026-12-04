@@ -99,6 +99,7 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
     crate::roles::migrate_legacy(conn)?;
     crate::roles::migrate_own_effort(conn)?;
     crate::reports::migrate_m12(conn)?;
+    crate::build_env::migrate_serial(conn)?;
     m16_drop_issues(conn)?;
     u1_copy(conn)?;
     s4_copy_to_threads(conn)?;
