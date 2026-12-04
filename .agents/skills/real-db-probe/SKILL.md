@@ -1,6 +1,6 @@
 ---
 name: real-db-probe
-description: "Measuring or tuning IOTI core behaviour (memory search, recall thresholds, sizes) on a copy of the real harness.db through a temporary ignored Rust test."
+description: "Measuring or tuning IOTI core or app (src-tauri) behaviour (memory search, recall thresholds, sizes, what a command returns) on a copy or a slice of the real harness.db through a temporary ignored Rust test."
 ---
 
 # Probing core code on a copy of the real DB
@@ -28,6 +28,18 @@ To check a judge prompt (`judge.rs` questions) against a real model without the 
 4. To compare with an earlier measurement, also run the old logic in the probe (a copy of the old function) on the same copy. The data moves between copies, so compare against the old logic rerun, not only the old numbers.
 5. For a sweep over constants, write a script that rewrites the constant with `sed` from a backup of the source, runs the probe, greps the summary lines and restores the backup at the end.
 6. Remove the probe module before committing. Delete the copy, the scripts and the outputs: `/tmp/<task>` and any scratch dir in the worktree.
+
+## App code (src-tauri) on a slice of the real DB
+
+For a function of the app itself (no ioti-core clone needed) that only needs some tables, skip the 1 GB backup:
+
+1. Slice the rows into a small DB, reading the live one read-only:
+   `sqlite3 /tmp/<task>/small.db "ATTACH 'file:$HOME/Library/Application Support/net.udama.ioti/harness.db?mode=ro' AS r; CREATE TABLE ev AS SELECT id,thread_id,epoch,kind,body,created_at,origin,speaker_id FROM r.events WHERE thread_id IN (...); CREATE TABLE th AS SELECT id,epoch,platform,address,label,created_at FROM r.threads WHERE id IN (...);"`
+   (leave `bot_id` out of `th`: the test DB has no bots, and the foreign key would fail).
+2. In a temporary `#[cfg(test)] mod probe` with an `#[ignore]` test, take `let (core, _llm, _dir) = crate::testutil::core(vec![], 200_000);` and copy the slice in with `core.db.with(|c| c.execute_batch("ATTACH '/tmp/<task>/small.db' AS s; INSERT INTO threads(id,epoch,platform,address,label,created_at) SELECT * FROM s.th; INSERT INTO events(id,thread_id,epoch,kind,body,created_at,origin,speaker_id) SELECT * FROM s.ev;"))`.
+3. Run `cargo test --workspace <module>::probe -- --ignored --nocapture` from the worktree, then do step 6 above.
+
+Rows that look duplicated in `events` (same role, `timestamp` and text) are usually the messages a compaction re-appends after its `summary` row at the new epoch, not a bug in the writer.
 
 ## Pitfalls
 
