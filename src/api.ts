@@ -103,6 +103,8 @@ export type LoginUiEvent =
   | { type: "prompt_closed"; provider: string; id: number }
   | { type: "done"; provider: string };
 
+/** The conversation a message box belongs to (its draft's key). */
+export type Chat = { bot: number } | { task: number };
 export type Navigate = { kind: "bot" | "task"; id: number } | { kind: "stats"; id: null };
 
 export const onCoreEvent = (f: (e: CoreEvent) => void): Promise<UnlistenFn> => listen<CoreEvent>("core-event", (e) => f(e.payload));
@@ -375,6 +377,9 @@ export const api = {
   /** The bot whose conversation is shown (null: another view); it is read while the window is focused. */
   botOpen: (id: number | null) => invoke<void>("bot_open", { id }),
   botGet: (id: number) => invoke<Bot>("bot_get", { id }),
+  /** What is typed in the conversation's message box and not sent yet ("" when nothing). */
+  draftGet: (chat: Chat) => invoke<string>("draft_get", { chat }),
+  draftSet: (chat: Chat, text: string) => invoke<void>("draft_set", { chat, text }),
   botCreate: (input: BotInput) => invoke<Bot>("bot_create", { input }),
   botUpdate: (id: number, input: BotInput) => invoke<Bot>("bot_update", { id, input }),
   botPatch: (id: number, patch: Partial<BotInput>) => invoke<Bot>("bot_patch", { id, patch }),

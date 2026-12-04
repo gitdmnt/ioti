@@ -203,6 +203,17 @@ pub fn bot_open(state: State<'_, AppState>, id: Option<i64>) -> Res<()> {
     Ok(crate::unread::set_open(&state.core, id)?)
 }
 
+/// The draft of a bot's or a task's message box.
+#[tauri::command]
+pub fn draft_get(state: State<'_, AppState>, chat: crate::drafts::Chat) -> Res<String> {
+    Ok(crate::drafts::get(&state.core, chat)?)
+}
+
+#[tauri::command]
+pub fn draft_set(state: State<'_, AppState>, chat: crate::drafts::Chat, text: String) -> Res<()> {
+    Ok(crate::drafts::set(&state.core, chat, &text)?)
+}
+
 #[tauri::command]
 pub async fn bot_prewarm(state: State<'_, AppState>, id: i64) -> Res<()> {
     Ok(bots::prewarm(&state.core, id).await?)

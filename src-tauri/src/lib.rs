@@ -5,6 +5,7 @@ mod build_env;
 mod calendar;
 mod commands;
 mod dev_servers;
+mod drafts;
 mod forget;
 mod forms;
 mod heatmap;
@@ -106,7 +107,7 @@ fn data_home(
     })
 }
 
-/// WebKit keeps the webview's local storage (drafts, UI state) per identifier, or per binary name in an
+/// WebKit keeps the webview's local storage (UI state) per identifier, or per binary name in an
 /// unbundled build. Copies the old one when the new one does not exist yet; must run before the webview exists.
 fn carry_webview_data(identifier: &str) {
     let Some(home) = std::env::var_os("HOME").filter(|_| cfg!(target_os = "macos")) else {

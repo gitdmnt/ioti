@@ -259,7 +259,7 @@ export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number
         <ThreadLog threadId={member?.thread_id ?? tk.thread_id} />
         <Composer
           key={tk.id}
-          draftKey={`task:${tk.id}`}
+          draft={{ task: tk.id }}
           placeholder={active ? t.task.instructActive : t.task.instructDone}
           onSend={(text) => attempt(() => api.taskSend(tk.id, text), ui.error)}
           slash={() => api.slashCommands(tk.bot_id, tk.id)}

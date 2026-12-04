@@ -51,6 +51,9 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("user_forms", "answered_via", "TEXT"),
     ("bots", "avatar_subject", "TEXT NOT NULL DEFAULT ''"),
     ("bots", "unread", "INTEGER NOT NULL DEFAULT 0"),
+    // What is typed in the message box and not sent yet (`drafts`).
+    ("bots", "draft", "TEXT NOT NULL DEFAULT ''"),
+    ("tasks", "draft", "TEXT NOT NULL DEFAULT ''"),
     ("task_reports", "card_event", "INTEGER"),
     (
         "projects",

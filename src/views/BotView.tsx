@@ -9,7 +9,7 @@ import { DiscordSettings } from "./Discord";
 import { MemoryView } from "./Memory";
 import { SoulEditor } from "./Persona";
 import { BotTasks } from "./TaskView";
-import { Composer, ThreadLog, clearDraft } from "./Transcript";
+import { Composer, ThreadLog } from "./Transcript";
 
 type Tab = "chat" | "tasks" | "memory" | "routines" | "edit";
 
@@ -64,7 +64,7 @@ export function BotView({ botId, bots, onChanged, onDeleted, onForget, onOpenTas
           <DiscordSettings key={b.id} botId={b.id} botName={b.name} />
           <hr />
           <div className="row">
-            <button onClick={() => ui.ask(t.bot.confirmDelete(b.name)).then((ok) => ok && attempt(async () => { botSaves.get(b.id)?.discard(); await api.botDelete(b.id); clearDraft(`bot:${b.id}`); onDeleted(); }, ui.error))}>
+            <button onClick={() => ui.ask(t.bot.confirmDelete(b.name)).then((ok) => ok && attempt(async () => { botSaves.get(b.id)?.discard(); await api.botDelete(b.id); onDeleted(); }, ui.error))}>
               <Icon name="trash" /> {t.bot.deleteBot}
             </button>
           </div>
@@ -168,7 +168,7 @@ function Chat({ bot, bots, onOpenScreen, onOpenTask }: { bot: Bot; bots: Bot[]; 
       <ThreadLog threadId={bot.thread_id} bots={bots} botName={bot.name} onOpenTask={onOpenTask} queued={queued} onUnqueue={unqueue} />
       <Composer
         key={bot.id}
-        draftKey={`bot:${bot.id}`}
+        draft={{ bot: bot.id }}
         placeholder={t.bot.message(bot.name)}
         onSend={async (text, mode) => {
           try {

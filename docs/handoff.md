@@ -12,7 +12,8 @@ macOS 向けの Tauri v2 デスクトップアプリで、LLM の Bot を常駐�
 以前の identifier は `com.naot.myharness` である。新しいデータディレクトリに `harness.db` も `relocated.json` もなく、古いほうに `harness.db` があれば、起動時に一度だけ古いデータを新しいほうへコピーする (`crates/core/src/relocate.rs`、呼び出しは `src-tauri/src/lib.rs` の `data_home`)。
 - 古いディレクトリには書き込まず、消しもしない。DB は SQLite の backup API で WAL ごと写し、ほかのファイルはコピーする。`harness.db*` という名前の手動バックアップは写さない。
 - 写した DB の中で、古いデータディレクトリの下を指す絶対パスを新しいパスに書き換える。`tasks.worktree` は書き換えない。既存のタスクの worktree は古い `~/Library/Caches/com.naot.myharness/wt/` に残り、新しいタスクだけが新しい置き場を使う。
-- Keychain の項目は新しい service にコピーし、古い項目は残す。WebKit のデータ (下書きなどの localStorage) もコピーする。
+- Keychain の項目は新しい service にコピーし、古い項目は残す。WebKit のデータ (表示の状態などの localStorage) もコピーする。
+- 送信欄の下書きは localStorage に置かず、DB の `bots.draft` と `tasks.draft` に置く (`src-tauri/src/drafts.rs`、`src/drafts.ts`)。バンドルしないビルドの WebKit のデータは実行ファイル名ごと (`~/Library/WebKit/ioti`) なので、タスクが試験のために起動したアプリとも共有される。ほかのプロセスが書くと、こちらの書き込みが `database is locked` (517) で失敗し続け、古い値に戻る (task #718)。
 - 途中で失敗したら新しいディレクトリは作らず、古いデータディレクトリを読み書きできる状態で使って起動し、通知とログで知らせる。次の起動でもう一度試す。
 - コピーの内容は新しいディレクトリの `relocated.json` に残る。
 - 実データで試すには `HARNESS_RELOCATE_FROM=<古いデータディレクトリ> cargo test -p harness-core -- --ignored --nocapture real_data` を使う。コピー元は読むだけで、コピー先は一時ディレクトリである。コードの中の「harness」は、ハーネスという仕組みを指す語として使い続ける。

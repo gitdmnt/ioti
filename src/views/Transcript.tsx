@@ -1,7 +1,8 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, onResync, type Bot, type Content, type Embed, type EventRow, type Message, type Origin, type Queued, type SendMode, type SlashEntry, type Usage } from "../api";
+import { api, onResync, type Bot, type Chat, type Content, type Embed, type EventRow, type Message, type Origin, type Queued, type SendMode, type SlashEntry, type Usage } from "../api";
+import { drafts } from "../drafts";
 import { acceptSlash, rankSlash, slashQuery, splitSkillInvocation } from "../slash";
 import { composerKey } from "../sendKey";
 import { Avatar, Icon, useUi } from "../components";
@@ -529,32 +530,11 @@ function GeneratedImage({ path }: { path: string }) {
   return src ? <img className="gen-img" src={src} alt={t.transcript.generatedImage} title={path} /> : <span className="gen-img gen-loading" />;
 }
 
-const DRAFT_PREFIX = "draft:";
-interface Draft { text: string; pos: number }
-function loadDraft(key?: string): Draft {
-  if (!key) return { text: "", pos: 0 };
-  try {
-    const d = JSON.parse(localStorage.getItem(DRAFT_PREFIX + key) ?? "null");
-    if (d && typeof d.text === "string") return { text: d.text, pos: Number(d.pos) || d.text.length };
-  } catch { /* corrupt entry: start empty */ }
-  return { text: "", pos: 0 };
-}
-function storeDraft(key: string, text: string, pos: number) {
-  try {
-    if (text) localStorage.setItem(DRAFT_PREFIX + key, JSON.stringify({ text, pos }));
-    else localStorage.removeItem(DRAFT_PREFIX + key);
-  } catch { /* storage full or unavailable: drafts are best effort */ }
-}
-/** Drop a saved draft, e.g. when its bot is deleted. Keys: `bot:<id>`, `task:<id>`. */
-export function clearDraft(key: string) {
-  try { localStorage.removeItem(DRAFT_PREFIX + key); } catch { /* ignore */ }
-}
-
 /**
  * Message box: plain Enter is a newline, Ctrl/Cmd+Enter sends as `queue`, Ctrl/Cmd+Shift+Enter as `interrupt`, and the
  * Send button as `queue` (`composerKey`; what the mode does is the caller's). Grows with its text up to 40vh. `onStop` shows a Stop button.
- * With `draftKey` the text and caret persist in localStorage (saved ~300ms after typing, flushed on unmount), so it survives
- * navigation and restarts. Callers must remount (React `key`) when draftKey changes. `onSend` may resolve to false on
+ * With `draft` the text is that conversation's draft (drafts.ts): loaded when the box opens, saved ~300ms after typing
+ * and when the box closes, emptied on send. Callers must remount (React `key`) when `draft` changes. `onSend` may resolve to false on
  * failure: the draft is then put back (unless the user already typed something new); a string is shown under the box
  * (what a built-in command did). `put` receives a function that puts texts back in the box, before what is typed
  * (queued messages taken back, as omp does). `hint` replaces the key hint under the box.
@@ -563,9 +543,9 @@ export function clearDraft(key: string) {
  * the command into the box, Ctrl/Cmd(+Shift)+Enter takes it and sends, Esc closes it; a click takes one too. Keys typed
  * while an IME composes are left to the IME.
  */
-export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onType, slash, put, hint }: {
+export function Composer({ placeholder, draft, onSend, onStop, onFocus, onType, slash, put, hint }: {
   placeholder: string;
-  draftKey?: string;
+  draft?: Chat;
   onSend: (text: string, mode: SendMode) => void | boolean | string | Promise<unknown>;
   onStop?: () => void;
   onFocus?: () => void;
@@ -575,10 +555,8 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
   put?: MutableRefObject<((texts: string[]) => void) | null>;
   hint?: string;
 }) {
-  const initial = useRef<Draft>(null as unknown as Draft);
-  if (initial.current === null) initial.current = loadDraft(draftKey);
-  const [input, setInput] = useState(initial.current.text);
-  const [caret, setCaret] = useState(initial.current.pos);
+  const [input, setInput] = useState("");
+  const [caret, setCaret] = useState(0);
   const [status, setStatus] = useState<string | null>(null);
   const [entries, setEntries] = useState<SlashEntry[] | null>(null);
   const [active, setActive] = useState(0);
@@ -588,22 +566,29 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
   const pendingCaret = useRef<number | null>(null);
-  const latest = useRef({ text: initial.current.text, pos: initial.current.pos });
-  const timer = useRef<number | undefined>(undefined);
-  const flush = () => {
-    window.clearTimeout(timer.current);
-    timer.current = undefined;
-    if (draftKey) storeDraft(draftKey, latest.current.text, latest.current.pos);
+  // The box's text, for `restore` and `put`; `typed`: the user changed it, so the saved draft no longer applies.
+  const latest = useRef("");
+  const typed = useRef(false);
+  const change = (text: string) => {
+    latest.current = text;
+    typed.current = true;
+    if (draft) drafts.type(draft, text);
   };
-  const flushRef = useRef(flush);
-  flushRef.current = flush;
-  const change = (text: string, pos: number) => {
-    latest.current = { text, pos };
-    if (!draftKey) return;
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => flushRef.current(), 300);
-  };
-  useEffect(() => () => flushRef.current(), []);
+  useEffect(() => {
+    if (!draft) return;
+    let live = true;
+    drafts.open(draft).then((text) => {
+      if (!live || typed.current || !text) return;
+      latest.current = text;
+      pendingCaret.current = text.length;
+      setInput(text);
+      setCaret(text.length);
+    }, () => {});
+    return () => {
+      live = false;
+      drafts.close(draft);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const el = ta.current;
     if (!el) return;
@@ -614,11 +599,6 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
       pendingCaret.current = null;
     }
   }, [input]);
-  // Restore the caret once (no focus steal); the height effect above already sized the restored text.
-  useLayoutEffect(() => {
-    const el = ta.current;
-    if (el && initial.current.text) el.setSelectionRange(initial.current.pos, initial.current.pos);
-  }, []);
 
   const query = slash ? slashQuery(input, caret) : null;
   const listing = query !== null && input !== dismissed;
@@ -643,8 +623,9 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
     const cmd = builtinOf(text);
     setInput("");
     setCaret(0);
-    change("", 0);
-    flush();
+    latest.current = "";
+    typed.current = true;
+    if (draft) drafts.sent(draft);
     setStatus(cmd ? t.slash.running(cmd.name) : null);
     Promise.resolve(onSend(text, mode)).then(
       (r) => {
@@ -658,16 +639,16 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
     );
   };
   const restore = (text: string) => {
-    if (latest.current.text) return; // the user has started something new
+    if (latest.current) return; // the user has started something new
     setInput(text);
-    change(text, text.length);
+    change(text);
   };
   const edit = (text: string, pos: number) => {
     onType?.();
     setStatus(null);
     setInput(text);
     setCaret(pos);
-    change(text, pos);
+    change(text);
   };
   const take = (e: SlashEntry) => {
     const next = acceptSlash(input, caret, e);
@@ -679,7 +660,7 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
   };
   if (put) {
     put.current = (texts) => {
-      const text = [...texts, latest.current.text].filter((x) => x.trim()).join("\n\n");
+      const text = [...texts, latest.current].filter((x) => x.trim()).join("\n\n");
       pendingCaret.current = text.length;
       edit(text, text.length);
       ta.current?.focus();
@@ -750,10 +731,7 @@ export function Composer({ placeholder, draftKey, onSend, onStop, onFocus, onTyp
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open ? `${listId}-${active}` : undefined}
         onFocus={onFocus}
-        onSelect={(e) => {
-          latest.current.pos = e.currentTarget.selectionStart;
-          setCaret(e.currentTarget.selectionStart);
-        }}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onChange={(e) => edit(e.target.value, e.target.selectionStart)}
         onKeyDown={onKey}
       />
