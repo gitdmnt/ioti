@@ -17,12 +17,11 @@ do not run, state that does not match after a restart.
   Any handler there must be idempotent.
 - On SIGINT the tauri CLI (with a beforeDevCommand) kills the beforeDev process tree and exits 130; it does not
   kill the app. The app's stderr is a pipe to the CLI, its stdout is inherited.
-- A build under another identifier starts on its own data dir (see `data_home` in `src-tauri/src/lib.rs`), but NOT
-  on its own webview storage: an unbundled build keeps WebKit data per binary name, so every `target/debug/ioti`
-  shares `~/Library/WebKit/ioti` (localStorage: appearance, task tray state, focus log) with the user's running app.
-  Its writes there can make the user's app's localStorage writes fail with `database is locked` (517) until that app
-  restarts. Keep test instances short, and check afterwards with
-  `log show --last 1h --style compact --predicate 'process == "com.apple.WebKit.Networking" AND eventMessage CONTAINS "SQLiteStorageArea::"'`.
+- A build under another identifier starts on its own data dir (see `data_home` in `src-tauri/src/lib.rs`) and its
+  own WebKit data store (`own_webview_store` there): `~/Library/WebKit/ioti/WebsiteDataStore/<UUID>`, the UUID fixed
+  by the identifier and printed at start (`webview data store ...` in the log). So a test instance never opens the
+  user's localStorage under `~/Library/WebKit/ioti/WebsiteData`. Always pass an identifier other than
+  `net.udama.ioti`: under that one the instance shares the user's harness.db and webview storage.
 
 ## Steps
 
@@ -52,8 +51,9 @@ do not run, state that does not match after a restart.
 
 ## Clean up
 
-Kill only what you started (by group), stop the test dev server, and delete the test data dir
-(`~/Library/Application Support/net.udama.ioti.t<task>` and the `~/Library/Caches/` entry of the same identifier;
-never `~/Library/WebKit/ioti`, which is the user's) and the `/tmp` copies. The dev server entry stays in the user's list until their app restarts.
+Kill only what you started (by group), stop the test dev server, and delete the test data: the data dir
+`~/Library/Application Support/net.udama.ioti.t<task>`, the `~/Library/Caches/` entry of the same identifier, and the
+webview store `~/Library/WebKit/ioti/WebsiteDataStore/<UUID from the log, lowercase>` (never
+`~/Library/WebKit/ioti/WebsiteData`, which is the user's), and the `/tmp` copies. The dev server entry stays in the user's list until their app restarts.
 The disk is often nearly full: if a build fails with "No space left on device", delete the worktree's
 `target/debug/incremental` and rerun with `CARGO_INCREMENTAL=0`.

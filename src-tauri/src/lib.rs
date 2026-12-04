@@ -107,6 +107,47 @@ fn data_home(
     })
 }
 
+/// An unbundled build keeps its WebKit data per binary name, so every `target/debug/ioti` would share the
+/// user's app's local storage; writes from two apps there fail with `database is locked`. A build under any
+/// other identifier than `IDENTIFIER` (a test instance, see `data_home`) gets a WebKit data store of its own,
+/// named after its identifier so a restart finds it again. The user's app keeps the default store and its values.
+fn own_webview_store(config: &mut tauri::Config) {
+    if config.identifier == IDENTIFIER {
+        return;
+    }
+    let store = webview_store_id(&config.identifier);
+    for w in &mut config.app.windows {
+        w.data_store_identifier = Some(store);
+    }
+    tracing::info!(
+        "webview data store {} (~/Library/WebKit/<binary>/WebsiteDataStore/)",
+        format_uuid(store)
+    );
+}
+
+/// FNV-1a over the identifier, 128 bits: the same on every build and Rust version.
+fn webview_store_id(identifier: &str) -> [u8; 16] {
+    let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
+    for b in identifier.bytes() {
+        h ^= u128::from(b);
+        h = h.wrapping_mul(0x0000000001000000000000000000013b);
+    }
+    h.to_be_bytes()
+}
+
+/// The store's directory name, as `NSUUID` prints it.
+fn format_uuid(b: [u8; 16]) -> String {
+    let hex: String = b.iter().map(|x| format!("{x:02X}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
+}
+
 /// WebKit keeps the webview's local storage (UI state) per identifier, or per binary name in an
 /// unbundled build. Copies the old one when the new one does not exist yet; must run before the webview exists.
 fn carry_webview_data(identifier: &str) {
@@ -245,8 +286,9 @@ pub fn run() {
         )
         .init();
 
-    let context = tauri::generate_context!();
+    let mut context = tauri::generate_context!();
     carry_webview_data(&context.config().identifier);
+    own_webview_store(context.config_mut());
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
@@ -298,4 +340,26 @@ pub fn run() {
         }
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_instances_get_their_own_webview_store() {
+        let mut config: tauri::Config =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        own_webview_store(&mut config);
+        assert_eq!(config.app.windows[0].data_store_identifier, None);
+        let store = |id: &str| {
+            let mut c = config.clone();
+            c.identifier = id.into();
+            own_webview_store(&mut c);
+            c.app.windows[0].data_store_identifier.unwrap()
+        };
+        assert_ne!(store("net.udama.ioti.t72"), store("net.udama.ioti.t722"));
+        assert_eq!(store("net.udama.ioti.t722"), store("net.udama.ioti.t722"));
+        assert_eq!(format_uuid([0xab; 16]).len(), 36);
+    }
 }
