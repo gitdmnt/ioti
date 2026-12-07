@@ -819,12 +819,20 @@ fn remove_locked(core: &Core, row: &Row, keep_branch: bool) -> anyhow::Result<()
 
 /// Deletes a worktree's directory: moved into `.trash` and deleted there in the background (a cloned `target`
 /// has tens of thousands of files), or in place when it cannot be moved. Nothing is left at `path`.
+/// The move is tried for a few seconds: Windows moves no directory a process still works in, and the task's
+/// servers are only just ending (`dev_servers::forget_task`).
 fn discard(core: &Core, path: &Path) -> anyhow::Result<()> {
     let trash = root(core).join(".trash");
     std::fs::create_dir_all(&trash)?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("wt");
     let aside = trash.join(format!("{name}-{}", now_ms()));
-    if std::fs::rename(path, &aside).is_ok() {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut moved = std::fs::rename(path, &aside).is_ok();
+    while !moved && path.is_dir() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        moved = std::fs::rename(path, &aside).is_ok();
+    }
+    if moved {
         std::thread::spawn(move || std::fs::remove_dir_all(aside));
     } else if path.is_dir() {
         std::fs::remove_dir_all(path)

@@ -458,7 +458,7 @@ mod tests {
         let cwd = format!("cwd {}", std::env::temp_dir().display());
         assert!(!err && out.contains(&cwd), "{out}");
 
-        // A loaded machine takes seconds to start bash.
+        // The reply names the command (`echo ready`) from the start: the wait is for the log's line.
         let mut log = String::new();
         for _ in 0..1500 {
             log = call(
@@ -468,7 +468,7 @@ mod tests {
             )
             .await
             .0;
-            if log.contains("ready") {
+            if log.ends_with("\nready") {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
