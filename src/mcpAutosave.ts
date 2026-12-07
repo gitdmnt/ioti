@@ -2,7 +2,9 @@
 // until its required fields are valid, then it joins the saved config when a field is left; the config is
 // written only when every saved row is valid (`mcp_config::set` rejects the whole of it otherwise).
 
-/** The OAuth client an HTTP server signs in with. `client_secret` is write-only (it goes to the Keychain). */
+import { isAbsolutePath, isRelativeInside } from "./paths";
+
+/** The OAuth client an HTTP server signs in with. `client_secret` is write-only (it goes to the credential store). */
 export type OAuth = { client_id: string; scopes: string[]; client_secret?: string };
 export type Connection = { transport: "http"; url: string; token: string | null; oauth?: OAuth | null } | { transport: "discovery"; path: string } | { transport: "stdio"; command: string; args: string[]; env: Record<string, string> };
 export type Server = { name: string; bot_ids: number[]; connection: Connection };
@@ -25,12 +27,10 @@ export function toForm(c: Config): Form {
   };
 }
 
-const relative = (p: string) => !p.startsWith("/") && !p.split("/").includes("..");
-
 export function validServer(s: Server): boolean {
   if (!/^[a-zA-Z0-9_-]{1,32}$/.test(s.name)) return false;
   switch (s.connection.transport) {
-    case "discovery": return s.connection.path.startsWith("/");
+    case "discovery": return isAbsolutePath(s.connection.path);
     case "stdio": return !!s.connection.command.trim();
     case "http":
       try {
@@ -42,7 +42,7 @@ export function validServer(s: Server): boolean {
 }
 
 export const validLink = (p: Link, servers: Set<string>) =>
-  p.project_id > 0 && servers.has(p.server) && p.vault_root.startsWith("/") && relative(p.folder) && p.brief.filter(Boolean).every(relative);
+  p.project_id > 0 && servers.has(p.server) && isAbsolutePath(p.vault_root) && isRelativeInside(p.folder) && p.brief.filter(Boolean).every(isRelativeInside);
 
 /** Drafts whose required fields are now valid stop being drafts (when a field is left, a choice is made). */
 export function promote(f: Form): Form {

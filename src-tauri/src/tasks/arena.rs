@@ -560,7 +560,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn members_speak_in_turn_edit_the_same_worktree_and_the_task_merges() {
         let repo = crate::worktree::tests::temp_repo();
-        let main = repo.path().canonicalize().unwrap();
+        let main = ioti_platform::fs::canonicalize(repo.path()).unwrap();
         let (core, llm, _dir) = testutil::core(
             vec![
                 say("s1", &["Alice"], "Alice writes a.txt, then Bob reviews it."),

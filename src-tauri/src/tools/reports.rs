@@ -72,11 +72,14 @@ const ONE_WAY: &str = "Anything the user must answer or act on (a choice, a conf
      USER.md names another language. Do not ask what USER.md or ordinary judgement already settles: decide it \
      and say why.";
 
-/// How a report links a local HTML file (`report_images`).
+/// How a report links a local HTML file (`report_images`). The path goes between `<>` with `/`, the form
+/// that reads the same in Markdown for the paths of every system (spaces, a Windows drive).
 const HTML_LINK: &str = "A comparison table, chart or screen mock may go in as one self-contained `.html` file \
-     linked as `[title](/absolute/path.html)`: the card shows a button that opens it in the user's web browser. \
-     Everything it uses must be inside it (`<script>`, `<style>`, `<svg>`, `data:` URIs; `<a href>` only to \
-     `https://`, `http://`, `mailto:` or `#`), or the report is refused. Do not open it yourself (`open`).";
+     linked as `[title](<absolute path>)`, the path between `<>` with `/` between its names \
+     (`</dir/page.html>`, `<C:/dir/page.html>`): the card shows a button that opens it in the user's web \
+     browser. Everything it uses must be inside it (`<script>`, `<style>`, `<svg>`, `data:` URIs; `<a href>` \
+     only to `https://`, `http://`, `mailto:` or `#`), or the report is refused. Do not open it yourself with \
+     a command.";
 
 fn task_report_schema() -> Value {
     json!({

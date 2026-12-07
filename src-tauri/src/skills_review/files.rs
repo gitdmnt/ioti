@@ -105,7 +105,7 @@ fn real(path: &Path) -> PathBuf {
         }
         existing.pop();
     }
-    let mut out = existing.canonicalize().unwrap_or(existing);
+    let mut out = ioti_platform::fs::canonicalize(&existing).unwrap_or(existing);
     out.extend(rest.into_iter().rev());
     out
 }
@@ -235,12 +235,22 @@ mod tests {
     #[tokio::test]
     async fn the_review_writes_skill_directories_only() {
         let (core, _llm, dir) = crate::testutil::core(vec![], 200_000);
-        let base = dir.path().canonicalize().unwrap();
+        let base = ioti_platform::fs::canonicalize(dir.path()).unwrap();
         let (skills, other, task) = (base.join("skills"), base.join("shared"), base.join("task"));
         std::fs::create_dir_all(skills.join("synced")).unwrap();
         std::fs::create_dir_all(&other).unwrap();
         std::fs::create_dir_all(&task).unwrap();
-        std::os::unix::fs::symlink(&task, skills.join("out")).unwrap();
+        // Where links may be made, a link out of the skills is one more way out that is refused.
+        let mut outside = vec![
+            task.join("x.md"),
+            skills.join("../task/x.md"),
+            skills.join("synced/x/SKILL.md"),
+            base.join("USER.md"),
+        ];
+        if ioti_platform::fs::symlinks_allowed(&base) {
+            ioti_platform::fs::symlink(&task, skills.join("out")).unwrap();
+            outside.push(skills.join("out/x.md"));
+        }
         let dirs = Arc::new(Dirs {
             roots: vec![skills.clone(), other.clone()],
             denied: vec![skills.join("synced")],
@@ -275,13 +285,7 @@ mod tests {
         assert!(!out.is_error, "{}", text(&out));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "a\nc\n");
 
-        for path in [
-            task.join("x.md"),
-            skills.join("../task/x.md"),
-            skills.join("out/x.md"),
-            skills.join("synced/x/SKILL.md"),
-            base.join("USER.md"),
-        ] {
+        for path in outside {
             let out = write
                 .call(
                     serde_json::json!({"path": path.to_str().unwrap(), "content": "no"}),

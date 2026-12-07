@@ -2299,6 +2299,19 @@ pub(super) mod tests {
         get(core, id).unwrap().status == want
     }
 
+    /// The bot's open report cards once there are `n` of them, each with its answer form. A turn files its
+    /// card after the task's status says `done`, and the card gets its form after it is listed, so a test
+    /// that reads a card waits for it here and not for the status.
+    pub(super) async fn open_cards(core: &Core, bot: &Bot, n: usize) -> Vec<reports::Entry> {
+        let open = || reports::list(core, Some(bot.id), 0).unwrap();
+        eventually(|| {
+            let open = open();
+            open.len() == n && open.iter().all(|e| e.form_id.is_some())
+        })
+        .await;
+        open()
+    }
+
     pub(super) fn bot_inputs(core: &Core, bot: &Bot) -> Vec<String> {
         thread::load_live(core, bot.thread_id)
             .unwrap()
@@ -2778,7 +2791,7 @@ pub(super) mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn configured_mcp_tool_runs_in_task_turn() {
-        let (core, llm, _dir) = testutil::core(
+        let (core, llm, dir) = testutil::core(
             vec![
                 ScriptedLlm::tool_call("m1", "mcp_list", json!({})),
                 ScriptedLlm::tool_call(
@@ -2797,14 +2810,21 @@ pub(super) mod tests {
             200_000,
         );
         let bot = new_bot(&core);
-        let server = r#"import sys,json
-for line in sys.stdin:
- m=json.loads(line)
- if 'id' not in m: continue
- method=m['method']
- r={'protocolVersion':'2025-06-18'} if method=='initialize' else {'tools':[{'name':'echo','inputSchema':{'type':'object'}}]} if method=='tools/list' else {'content':[{'type':'text','text':m['params']['arguments']['text']}]}
- print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':r}),flush=True)
-"#;
+        // A stdio server in bash, the one program every system of the app has: it answers `initialize`, lists
+        // the tool `echo`, and gives the `text` of a call back.
+        let server = r#"while IFS= read -r line; do
+  [[ $line =~ \"id\":([0-9]+) ]] || continue
+  id=${BASH_REMATCH[1]}
+  case $line in
+    *'"method":"initialize"'*) result='{"protocolVersion":"2025-06-18"}' ;;
+    *'"method":"tools/list"'*) result='{"tools":[{"name":"echo","inputSchema":{"type":"object"}}]}' ;;
+    *) [[ $line =~ \"text\":\"([^\"]*)\" ]]
+       result="{\"content\":[{\"type\":\"text\",\"text\":\"${BASH_REMATCH[1]}\"}]}" ;;
+  esac
+  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+done"#;
+        let server =
+            ioti_platform::process::script(&dir.path().join("mcp-server"), server).unwrap();
         ioti_core::mcp_config::set(
             &core,
             &ioti_core::mcp_config::Config {
@@ -2812,8 +2832,8 @@ for line in sys.stdin:
                     name: "test".into(),
                     bot_ids: vec![bot.id],
                     connection: ioti_core::mcp_config::Connection::Stdio {
-                        command: "python3".into(),
-                        args: vec!["-u".into(), "-c".into(), server.into()],
+                        command: server.to_string_lossy().into_owned(),
+                        args: Vec::new(),
                         env: Default::default(),
                     },
                 }],
@@ -3022,20 +3042,19 @@ for line in sys.stdin:
             "{refused:?}"
         );
         let e = &reports::list(&core, Some(bot.id), 0).unwrap()[0];
-        let prefix = "Look ![shot](file://";
+        let shown = "Look ![shot](";
         assert!(
-            e.body.explanation.starts_with(prefix),
+            e.body.explanation.starts_with(&format!("{shown}file://")),
             "{}",
             e.body.explanation
         );
-        let copy =
-            urlencoding::decode(&e.body.explanation[prefix.len()..e.body.explanation.len() - 1])
-                .unwrap()
-                .into_owned();
+        let link = &e.body.explanation[shown.len()..e.body.explanation.len() - 1];
+        let copy = crate::report_images::local_path(link, true).unwrap();
         let outputs = agent::spill_dir(&core, t.thread_id);
-        assert!(copy.starts_with(&outputs.display().to_string()), "{copy}");
+        assert!(copy.starts_with(&outputs), "{}", copy.display());
         std::fs::remove_file(&shot).unwrap();
-        assert_eq!(crate::tools::image::read_output(&core, &copy).unwrap(), png);
+        let read = crate::tools::image::read_output(&core, &copy.to_string_lossy());
+        assert_eq!(read.unwrap(), png);
     }
 
     /// A task_report the legwork review sends back reaches no one; the task files again and that one is the card.
@@ -3064,8 +3083,7 @@ for line in sys.stdin:
         let bot = new_bot(&core);
         let t = new_task(&core, &bot, "DNS");
         eventually(|| status_is(&core, t.id, "done")).await;
-        let queue = reports::list(&core, Some(bot.id), 0).unwrap();
-        assert_eq!(queue.len(), 1);
+        let queue = open_cards(&core, &bot, 1).await;
         assert_eq!(queue[0].body.decisions[0].question, "MX を切り替えますか");
         let sent_back = thread::load_live(&core, t.thread_id)
             .unwrap()
@@ -3105,8 +3123,7 @@ for line in sys.stdin:
         let bot = new_bot(&core);
         let t = new_task(&core, &bot, "Store");
         eventually(|| status_is(&core, t.id, "done")).await;
-        let queue = reports::list(&core, Some(bot.id), 0).unwrap();
-        assert_eq!(queue.len(), 1);
+        let queue = open_cards(&core, &bot, 1).await;
         let e = &queue[0];
         assert_eq!(
             (
@@ -3523,7 +3540,6 @@ for line in sys.stdin:
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_message_keeps_the_worktree_when_the_queue_entry_closes_at_once() {
-        use std::os::unix::fs::MetadataExt;
         let (core, llm, _dir) = testutil::core(
             vec![
                 bash("c1", "echo one > a.txt && git add -A && git commit -qm one"),
@@ -3554,7 +3570,7 @@ for line in sys.stdin:
         let entry = reports::list(&core, Some(bot.id), 0).unwrap()[0].id;
         // The open entry keeps the merged task's worktree.
         let tree = PathBuf::from(get(&core, t.id).unwrap().worktree.unwrap());
-        let inode = std::fs::metadata(&tree).unwrap().ino();
+        let id = ioti_platform::fs::file_id(&tree).unwrap();
         // task_message, then the entry's resolve right after (task #77): the task is queued before
         // `send_as` returns, so the clean-up the resolve runs leaves the worktree alone.
         send_as(&core, t.id, "[x] this one".into(), false).unwrap();
@@ -3563,7 +3579,7 @@ for line in sys.stdin:
         assert!(!worktree::settle(&core, t.id).unwrap());
         eventually(|| status_is(&core, t.id, "working")).await;
         // The same directory, not one removed and made again.
-        assert_eq!(std::fs::metadata(&tree).unwrap().ino(), inode);
+        assert_eq!(ioti_platform::fs::file_id(&tree).unwrap(), id);
         std::fs::write(tree.parent().unwrap().join("go"), "").unwrap();
         // The report card's note, then the final report.
         eventually(|| bot_inputs(&core, &bot).len() == 2).await;
@@ -3616,7 +3632,7 @@ for line in sys.stdin:
     #[tokio::test(flavor = "multi_thread")]
     async fn hold_merge_and_the_main_checkout_guard() {
         let repo = crate::worktree::tests::temp_repo();
-        let main = repo.path().canonicalize().unwrap();
+        let main = ioti_platform::fs::canonicalize(repo.path()).unwrap();
         let (core, llm, _dir) = testutil::core(
             vec![
                 bash(
@@ -3693,8 +3709,12 @@ for line in sys.stdin:
             "{system}"
         );
         // `bash` ran in the worktree and refused the command that names the main checkout.
-        let results = serde_json::to_string(&seen[2].messages).unwrap();
-        assert!(results.contains(&format!("{tree}\\n")), "{results}");
+        let results: Vec<String> = seen[2].messages.iter().map(thread::visible_text).collect();
+        let results = results.join("\n");
+        assert!(
+            results.contains(&format!("/wt/{}/{}\n", project.id, t.id)),
+            "{results}"
+        );
         assert!(
             results.contains(&format!(
                 "Not run: the command names the main checkout {}",
@@ -3761,8 +3781,7 @@ for line in sys.stdin:
                 .count()
         };
 
-        eventually(|| open().len() == 1).await;
-        let e = open().remove(0);
+        let e = open_cards(&core, &bot, 1).await.remove(0);
         assert!(
             e.body
                 .explanation
@@ -3785,7 +3804,7 @@ for line in sys.stdin:
         assert!(told);
 
         send_as(&core, t.id, "once more".into(), false).unwrap();
-        eventually(|| open().len() == 1).await;
+        open_cards(&core, &bot, 1).await;
         answer(0);
         eventually(|| completions() == 2).await;
         eventually(|| status_is(&core, t.id, "done")).await;
@@ -4898,10 +4917,10 @@ for line in sys.stdin:
             );
         }
         let got = serde_json::Value::Object(out);
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/src/testdata/s2_task_tools_golden.json"
-        );
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join("testdata")
+            .join("s2_task_tools_golden.json");
         if std::env::var_os("S2_GOLDEN_WRITE").is_some() {
             std::fs::write(path, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
         }

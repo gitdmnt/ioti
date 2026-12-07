@@ -298,8 +298,8 @@ export function toCreated(r: Record<string, unknown>): ProjectCreated {
 export type SlashBuiltin = "compact" | "memory_sync" | "settings" | "stats" | "usage";
 /** A slash command candidate: `name` follows the `/` (`skill:<name>` for a skill). */
 export interface SlashEntry { name: string; builtin: SlashBuiltin | null; description: string; takes_args: boolean }
-/** How a typed message reaches a busy bot: `interrupt` (Cmd+Shift+Enter) stops the running turn, `queue`
- *  (Cmd+Enter) waits for it (omp's steer and follow-up). */
+/** How a typed message reaches a busy bot: `interrupt` (Ctrl/Cmd+Shift+Enter) stops the running turn, `queue`
+ *  (Ctrl/Cmd+Enter) waits for it (omp's steer and follow-up). */
 export type SendMode = "interrupt" | "queue";
 /** A message queued for a busy bot (`bots::Queued`). */
 export interface Queued { id: number; text: string; created_at: number }
@@ -352,7 +352,7 @@ export interface PreviewItem {
   op: string; kind: string; id: number | null; path: string | null; field: string | null; reason: string; before: string; after: string | null;
 }
 
-/** A font family installed on this Mac; `mono` when its Latin letters share one width. */
+/** A font family installed on this machine; `mono` when its Latin letters share one width. */
 export interface FontFamily { name: string; mono: boolean }
 
 // ---------- commands ----------
@@ -389,7 +389,7 @@ export const api = {
   /** A message, or a built-in slash command: then resolves when it is done, with what it did. `mode`: whether a
    *  message interrupts the running turn or waits for it (an idle bot gets either at once). */
   botSend: (id: number, text: string, mode: SendMode) => invoke<SlashDone | null>("bot_send", { id, text, mode }),
-  /** Messages queued for the bot (Cmd+Enter while it works), oldest first, until each starts its turn. */
+  /** Messages queued for the bot (Ctrl/Cmd+Enter while it works), oldest first, until each starts its turn. */
   botQueued: (id: number) => invoke<Queued[]>("bot_queued", { id }),
   /** Takes a queued message back before its turn: its text, or null when its turn already started. */
   botUnqueue: (id: number, queuedId: number) => invoke<string | null>("bot_unqueue", { id, queuedId }),
@@ -510,7 +510,7 @@ export const api = {
   skillRestore: (id: number) => invoke<void>("skill_restore", { id }),
   /** Restores everything the last pass put away; returns what could not go back. */
   skillsRestorePass: () => invoke<CurationFailed[]>("skills_restore_pass"),
-  /** Opens the global skills directory in Finder (made if missing) and returns its path. */
+  /** Opens the global skills directory in the system's file manager (made if missing) and returns its path. */
   skillsOpenGlobal: () => invoke<string>("skills_open_global"),
 
   forgetStart: (botId: number | null, target: string) => invoke<number>("forget_start", { botId, target }),

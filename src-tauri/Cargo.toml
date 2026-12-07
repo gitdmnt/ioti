@@ -33,6 +33,7 @@ serde_json.workspace = true
 ioti-router.workspace = true
 ioti-core.workspace = true
 ioti-discord.workspace = true
+ioti-platform.workspace = true
 tauri-plugin-notification = "2.8.1"
 tauri-plugin-deep-link = "2.6.3"
 tokio.workspace = true
@@ -52,13 +53,14 @@ base64 = "0.23.1"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 urlencoding = "2.1.3"
 rand = "0.10.4"
-libc = "0.2"
+# The installed fonts, their names and their metrics, read the same way on every system (commands/fonts.rs).
+fontdb = "0.24"
+ttf-parser = "0.25"
+lcid = "0.3"
+# Opens a local HTML file in the program for web pages on every system, not the one for `.html` files, which may
+# be an editor (commands/images.rs).
+webbrowser = "1.2.8"
 
 [dev-dependencies]
 ioti-core = { workspace = true, features = ["testutil"] }
 tempfile = "3.27.0"
-
-
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2-core-foundation = "0.3"
-objc2-core-text = "0.3"

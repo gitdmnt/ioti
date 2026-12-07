@@ -599,8 +599,8 @@ fn s4_runs_twice() {
     assert_eq!(db.with(|c| Ok(s4_rows(c)?)).unwrap(), first);
 }
 
-/// Migrates a copy of a real database: `HARNESS_DB_COPY=/tmp/copy.db cargo test --workspace -- --ignored real_copy`.
-/// Make the copy with `sqlite3 'file:<data dir>/harness.db?mode=ro' "VACUUM INTO '/tmp/copy.db'"`.
+/// Migrates a copy of a real database: `HARNESS_DB_COPY=<copy.db> cargo test --workspace -- --ignored real_copy`.
+/// Make the copy with `sqlite3 'file:<data dir>/harness.db?mode=ro' "VACUUM INTO '<copy.db>'"`.
 #[test]
 #[ignore]
 fn migrates_a_real_copy() {

@@ -230,7 +230,7 @@ function FormBody({ form, botName, onDismiss, onSent }: { form: UserForm; botNam
     ev.preventDefault();
     if (!busy) send(draft);
   };
-  // Only the Submit button sends, or Cmd/Ctrl+Enter: a plain Enter in a field (or the one that confirms an IME
+  // Only the Submit button sends, or Ctrl/Cmd+Enter: a plain Enter in a field (or the one that confirms an IME
   // conversion) would send half an answer. Buttons keep their own Enter.
   const onKeyDown = (ev: KeyboardEvent<HTMLFormElement>) => {
     if (!(ev.target instanceof HTMLInputElement)) return;

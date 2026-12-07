@@ -296,10 +296,11 @@ fn owner_role_prompt(core: &Core, bot: &Bot) -> String {
          (lines 10 to 20: `![[/absolute/path#L10-L20]]`) instead of copying them: the chat shows the file there \
          (Markdown rendered, other text as a code block) and Discord gets it as a code block or attachment, \
          while your context keeps only that line. A comparison table, chart or screen mock may go in as one \
-         self-contained `.html` file in your working directory, linked as `[title](/absolute/path.html)`: the chat \
+         self-contained `.html` file in your working directory, linked as `[title](<absolute path>)`, the path \
+         between `<>` with `/` between its names (`</dir/page.html>`, `<C:/dir/page.html>`): the chat \
          shows a button that opens it in the user's web browser. Everything it uses must be inside it \
          (`<script>`, `<style>`, `<svg>`, `data:` URIs; `<a href>` only to `https://`, `http://`, `mailto:` or `#`). \
-         Do not open it yourself (`open`).\n\
+         Do not open it yourself with a command.\n\
          Messages wrapped in <system-input> come from routines, your tasks or other bots, not from the user.\n\
          The user has other bots too: `bot_list` shows them, `bot_message` sends one a letter. A letter to you \
          arrives as <system-input> starting with `Letter from bot #id`; answer it with `bot_message` when it \
@@ -861,26 +862,33 @@ mod tests {
                     .count(),
                 usize::from(verdict)
             );
-            let seen = llm.seen.lock().unwrap();
-            let judges: Vec<_> = seen
-                .iter()
-                .filter(|c| {
-                    c.system
-                        .iter()
-                        .any(|s| s.text.contains(ACTION_JUDGE_PROMPT))
-                })
-                .collect();
-            assert_eq!(judges.len(), 1);
-            let judge_input = thread::visible_text(&judges[0].messages[0]);
-            assert!(judge_input.contains(input));
-            assert!(judge_input.contains(first));
-            drop(seen);
-            let notifications: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
-                .filter_map(|e| match e {
-                    CoreEvent::Notification(n) => Some(n),
-                    _ => None,
-                })
-                .collect();
+            {
+                let seen = llm.seen.lock().unwrap();
+                let judges: Vec<_> = seen
+                    .iter()
+                    .filter(|c| {
+                        c.system
+                            .iter()
+                            .any(|s| s.text.contains(ACTION_JUDGE_PROMPT))
+                    })
+                    .collect();
+                assert_eq!(judges.len(), 1);
+                let judge_input = thread::visible_text(&judges[0].messages[0]);
+                assert!(judge_input.contains(input));
+                assert!(judge_input.contains(first));
+            }
+            // The notification follows the end of the turn.
+            let mut notifications = Vec::new();
+            eventually(|| {
+                notifications.extend(std::iter::from_fn(|| events.try_recv().ok()).filter_map(
+                    |e| match e {
+                        CoreEvent::Notification(n) => Some(n),
+                        _ => None,
+                    },
+                ));
+                !notifications.is_empty()
+            })
+            .await;
             assert_eq!(notifications.len(), 1);
             assert_eq!(notifications[0].body, expected);
         }
@@ -1108,7 +1116,7 @@ for line in sys.stdin:
             thread::visible_text(live(&core, &bot).last().unwrap()),
             "元の返答"
         );
-        assert_eq!(get(&core, bot.id).unwrap().status, "idle");
+        eventually(|| get(&core, bot.id).unwrap().status == "idle").await;
     }
 
     /// Chat from `ScriptedLlm`; judge-only requests answered with probability `p` of yes, and kept.
@@ -1850,8 +1858,13 @@ mod u1_golden {
             .unwrap();
             crate::skills::sync_with_home(&core, Some(home.path())).unwrap();
             persona::write_soul(&core, bot.id, "Answer like a pirate.\n").unwrap();
+            // The data directory as `<data>`, with the `/` of the golden file after it on every system.
+            let data = format!("{}{}", dir.path().display(), std::path::MAIN_SEPARATOR);
             let texts = |p: &prefix::Prefix| -> Vec<String> {
-                p.blocks.iter().map(|b| b.text.clone()).collect()
+                p.blocks
+                    .iter()
+                    .map(|b| b.text.replace(&data, "<data>/"))
+                    .collect()
             };
             let main = conversation(&core, bot.thread_id).unwrap().unwrap();
             let main_tools = tools_for(&core, &bot, &main).unwrap();
@@ -1875,11 +1888,12 @@ mod u1_golden {
                 }),
             );
         }
-        let got = serde_json::to_string_pretty(&out)
-            .unwrap()
-            .replace(&dir.path().display().to_string(), "<data>");
+        let got = serde_json::to_string_pretty(&out).unwrap();
         if std::env::var_os("U1_GOLDEN_WRITE").is_some() {
-            let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/testdata/u1_golden.json");
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("src")
+                .join("testdata")
+                .join("u1_golden.json");
             std::fs::write(path, got.clone() + "\n").unwrap();
         }
         let want = include_str!("testdata/u1_golden.json");
@@ -1984,10 +1998,10 @@ mod s2_golden {
             out.insert(key.into(), cases.into());
         }
         let got = serde_json::Value::Object(out);
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/src/testdata/s2_tools_golden.json"
-        );
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join("testdata")
+            .join("s2_tools_golden.json");
         if std::env::var_os("S2_GOLDEN_WRITE").is_some() {
             std::fs::write(path, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
         }

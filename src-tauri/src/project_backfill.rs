@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use rusqlite::params;
 use serde::Serialize;
@@ -44,14 +44,37 @@ pub struct Plan {
 
 struct Proj {
     id: i64,
-    /// The path and, under the home directory, its `~/` form.
+    /// The ways text names the path ([`forms`]).
     forms: Vec<String>,
     path: String,
 }
 
+/// The ways text names `path`: as it is and, under the home directory, with `~` for the home; each also as a
+/// shell command writes it (with `/`) and as JSON holds it (tool call arguments are read as JSON text), where
+/// the system's separator makes these differ.
+fn forms(path: &str, home: Option<&Path>) -> Vec<String> {
+    let mut forms = vec![path.to_owned()];
+    if let Some(rest) = home
+        .and_then(|h| Path::new(path).strip_prefix(h).ok())
+        .filter(|rest| !rest.as_os_str().is_empty())
+    {
+        forms.push(Path::new("~").join(rest).to_string_lossy().into_owned());
+    }
+    for i in 0..forms.len() {
+        let slashed = forms[i].replace(std::path::MAIN_SEPARATOR, "/");
+        let quoted = Value::from(forms[i].as_str()).to_string();
+        let json = quoted[1..quoted.len() - 1].to_owned();
+        for other in [slashed, json] {
+            if !forms.contains(&other) {
+                forms.push(other);
+            }
+        }
+    }
+    forms
+}
+
 /// Infers a project for every task with `project_id` NULL. With `apply` false nothing is written.
 pub fn infer_task_projects(core: &Core, apply: bool) -> anyhow::Result<Plan> {
-    let home = std::env::var("HOME").unwrap_or_default();
     let projects: Vec<Proj> = core
         .db
         .with(|c| {
@@ -60,15 +83,10 @@ pub fn infer_task_projects(core: &Core, apply: bool) -> anyhow::Result<Plan> {
             Ok(rows.collect::<Result<Vec<_>, _>>()?)
         })?
         .into_iter()
-        .map(|(id, path)| {
-            let mut forms = vec![path.clone()];
-            if let Some(rest) = path
-                .strip_prefix(&home)
-                .filter(|r| !home.is_empty() && r.starts_with('/'))
-            {
-                forms.push(format!("~{rest}"));
-            }
-            Proj { id, forms, path }
+        .map(|(id, path)| Proj {
+            id,
+            forms: forms(&path, core.home.as_deref()),
+            path,
         })
         .collect();
     let tasks: Vec<(i64, i64, String, i64)> = core.db.with(|c| {
@@ -279,7 +297,7 @@ fn commits_in(repo: &Path, words: &BTreeSet<String>) -> BTreeSet<String> {
         return BTreeSet::new();
     }
     let run = || -> anyhow::Result<BTreeSet<String>> {
-        let mut child = Command::new("git")
+        let mut child = ioti_platform::process::command("git")
             .arg("-C")
             .arg(repo)
             .args(["cat-file", "--batch-check=%(objecttype)"])
@@ -326,8 +344,21 @@ mod tests {
         assert_eq!(words, ["1a2b3c4", "deadbee"]);
     }
 
+    #[test]
+    fn a_path_is_looked_for_in_every_way_text_writes_it() {
+        let home = Path::new("home").join("u");
+        let path = home.join("code").join("app").to_string_lossy().into_owned();
+        let forms = forms(&path, Some(&home));
+        for form in [path.as_str(), "home/u/code/app", "~/code/app"] {
+            assert!(forms.iter().any(|f| f == form), "{form}: {forms:?}");
+        }
+        // Outside the home, and the home itself: no `~` form.
+        assert!(super::forms("elsewhere", Some(&home)) == ["elsewhere"]);
+        assert!(!super::forms(&home.to_string_lossy(), Some(&home)).contains(&"~".into()));
+    }
+
     fn git(dir: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
+        let out = ioti_platform::process::command("git")
             .arg("-C")
             .arg(dir)
             .args(args)

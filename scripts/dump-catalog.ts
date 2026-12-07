@@ -2,11 +2,13 @@
 // Usage: bun scripts/dump-catalog.ts
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
-// The package lives in the per-user global bun dir, so its path is only known at runtime.
-const piCatalog = join(homedir(), ".bun/install/global/node_modules/@oh-my-pi/pi-catalog/src/index.ts");
-const { getBundledModels, getBundledProviders } = await import(piCatalog);
-const { buildModel } = await import(join(piCatalog, "../build.ts"));
+// The package lives in the per-user global bun dir, so its path is only known at runtime. It is imported by
+// file URL: a Windows path (`C:\...`) is not a module specifier everywhere.
+const piCatalog = join(homedir(), ".bun", "install", "global", "node_modules", "@oh-my-pi", "pi-catalog", "src");
+const { getBundledModels, getBundledProviders } = await import(pathToFileURL(join(piCatalog, "index.ts")).href);
+const { buildModel } = await import(pathToFileURL(join(piCatalog, "build.ts")).href);
 
 /**
  * Kimi Code rows are Chat Completions models in pi-catalog, but omp (pi-ai `streamKimi`) sends the ones

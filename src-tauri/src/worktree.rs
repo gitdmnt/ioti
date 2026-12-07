@@ -27,7 +27,7 @@ const STALE_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// `git -C dir args`; stdout untrimmed. Errors carry stderr.
 pub fn git_raw(dir: &Path, args: &[&str]) -> anyhow::Result<String> {
-    let out = std::process::Command::new("git")
+    let out = ioti_platform::process::command("git")
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -51,21 +51,9 @@ pub fn branch_name(task_id: i64) -> String {
     format!("harness/task-{task_id}")
 }
 
-/// `~/Library/Caches/<app>` when the data dir is `~/Library/Application Support/<app>` (no spaces in the
-/// path, outside Spotlight and backups); elsewhere (tests) the data dir.
-pub(crate) fn cache_dir(data_dir: &Path) -> PathBuf {
-    let support = data_dir.parent();
-    let library = support.and_then(Path::parent);
-    match (data_dir.file_name(), support, library) {
-        (Some(app), Some(s), Some(l)) if s.ends_with("Library/Application Support") => {
-            l.join("Caches").join(app)
-        }
-        _ => data_dir.to_owned(),
-    }
-}
-
+/// `wt` in the app's cache directory (`dirs::cache_for`: outside backups, and on macOS a path without spaces).
 fn default_root(data_dir: &Path) -> PathBuf {
-    cache_dir(data_dir).join("wt")
+    ioti_platform::dirs::cache_for(data_dir).join("wt")
 }
 
 pub fn root(core: &Core) -> PathBuf {
@@ -286,8 +274,9 @@ pub fn carry_paths(project: &Project) -> Vec<String> {
         .collect()
 }
 
-/// APFS clones (`cp -cRp`) of `paths` from the main checkout. Returns what could not be cloned; the task
-/// goes on without those (it builds from nothing).
+/// Copy-on-write clones of `paths` from the main checkout where the file system makes them (APFS, Btrfs, XFS,
+/// ReFS), plain copies elsewhere (`fs::clone_tree`). Returns what could not be cloned; the task goes on without
+/// those (it builds from nothing).
 fn carry(repo: &Path, tree: &Path, paths: &[String]) -> Vec<String> {
     let mut failed = Vec::new();
     for p in paths {
@@ -298,19 +287,11 @@ fn carry(repo: &Path, tree: &Path, paths: &[String]) -> Vec<String> {
         if let Some(parent) = dst.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let out = std::process::Command::new("cp")
-            .arg("-cRp")
-            .arg(&src)
-            .arg(&dst)
-            .output();
-        let err = match out {
-            Ok(o) if o.status.success() => continue,
-            Ok(o) => String::from_utf8_lossy(&o.stderr).trim().to_owned(),
-            Err(e) => e.to_string(),
+        let Err(err) = ioti_platform::fs::clone_tree(&src, &dst) else {
+            continue;
         };
         let _ = std::fs::remove_dir_all(&dst);
-        let last = err.lines().last().unwrap_or_default();
-        failed.push(format!("could not clone {p} into the worktree: {last}"));
+        failed.push(format!("could not clone {p} into the worktree: {err}"));
     }
     failed
 }
@@ -335,7 +316,7 @@ fn rebase(tree: &Path, row: &Row) -> anyhow::Result<Rebased> {
         Some(b) if is_ancestor(tree, b, &branch) => b.to_owned(),
         _ => git(tree, &["merge-base", &tip, &branch])?,
     };
-    let out = std::process::Command::new("git")
+    let out = ioti_platform::process::command("git")
         .arg("-C")
         .arg(tree)
         .args(["rebase", "--autostash", "--onto", &tip, &upstream, &branch])
@@ -838,12 +819,20 @@ fn remove_locked(core: &Core, row: &Row, keep_branch: bool) -> anyhow::Result<()
 
 /// Deletes a worktree's directory: moved into `.trash` and deleted there in the background (a cloned `target`
 /// has tens of thousands of files), or in place when it cannot be moved. Nothing is left at `path`.
+/// The move is tried for a few seconds: Windows moves no directory a process still works in, and the task's
+/// servers are only just ending (`dev_servers::forget_task`).
 fn discard(core: &Core, path: &Path) -> anyhow::Result<()> {
     let trash = root(core).join(".trash");
     std::fs::create_dir_all(&trash)?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("wt");
     let aside = trash.join(format!("{name}-{}", now_ms()));
-    if std::fs::rename(path, &aside).is_ok() {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut moved = std::fs::rename(path, &aside).is_ok();
+    while !moved && path.is_dir() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        moved = std::fs::rename(path, &aside).is_ok();
+    }
+    if moved {
         std::thread::spawn(move || std::fs::remove_dir_all(aside));
     } else if path.is_dir() {
         std::fs::remove_dir_all(path)
@@ -1116,7 +1105,7 @@ pub fn save_fork(tree: &Path, refname: &str) -> anyhow::Result<String> {
     let path = git(tree, &["rev-parse", "--git-path", "index.ioti-fork"])?;
     let index = tree.join(path);
     let run = |args: &[&str]| -> anyhow::Result<String> {
-        let out = std::process::Command::new("git")
+        let out = ioti_platform::process::command("git")
             .arg("-C")
             .arg(tree)
             .args(args)
@@ -1178,10 +1167,11 @@ pub fn drop_ref(repo: &Path, refname: &str) {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::path::Path;
-    use std::process::Command;
+
+    use ioti_platform::process;
 
     pub fn sh(dir: &Path, cmd: &str) {
-        let ok = Command::new("sh")
+        let ok = process::command(process::bash())
             .arg("-c")
             .arg(cmd)
             .current_dir(dir)
@@ -1191,12 +1181,13 @@ pub(crate) mod tests {
         assert!(ok, "{cmd}");
     }
 
-    /// A temp git repo with one commit on `main`.
+    /// A temp git repo with one commit on `main`. Line ends stay as they are written, whatever the git of this
+    /// machine is set to (Git for Windows turns them into CRLF at a checkout).
     pub fn temp_repo() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         sh(
             dir.path(),
-            "git init -q -b main && git config user.name t && git config user.email t@t && echo hi > README.md && git add -A && git commit -qm init",
+            "git init -q -b main && git config user.name t && git config user.email t@t && git config core.autocrlf false && echo hi > README.md && git add -A && git commit -qm init",
         );
         dir
     }
@@ -1330,15 +1321,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn default_root_is_in_caches_next_to_the_app_data() {
-        assert_eq!(
-            default_root(Path::new("/Users/u/Library/Application Support/com.x.app")),
-            Path::new("/Users/u/Library/Caches/com.x.app/wt")
-        );
-        assert_eq!(
-            default_root(Path::new("/tmp/data")),
-            Path::new("/tmp/data/wt")
-        );
+    fn default_root_of_a_data_dir_outside_the_system_s_place_is_inside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(default_root(dir.path()), dir.path().join("wt"));
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -110,7 +110,7 @@ function Providers() {
     <>
       {storeError.data && (
         <div className="card banner-error">
-          {t.settings.keychainFailed(storeError.data)}
+          {t.settings.credentialStoreFailed(storeError.data)}
         </div>
       )}
       <div className="card">

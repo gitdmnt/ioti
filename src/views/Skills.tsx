@@ -26,7 +26,7 @@ export function SkillsSettings() {
 const isUsers = (s: SkillEntry) => s.kind === "shared" || s.kind === "bot" || s.kind === "external";
 
 /** Every skill under who sees it (global, each bot, each project, external, bundled). An opened row has the user's
- * switches (on, pinned, locked), Finder, moving a bot's skill to the global folder, renaming, and its SKILL.md and
+ * switches (on, pinned, locked), opening its folder, moving a bot's skill to the global folder, renaming, and its SKILL.md and
  * files. */
 function SkillsList() {
   const ui = useUi();

@@ -489,15 +489,13 @@ mod tests {
         assert_eq!(git(main, &["log", "--format=%s", "main"]), "init");
 
         let e = answer(&core, bot.id, "pg");
-        let told = texts(&core, &t);
-        assert!(
-            told.contains(&format!(
-                "[speculation] The answer to [db] is not the recommendation you went on with. Before this turn \
-                 the harness puts your worktree back where it was when you filed report card #{} (`{name}`)",
-                e.id
-            )),
-            "{told}"
+        // The answer reaches the task's thread when its next turn starts.
+        let said = format!(
+            "[speculation] The answer to [db] is not the recommendation you went on with. Before this turn \
+             the harness puts your worktree back where it was when you filed report card #{} (`{name}`)",
+            e.id
         );
+        eventually(|| texts(&core, &t).contains(&said)).await;
         eventually(|| {
             status_is(&core, t.id, "done") && get(&core, t.id).unwrap().merge_state == "merged"
         })

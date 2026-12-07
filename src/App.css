@@ -14,9 +14,12 @@
   --fz: 1;
   /* control heights; the floors keep small text clickable */
   --h-sm: max(16px, calc(20px * var(--fz))); --h-ctl: max(20px, calc(28px * var(--fz))); --h-in: max(22px, calc(32px * var(--fz))); --h-row: max(28px, calc(48px * var(--fz)));
-  /* type */
-  --ui: "LINE Seed JP", "Hiragino Sans", sans-serif;
-  --mono: "M PLUS 1 Code", "SF Mono", Menlo, monospace;
+  /* type: the bundled faces, then for glyphs they lack a face of each OS (macOS, Windows, Linux). A font chosen in
+     Settings › appearance goes before the bundled stack (util.ts) */
+  --ui-bundled: "LINE Seed JP", "Hiragino Sans", "Yu Gothic UI", Meiryo, "Noto Sans CJK JP", sans-serif;
+  --mono-bundled: "M PLUS 1 Code", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --ui: var(--ui-bundled);
+  --mono: var(--mono-bundled);
   --f-s: calc(11px * var(--fz)); --fs: calc(12px * var(--fz)); --f-b: calc(14px * var(--fz)); --f-h: calc(17px * var(--fz)); --f-xl: calc(20px * var(--fz));
   --w-body: 500; --w-strong: 700; --w-head: 900; --w-mono-strong: 600;
   --lh: 1.5; --lh-read: 1.7; --lh-tight: 1.3;

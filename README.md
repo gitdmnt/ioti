@@ -1,13 +1,14 @@
 # IOTI
 
-IOTI is a macOS desktop app (Tauri v2, Rust and React) that keeps LLM bots
+IOTI is a desktop app for macOS, Windows and Linux (Tauri v2, Rust and React) that keeps LLM bots
 running in the background. Each bot has a name, a role, a model and one
 persistent thread. You talk to a bot like a coworker; it hands real work to
 sub-agent tasks, keeps long-term memory, and asks you for decisions through a
 report queue.
 
-The project is developed for personal use and changes quickly. It is built and
-tested on macOS only.
+The project is developed for personal use and changes quickly. What differs
+between operating systems lives in one crate, `ioti-platform` (in ioti-core);
+CI builds and tests on macOS, Windows and Linux.
 
 ## Features
 
@@ -30,22 +31,25 @@ tested on macOS only.
 - **Usage limits and statistics**: 5-hour and weekly subscription usage, cost,
   cache and latency statistics, budgets, and OpenTelemetry (OTLP/HTTP) export.
   Statistics store numbers and IDs only, never message text.
-- **Notifications and routines**: OS notifications, the Dock badge and a
+- **Notifications and routines**: OS notifications, the app icon badge and a
   Discord webhook; cron routines that send a prompt to a bot.
 - **Discord chat**: give a bot its own Discord bot token and talk to it in a
   Discord DM, in the same conversation as in the app (`docs/discord.md`).
 - **UI** in English and Japanese, with light and dark themes.
 
-Credentials are stored in the macOS Keychain in release builds.
+Credentials are stored in the system's credential store (Keychain, Windows
+Credential Manager, Secret Service) in release builds.
 
 ## Building
 
-The app depends on [ioti-core](https://github.com/gitdmnt/ioti-core) (`ioti-router` and
-`ioti-core`) as a git dependency pinned to a commit (`rev`), so no sibling checkout is needed.
+The app depends on [ioti-core](https://github.com/gitdmnt/ioti-core) (`ioti-platform`, `ioti-router`,
+`ioti-core` and `ioti-discord`) as a git dependency pinned to a commit (`rev`), so no sibling checkout is needed.
 The dependency is declared once, in `[workspace.dependencies]` of `Cargo.toml`.
 
-Requirements: macOS, [Rust](https://rustup.rs/) (stable, edition 2024),
-[Bun](https://bun.sh/), and the Xcode command line tools.
+Requirements: [Rust](https://rustup.rs/) (stable, edition 2024), [Bun](https://bun.sh/), git with `bash`
+(on Windows: [Git for Windows](https://gitforwindows.org/), whose bash runs the bots' commands), and what
+[Tauri needs on your system](https://tauri.app/start/prerequisites/) (Xcode command line tools, WebView2 and
+the MSVC build tools, or the WebKitGTK packages).
 
 ```sh
 bun install
@@ -70,7 +74,7 @@ bun test
 
 | Path | Contents |
 |---|---|
-| `../ioti-core` | separate repository: `ioti-router` (model catalog, authentication, wire layer, usage limits) and `core` (the app core without Tauri: bots, tasks, agent loop, memory, tools, web, projects, statistics, notifications) |
+| `../ioti-core` | separate repository: `ioti-platform` (everything that differs between operating systems), `ioti-router` (model catalog, authentication, wire layer, usage limits) and `core` (the app core without Tauri: bots, tasks, agent loop, memory, tools, web, projects, statistics, notifications) |
 | `src-tauri` | the Tauri shell: tray, notifications, deep links, commands |
 | `src` | the React UI |
 | `docs` | design notes and the roadmap (in Japanese) |

@@ -190,8 +190,11 @@ async fn a_warm_review_forks_the_task_and_writes_a_skill_file() {
         assert!(told.contains("(none yet)"), "{now:?}");
         assert!(
             told.contains(&format!(
-                "A new skill goes to {}/<name>/SKILL.md",
-                skills::bot_dir(dir.path(), bot.id).display()
+                "A new skill goes to {}.",
+                skills::bot_dir(dir.path(), bot.id)
+                    .join("<name>")
+                    .join("SKILL.md")
+                    .display()
             )),
             "{told}"
         );
@@ -280,6 +283,8 @@ async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
     quota(&core, 0.90);
     let t = new_task(&core, &bot);
     eventually(|| llm.seen.lock().unwrap().len() == 3).await;
+    // The turn record follows the last request.
+    eventually(|| sent_to_review(&core, t.id).len() == 1).await;
     assert_eq!(sent_to_review(&core, t.id), [Some(true)]);
     assert_eq!(reviews(&core), []);
     assert_eq!(
@@ -294,6 +299,10 @@ async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
     quota(&core, 0.75);
     tasks::send(&core, t.id, "once more".into()).unwrap();
     eventually(|| llm.seen.lock().unwrap().len() == 8).await;
+    eventually(|| {
+        sent_to_review(&core, t.id).len() == 2 && reviews(&core).iter().any(|r| r.1.is_some())
+    })
+    .await;
     assert_eq!(sent_to_review(&core, t.id), [Some(true), Some(true)]);
     assert_eq!(reviews(&core), [("summary".into(), Some("done".into()))]);
     {
@@ -339,6 +348,7 @@ async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
     quota(&core, 0.0);
     tasks::send(&core, t.id, "and once more".into()).unwrap();
     eventually(|| llm.seen.lock().unwrap().len() == 11).await;
+    eventually(|| sent_to_review(&core, t.id).len() == 3).await;
     assert_eq!(
         sent_to_review(&core, t.id),
         [Some(true), Some(true), Some(false)]
@@ -614,6 +624,11 @@ async fn start_clears_what_a_cut_off_review_left() {
 
 const DEPLOY: &str = ".claude/skills/deploy/SKILL.md";
 
+/// [`DEPLOY`] as the system writes the path.
+fn deploy_path() -> String {
+    DEPLOY.replace('/', std::path::MAIN_SEPARATOR_STR)
+}
+
 /// A project whose repository has the skill `deploy`, and a task in it that may change `README.md` only.
 fn repo_task(core: &Arc<Core>, bot: &Bot) -> (tempfile::TempDir, Task) {
     let repo = crate::worktree::tests::temp_repo();
@@ -707,7 +722,7 @@ async fn a_review_fixes_a_repository_skill_in_the_worktree_and_the_merge_takes_i
         .find(|l| l.starts_with("- deploy [the repository's] "))
         .unwrap_or_else(|| panic!("{told}"));
     assert!(
-        line.ends_with(&format!("{DEPLOY}: Deploying"))
+        line.ends_with(&format!("{}: Deploying", deploy_path()))
             && !line.contains(&main.display().to_string()),
         "the worktree's file, which the review may change: {line}"
     );
@@ -744,7 +759,7 @@ async fn a_review_leaves_the_repository_skill_alone_when_the_project_says_so() {
     let seen = llm.seen.lock().unwrap();
     let told = texts(&seen[4]);
     assert!(
-        told[told.len() - 1].contains(&format!("{DEPLOY}: Deploying (read only here)")),
+        told[told.len() - 1].contains(&format!("{}: Deploying (read only here)", deploy_path())),
         "{told:?}"
     );
     let last = texts(&seen[6]);

@@ -1304,11 +1304,11 @@ mod tests {
         );
     }
 
-    /// The path a localized link names (`file://`, percent-encoded), as the transcript reads it.
-    fn linked(text: &str) -> String {
-        let i = text.rfind("](file://").unwrap() + 9;
+    /// The file a localized link names (`file://`, percent-encoded), as the transcript reads it.
+    fn linked(text: &str) -> std::path::PathBuf {
+        let i = text.rfind("](file://").unwrap() + 2;
         let end = i + text[i..].find(')').unwrap();
-        urlencoding::decode(&text[i..end]).unwrap().into_owned()
+        crate::report_images::local_path(&text[i..end], true).unwrap()
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1350,7 +1350,7 @@ mod tests {
         let e = get(&core, 1).unwrap();
         let copy = linked(&e.body.explanation);
         let outputs = ioti_core::agent::spill_dir(&core, bot.thread_id);
-        assert!(copy.starts_with(&outputs.display().to_string()), "{copy}");
+        assert!(copy.starts_with(&outputs), "{}", copy.display());
         assert_eq!(linked(&e.body.decisions[0].question), copy);
         // Only the link changed.
         let i = e.body.explanation.find("](").unwrap() + 2;
@@ -1361,6 +1361,7 @@ mod tests {
         );
         // The copy stays readable after the original is gone.
         std::fs::remove_file(&shot).unwrap();
+        let copy = copy.to_string_lossy();
         assert_eq!(crate::tools::image::read_output(&core, &copy).unwrap(), png);
 
         // Missing images and files that are not images refuse the report, copying nothing.
@@ -1408,12 +1409,9 @@ mod tests {
             .unwrap();
         let task_copy = linked(&e.body.explanation);
         assert!(
-            task_copy.starts_with(
-                &ioti_core::agent::spill_dir(&core, task.thread_id)
-                    .display()
-                    .to_string()
-            ),
-            "{task_copy}"
+            task_copy.starts_with(ioti_core::agent::spill_dir(&core, task.thread_id)),
+            "{}",
+            task_copy.display()
         );
     }
 

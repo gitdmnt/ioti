@@ -1,7 +1,7 @@
 //! OWNER: CoreBots. Local images and HTML files in a report, copied into the app's data folder when the report is filed.
 //!
 //! A report's Markdown may show images of local files (`![alt](/path.png)`, `![alt](<path>)` or a `file://`
-//! URL; the same links the transcript's `localImagePath` takes) and link local HTML files (`[title](/path.html)`,
+//! URL; the same links the transcript's `localImagePath` takes) and link local HTML files (`[title](<path>)`,
 //! which the transcript's `localHtmlPath` turns into a button opening it in the browser). Those files live where
 //! the author made them (a repository, the screenshot folder) and are often removed or overwritten later, and the
 //! transcript only reads files under `data_dir` (`tools::image::read_output`, `open_local_html`). So `localize`
@@ -19,7 +19,7 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -57,7 +57,7 @@ pub fn localize(core: &Core, thread_id: i64, body: &mut Body) -> anyhow::Result<
     if sources.is_empty() {
         return Ok(());
     }
-    let data_dir = core.data_dir.canonicalize()?;
+    let data_dir = ioti_platform::fs::canonicalize(&core.data_dir)?;
     let mut bad = Vec::new();
     let mut copy = Vec::new();
     for p in sources {
@@ -114,7 +114,7 @@ fn check(p: &Path, data_dir: &Path) -> Check {
             false => "missing or not a readable image".into(),
         })
     };
-    let Ok(real) = p.canonicalize() else {
+    let Ok(real) = ioti_platform::fs::canonicalize(p) else {
         return missing();
     };
     match std::fs::metadata(&real) {
@@ -193,12 +193,18 @@ fn links(text: &str) -> Vec<(Range<usize>, PathBuf)> {
         .collect()
 }
 
-/// The path of a link to a local image or HTML file, as `localImagePath` and `localHtmlPath` (src/images.ts)
-/// read it: absolute or a `file://` URL, with an image extension or `.html`.
-fn local_path(dest: &str, image: bool) -> Option<PathBuf> {
+/// The path of a link to a local image (`image`) or HTML file, as `localImagePath` and `localHtmlPath`
+/// (src/images.ts) read it: a path from a root (`/a`, on Windows also `C:\a`) or a `file://` URL, with an image
+/// extension or `.html`.
+pub(crate) fn local_path(dest: &str, image: bool) -> Option<PathBuf> {
     let path = match dest.get(..7) {
         Some(s) if s.eq_ignore_ascii_case("file://") => {
-            urlencoding::decode(&dest[7..]).ok()?.into_owned()
+            let path = urlencoding::decode(&dest[7..]).ok()?.into_owned();
+            // The URL of a Windows path has a `/` before the drive: `file:///C:/a.png`.
+            match path.strip_prefix('/') {
+                Some(rest) if has_prefix(rest) => rest.to_owned(),
+                _ => path,
+            }
         }
         _ => dest.to_owned(),
     };
@@ -211,18 +217,31 @@ fn local_path(dest: &str, image: bool) -> Option<PathBuf> {
         true => matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif"),
         false => ext == "html",
     };
-    (path.starts_with('/') && wanted).then(|| PathBuf::from(path))
+    (Path::new(&path).has_root() && wanted).then(|| PathBuf::from(path))
+}
+
+/// Whether the path starts with a drive or a share (which only Windows paths do).
+fn has_prefix(path: &str) -> bool {
+    matches!(
+        Path::new(path).components().next(),
+        Some(Component::Prefix(_))
+    )
 }
 
 /// `file://` URL of an absolute path. Encoded, because the Markdown renderer percent-encodes a bare path
 /// with spaces (`Application Support`) and only a `file://` URL is decoded back.
-fn file_url(p: &Path) -> String {
-    let segments: Vec<String> = p
-        .to_string_lossy()
-        .split('/')
-        .map(|s| urlencoding::encode(s).into_owned())
-        .collect();
-    format!("file://{}", segments.join("/"))
+pub(crate) fn file_url(p: &Path) -> String {
+    let mut url = String::from("file://");
+    for part in p.components() {
+        let name = part.as_os_str().to_string_lossy();
+        match part {
+            Component::RootDir => {}
+            // The drive of a Windows path is not encoded: `file:///C:/a.png`.
+            Component::Prefix(_) => url.extend(["/", &*name]),
+            _ => url.extend(["/", &*urlencoding::encode(&name)]),
+        }
+    }
+    url
 }
 
 /// Byte ranges of code: fenced blocks and inline code spans.
@@ -472,6 +491,27 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    /// A link names its file as the system the app runs on writes paths: with its own separator or `/`, and
+    /// as the `file://` URL `file_url` makes (on Windows `C:\a\r.html`, `C:/a/r.html`, `file:///C:/a/r.html`).
+    #[test]
+    fn links_read_the_paths_of_this_system() {
+        let dir = tempfile::tempdir().unwrap();
+        let html = dir.path().join("my dir").join("r.html");
+        let image = dir.path().join("my dir").join("s.PNG");
+        let native = html.display().to_string();
+        let slashed = native.replace(std::path::MAIN_SEPARATOR, "/");
+        let t = format!(
+            "[a](<{native}>) [b](<{slashed}>) [c]({}) ![d](<{}>) ![e]({})",
+            file_url(&html),
+            image.display(),
+            file_url(&image)
+        );
+        let found: Vec<PathBuf> = links(&t).into_iter().map(|(_, p)| p).collect();
+        let (html, image) = (html.as_path(), image.as_path());
+        assert_eq!(found, [html, html, html, image, image]);
+        assert!(!file_url(html).contains(['\\', ' ']));
     }
 
     #[test]
