@@ -876,12 +876,18 @@ mod tests {
             assert!(judge_input.contains(input));
             assert!(judge_input.contains(first));
             drop(seen);
-            let notifications: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
-                .filter_map(|e| match e {
-                    CoreEvent::Notification(n) => Some(n),
-                    _ => None,
-                })
-                .collect();
+            // The notification follows the end of the turn.
+            let mut notifications = Vec::new();
+            eventually(|| {
+                notifications.extend(std::iter::from_fn(|| events.try_recv().ok()).filter_map(
+                    |e| match e {
+                        CoreEvent::Notification(n) => Some(n),
+                        _ => None,
+                    },
+                ));
+                !notifications.is_empty()
+            })
+            .await;
             assert_eq!(notifications.len(), 1);
             assert_eq!(notifications[0].body, expected);
         }
@@ -1109,7 +1115,7 @@ for line in sys.stdin:
             thread::visible_text(live(&core, &bot).last().unwrap()),
             "元の返答"
         );
-        assert_eq!(get(&core, bot.id).unwrap().status, "idle");
+        eventually(|| get(&core, bot.id).unwrap().status == "idle").await;
     }
 
     /// Chat from `ScriptedLlm`; judge-only requests answered with probability `p` of yes, and kept.

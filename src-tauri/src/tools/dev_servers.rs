@@ -458,8 +458,9 @@ mod tests {
         let cwd = format!("cwd {}", std::env::temp_dir().display());
         assert!(!err && out.contains(&cwd), "{out}");
 
+        // A loaded machine takes seconds to start bash.
         let mut log = String::new();
-        for _ in 0..200 {
+        for _ in 0..1500 {
             log = call(
                 &tools,
                 "dev_server_log",
