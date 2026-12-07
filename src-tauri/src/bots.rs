@@ -862,20 +862,21 @@ mod tests {
                     .count(),
                 usize::from(verdict)
             );
-            let seen = llm.seen.lock().unwrap();
-            let judges: Vec<_> = seen
-                .iter()
-                .filter(|c| {
-                    c.system
-                        .iter()
-                        .any(|s| s.text.contains(ACTION_JUDGE_PROMPT))
-                })
-                .collect();
-            assert_eq!(judges.len(), 1);
-            let judge_input = thread::visible_text(&judges[0].messages[0]);
-            assert!(judge_input.contains(input));
-            assert!(judge_input.contains(first));
-            drop(seen);
+            {
+                let seen = llm.seen.lock().unwrap();
+                let judges: Vec<_> = seen
+                    .iter()
+                    .filter(|c| {
+                        c.system
+                            .iter()
+                            .any(|s| s.text.contains(ACTION_JUDGE_PROMPT))
+                    })
+                    .collect();
+                assert_eq!(judges.len(), 1);
+                let judge_input = thread::visible_text(&judges[0].messages[0]);
+                assert!(judge_input.contains(input));
+                assert!(judge_input.contains(first));
+            }
             // The notification follows the end of the turn.
             let mut notifications = Vec::new();
             eventually(|| {
