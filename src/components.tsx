@@ -8,7 +8,7 @@ import { isSidebarQuota, sidebarQuotaGroup, sidebarQuotaRows, sidebarQuotaWindow
 import { errText, fmtCountdown, fmtDate, fmtNum, fmtPct, fmtTime, fmtUsd, formatAggregateCost, formatCostSum, useAsync, useCoreEvent, useNow } from "./util";
 
 // ---------- errors + confirm ----------
-// window.confirm is not available in the macOS webview, so confirmations are rendered here.
+// window.confirm is not available in every Tauri webview (macOS has none), so confirmations are rendered here.
 // A failed action stays visible in a banner above the main panel (<ErrorBanner/>) until dismissed.
 interface UiApi {
   error: (msg: string) => void;
@@ -466,7 +466,7 @@ export function ModelPicker({ value, onChange, placeholder, kind }: { value: str
 // ---------- font picker ----------
 let families: Promise<FontFamily[]> | null = null;
 
-/** Searchable font list (the bundled faces, then this Mac's), each name drawn in its own face; ↑/↓ move, Enter picks,
+/** Searchable font list (the bundled faces, then this machine's), each name drawn in its own face; ↑/↓ move, Enter picks,
  *  Esc closes. `value` "" is the bundled default. `mono` lists only faces whose Latin letters share one width. */
 export function FontPicker({ value, onChange, mono, label }: { value: string; onChange: (name: string) => void; mono?: boolean; label: string }) {
   const [open, setOpen] = useState(false);

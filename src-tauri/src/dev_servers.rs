@@ -3,19 +3,20 @@
 //!
 //! A server is a project and a name. The project's settings keep servers to start by name (`dev_servers` rows);
 //! a bot may also start a command of the moment under a name of its own, which the list shows the same way until
-//! the app quits. Each server runs `bash -c <command>` in its own process group, with stdout and stderr in one log
-//! file under the data dir (`dev-servers/<project id>/<name>.log`), rewritten at each start. Stopping signals the
-//! whole group (TERM, then KILL after [`GRACE`]). The servers a task started stop and leave the list when its worktree
-//! goes ([`forget_task`]). The app stops every server when it quits ([`stop_all`]), and a watcher in each group
-//! ([`watch`]) ends the group when the app ends without doing so (a second quit signal, a crash, KILL); nothing about
-//! the processes is saved, so none is taken back after a restart.
+//! the app quits. Each server runs `bash -c <command>` at the head of a process tree of its own
+//! (`ioti_platform::process::Tree`), with stdout and stderr in one log file under the data dir
+//! (`dev-servers/<project id>/<name>.log`), rewritten at each start. Stopping asks the whole tree to end, then kills
+//! what is left of it after [`GRACE`]; on Windows, which has no such request, a stop kills the tree at once. The
+//! servers a task started stop and leave the list when its worktree goes ([`forget_task`]). The app stops every
+//! server when it quits ([`stop_all`]), and each tree is tied to the app (`Tree::spawn_tied`), so it ends as well
+//! when the app ends without doing so (a second quit signal, a crash, a kill); nothing about the processes is saved,
+//! so none is taken back after a restart.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -25,8 +26,9 @@ use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
 use ioti_core::{Core, CoreEvent, now_ms};
+use ioti_platform::process::{self, Tree, TreeHandle};
 
-/// How long a stopped server may take to end after TERM before its group gets KILL.
+/// How long a stopped server may take to end after it was asked to before its tree is killed.
 const GRACE: Duration = Duration::from_secs(3);
 
 /// What starts a server.
@@ -88,7 +90,8 @@ type Key = (i64, String);
 /// A server started since the app started.
 struct Live {
     spec: Spec,
-    pid: u32,
+    /// Ends its process tree.
+    tree: TreeHandle,
     /// Which start this is, so the waiter of an earlier one changes nothing.
     run: u64,
     status: Status,
@@ -100,8 +103,6 @@ struct Live {
     task: Option<i64>,
     /// A stop was asked for: the end reads `Stopped`, not `Exited`.
     stopping: bool,
-    /// The write end of the watcher's pipe ([`watch`]), held only to be closed when the app ends.
-    _lifeline: ChildStdin,
 }
 
 /// The servers started since the app started, in `Core::state`.
@@ -127,8 +128,8 @@ impl Servers {
             .is_none_or(|l| l.run != run || l.status != Status::Running)
     }
 
-    /// Asks the running servers among `keys` to stop (TERM to the group) and waits until they have ended, sending
-    /// KILL to the groups still there after `GRACE`.
+    /// Asks the running servers among `keys` to stop and waits until they have ended, killing the trees still there
+    /// after `GRACE`.
     fn stop(&self, keys: &[Key]) {
         let mut asked = Vec::new();
         {
@@ -136,8 +137,8 @@ impl Servers {
             for key in keys {
                 if let Some(l) = live.get_mut(key).filter(|l| l.status == Status::Running) {
                     l.stopping = true;
-                    signal_group(l.pid, libc::SIGTERM);
-                    asked.push((key.clone(), l.run, l.pid));
+                    l.tree.terminate();
+                    asked.push((key.clone(), l.run, l.tree.clone()));
                 }
             }
         }
@@ -147,19 +148,12 @@ impl Servers {
             }
         };
         wait(Instant::now() + GRACE);
-        for (key, run, pid) in &asked {
+        for (key, run, tree) in &asked {
             if !self.ended(key, *run) {
-                signal_group(*pid, libc::SIGKILL);
+                tree.kill();
             }
         }
         wait(Instant::now() + Duration::from_secs(2));
-    }
-}
-
-fn signal_group(pid: u32, signal: i32) {
-    // ESRCH: the group is gone already.
-    unsafe {
-        libc::killpg(pid as libc::pid_t, signal);
     }
 }
 
@@ -461,31 +455,22 @@ pub fn start(
     let path = log_path(core, project_id, name);
     std::fs::create_dir_all(path.parent().expect("under dev-servers"))?;
     let log = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
-    let mut child = Command::new("bash")
+    let mut command = process::command(process::bash());
+    command
         .arg("-c")
         .arg(&spec.command)
         .current_dir(&dir)
         .envs(&spec.env)
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
-        .stderr(log)
-        .process_group(0)
-        .spawn()
-        .context("starting bash")?;
-    let pid = child.id();
-    let mut watcher = match watch(pid) {
-        Ok(w) => w,
-        Err(e) => {
-            signal_group(pid, libc::SIGKILL);
-            let _ = child.wait();
-            return Err(e);
-        }
-    };
-    let lifeline = watcher.stdin.take().expect("piped");
+        .stderr(log);
+    // Tied: the tree ends with the app however the app ends, as `Servers::stop` would end it.
+    let tree = Tree::spawn_tied(command, GRACE).context("starting bash")?;
+    let pid = tree.id();
     let run = servers.runs.fetch_add(1, Ordering::Relaxed) + 1;
     let l = Live {
         spec: spec.clone(),
-        pid,
+        tree: tree.handle(),
         run,
         status: Status::Running,
         exit_code: None,
@@ -494,7 +479,6 @@ pub fn start(
         started_by: by,
         task,
         stopping: false,
-        _lifeline: lifeline,
     };
     let shown = server(project_id, config_id, spec, Some(&l));
     live.insert(key.clone(), l);
@@ -502,44 +486,16 @@ pub fn start(
     let (weak, held) = (Arc::downgrade(core), servers.clone());
     std::thread::Builder::new()
         .name(format!("dev-server {pid}"))
-        .spawn(move || wait(child.wait(), watcher, weak, held, key, run, pid))
+        .spawn(move || wait(tree, weak, held, key, run))
         .context("starting the waiter thread")?;
     changed(core, project_id);
     Ok(Started::Started(shown))
 }
 
-/// Starts the watcher of the server whose group is `pgid`: a process in that group that reads a pipe whose write end
-/// only the app holds (`Live::_lifeline`, closed on exec in every other child). When the app ends in any way, the pipe
-/// closes and the watcher ends the group as [`Servers::stop`] would. It ignores TERM, so a stop leaves it to the
-/// waiter's KILL.
-fn watch(pgid: u32) -> anyhow::Result<Child> {
-    Command::new("/bin/sh")
-        .arg("-c")
-        .arg(format!(
-            "trap '' TERM INT HUP; /bin/cat >/dev/null; kill -TERM 0; /bin/sleep {}; kill -KILL 0",
-            GRACE.as_secs()
-        ))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(pgid as i32)
-        .spawn()
-        .context("starting the server's watcher")
-}
-
-/// The end of a server's process: what is left of its group goes too (its watcher with it), and the list says how it
-/// ended.
-fn wait(
-    status: std::io::Result<std::process::ExitStatus>,
-    mut watcher: Child,
-    core: Weak<Core>,
-    servers: Arc<Servers>,
-    key: Key,
-    run: u64,
-    pid: u32,
-) {
-    signal_group(pid, libc::SIGKILL);
-    let _ = watcher.wait();
+/// Waits for the end of a server's process: what is left of its tree goes too (`Tree::wait`), and the list says how
+/// it ended.
+fn wait(mut tree: Tree, core: Weak<Core>, servers: Arc<Servers>, key: Key, run: u64) {
+    let status = tree.wait();
     {
         let mut live = servers.lock();
         let Some(l) = live.get_mut(&key).filter(|l| l.run == run) else {
@@ -550,7 +506,7 @@ fn wait(
         } else {
             l.status = Status::Exited;
             if let Ok(s) = &status {
-                (l.exit_code, l.signal) = (s.code(), s.signal());
+                (l.exit_code, l.signal) = (s.code(), process::exit_signal(s));
             }
         }
     }
@@ -590,7 +546,7 @@ pub fn restart(
     }
 }
 
-/// Stops every server (the app quits), each with its whole process group.
+/// Stops every server (the app quits), each with its whole process tree.
 pub fn stop_all(core: &Core) {
     let servers = servers(core);
     let keys: Vec<Key> = servers.lock().keys().cloned().collect();

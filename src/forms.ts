@@ -16,7 +16,7 @@ export interface KeyLike { key: string; metaKey: boolean; ctrlKey: boolean; isCo
 
 /** What Enter does inside the form: plain Enter never submits (a field must not send half an answer), and
  * neither does the Enter that confirms an IME conversion (`isComposing`, or WebKit's keyCode 229).
- * Cmd/Ctrl+Enter submits. `block` stops the browser's implicit submission; `none` leaves other keys alone. */
+ * Ctrl/Cmd+Enter submits. `block` stops the browser's implicit submission; `none` leaves other keys alone. */
 export function enterAction(ev: KeyLike): "submit" | "block" | "none" {
   if (ev.key !== "Enter") return "none";
   if (ev.isComposing || ev.keyCode === 229) return "block";

@@ -115,14 +115,14 @@ impl DevServers {
                 "Start a development server of a project (a long-running local server such as `vite`, `bun run \
                  dev` or `tauri dev`) and return at once. Use this, never `bash`, to run a server: `bash` kills \
                  what it started when its call times out or is cancelled, while the harness keeps this one running \
-                 in its own process group until it is stopped or the app quits, and shows it to the user. A server \
+                 in a process tree of its own until it is stopped or the app quits, and shows it to the user. A server \
                  already running is not started twice. `name` picks a configured server (dev_server_list); with \
                  `command`, it starts that command under `name`. Its stdout and stderr go to a log file, rewritten \
                  at each start: read it with dev_server_log."
             }
             "dev_server_stop" => {
-                "Stop a development server: its whole process group gets TERM, then KILL if it is still there \
-                 after 3 seconds. Returns once it has ended."
+                "Stop a development server: its whole process tree is asked to end (TERM), then killed if it is \
+                 still there after 3 seconds; on Windows it is killed at once. Returns once it has ended."
             }
             _ => {
                 "Read the end of a development server's log (its stdout and stderr since it last started), e.g. \

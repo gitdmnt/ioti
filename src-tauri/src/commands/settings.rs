@@ -13,7 +13,7 @@ const KEYS: &[&str] = &[
     "max_concurrent_tasks",
     // CoreBots letters between bots in a row without a user message (default 10), see tools::letters::MAX_KEY
     "letter_chain_max",
-    // CoreProjects where task worktrees live (unset = ~/Library/Caches/<app>/wt), see worktree::ROOT_KEY
+    // CoreProjects where task worktrees live (unset = `wt` in the app's cache directory), see worktree::ROOT_KEY
     "worktree_root",
     // TaskCore changes outside a task's scope hold the merge (bool, default false), see scope::CHECK_KEY
     "scope_check",
@@ -67,13 +67,13 @@ fn check(key: &str) -> anyhow::Result<()> {
 /// Rejects values the core would silently ignore (it falls back to the host when `sandbox` does not parse).
 fn validate(key: &str, value: &Value) -> anyhow::Result<()> {
     if key == crate::build_env::LIMITS_KEY {
-        let limits: Vec<crate::build_env::CommandLimit> = serde_json::from_value(value.clone())
+        let limits: Vec<crate::shim::CommandLimit> = serde_json::from_value(value.clone())
             .map_err(|e| {
                 anyhow::anyhow!("command limits must be a list of names and limits: {e}")
             })?;
         for (i, l) in limits.iter().enumerate() {
             anyhow::ensure!(
-                crate::build_env::valid_name(&l.name),
+                crate::shim::valid_name(&l.name),
                 "{:?} is not a command name (letters, digits and ._+- only)",
                 l.name
             );

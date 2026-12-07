@@ -50,6 +50,11 @@ const SPEAKER_SCOPE: &str = "(?1 IS NULL OR s.id IN (SELECT e.speaker_id FROM ev
      WHERE t.bot_id = ?1) OR s.id IN (SELECT m.scope_id FROM memories m WHERE m.scope_kind = 'speaker'))";
 
 const TOOL_OUTPUTS: &str = "tool-outputs/";
+/// The system's path separator as the JSON of an event or a report holds it: `/`, or `\\` for the `\` of Windows.
+static JSON_SEPARATOR: LazyLock<String> = LazyLock::new(|| {
+    let quoted = Value::from(std::path::MAIN_SEPARATOR_STR).to_string();
+    quoted[1..quoted.len() - 1].to_owned()
+});
 
 const READ_TOOLS: &[&str] = &[
     "read_event",
@@ -958,8 +963,14 @@ fn rewrite_body(kind: &str, body: &str, text: &str) -> anyhow::Result<String> {
     }
 }
 
-/// `tool-outputs/<relative path>` references (spill files are referenced by absolute path in tool results).
+/// `tool-outputs/<relative path>` references in the JSON of an event or a report (spill files are referenced by
+/// absolute path in tool results), each as the relative path with `/` between its names.
 fn tool_output_refs(text: &str) -> BTreeSet<String> {
+    // With `/` for the system's separator, the paths of every system read alike (a `file://` URL has `/` on all).
+    let text = match JSON_SEPARATOR.as_str() {
+        "/" => std::borrow::Cow::Borrowed(text),
+        separator => std::borrow::Cow::Owned(text.replace(separator, "/")),
+    };
     text.match_indices(TOOL_OUTPUTS)
         .filter_map(|(i, _)| {
             let rest = &text[i + TOOL_OUTPUTS.len()..];
@@ -1702,11 +1713,13 @@ impl Sx {
         .ok_or_else(|| anyhow!("event {id} not found"))
     }
 
-    /// Only files referenced by an event in scope are visible.
+    /// Only files referenced by an event in scope are visible: by a path with `/`, or with the system's separator
+    /// as the JSON of the event holds it.
     fn check_file(&self, c: &Connection, path: &str) -> anyhow::Result<()> {
+        let slashed = format!("{TOOL_OUTPUTS}{path}");
         c.query_row(
-            &format!("SELECT 1 FROM events e JOIN threads t ON t.id = e.thread_id WHERE {THREAD_SCOPE} AND instr(e.body, ?2) > 0 LIMIT 1"),
-            params![self.bot_id, format!("{TOOL_OUTPUTS}{path}")],
+            &format!("SELECT 1 FROM events e JOIN threads t ON t.id = e.thread_id WHERE {THREAD_SCOPE} AND (instr(e.body, ?2) > 0 OR instr(e.body, ?3) > 0) LIMIT 1"),
+            params![self.bot_id, slashed, slashed.replace('/', &JSON_SEPARATOR)],
             |_| Ok(()),
         )
         .optional()?
@@ -2070,10 +2083,8 @@ mod tests {
                 Ok((t, m))
             })
             .unwrap();
-        let spill = core
-            .data_dir
-            .join(TOOL_OUTPUTS)
-            .join(format!("{thread}/c1.txt"));
+        // Where a turn spills a tool result, and written as the turn writes it: with the system's separators.
+        let spill = agent::spill_dir(core, thread).join("c1.txt");
         std::fs::create_dir_all(spill.parent().unwrap()).unwrap();
         std::fs::write(&spill, "zebra facts in full").unwrap();
 
@@ -2874,13 +2885,13 @@ mod tests {
             ScriptedLlm::text("DONE"),
         ]);
         // As `report_images::localize` writes them: under the author's thread, linked by `file://` URL.
-        let dir = core.data_dir.join("tool-outputs/1");
+        let dir = agent::spill_dir(&core, 1);
         std::fs::create_dir_all(&dir).unwrap();
         let (shown, other) = (dir.join("report-5-1.png"), dir.join("c1.txt"));
         std::fs::write(&shown, b"\x89PNG").unwrap();
         std::fs::write(&other, "kept").unwrap();
         let body = json!({
-            "explanation": format!("![shot](file://{})", shown.display()),
+            "explanation": format!("![shot]({})", crate::report_images::file_url(&shown)),
             "outcome": "zebra",
         });
         core.db

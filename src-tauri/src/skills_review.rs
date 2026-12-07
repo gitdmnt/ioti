@@ -516,11 +516,12 @@ impl Review {
             .unwrap_or_default();
         roots.push(skills::bot_dir(data, self.bot.id));
         roots.push(skills::shared_dir(data));
-        let home = std::env::home_dir();
+        let home = self.core.home.as_deref();
         for d in skills::external_dirs(&self.core).unwrap_or_default() {
-            let expanded = match (d.strip_prefix('~'), &home) {
-                (Some(rest), Some(h)) if rest.is_empty() || rest.starts_with('/') => {
-                    h.join(rest.trim_start_matches('/'))
+            use std::path::is_separator;
+            let expanded = match (d.strip_prefix('~'), home) {
+                (Some(rest), Some(h)) if rest.is_empty() || rest.starts_with(is_separator) => {
+                    h.join(rest.trim_start_matches(is_separator))
                 }
                 _ => PathBuf::from(&d),
             };
@@ -531,7 +532,7 @@ impl Review {
         files::Dirs {
             roots,
             denied: home
-                .map(|h| vec![h.join(".claude/skills/synced")])
+                .map(|h| vec![h.join(".claude").join("skills").join("synced")])
                 .unwrap_or_default(),
         }
     }
@@ -674,8 +675,8 @@ impl Review {
             out.push_str(&seen.join("\n"));
         }
         out.push_str(&format!(
-            "\n\nA new skill goes to {}/<name>/SKILL.md.",
-            self.new_dir(tree).display()
+            "\n\nA new skill goes to {}.",
+            self.new_dir(tree).join("<name>").join("SKILL.md").display()
         ));
         if !archived.is_empty() {
             out.push_str(&format!(

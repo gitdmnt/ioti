@@ -20,6 +20,11 @@ describe("remarkEmbeds", () => {
     );
   });
 
+  test("a Windows path keeps its backslashes and drive letter", () => {
+    expect(html("![[C:\\Users\\a\\my_notes\\_draft_.md#L2-L5]]")).toBe("<section>[C:\\Users\\a\\my_notes\\_draft_.md#L2-L5]</section>");
+    expect(html("![[C:/Users/a/notes/a b.txt|別名]]")).toBe("<section>[C:/Users/a/notes/a b.txt|別名]</section>");
+  });
+
   test("code, images and broken embeds stay as they were", () => {
     expect(html("`![[/a.md]]`\n\n```\n![[/a.md]]\n```")).toBe("<p><code>![[/a.md]]</code></p>\n<pre><code>![[/a.md]]\n</code></pre>");
     expect(html("![x](https://e.com/a.png) ![[/a.md] ![[]]")).toContain('<p><img src="https://e.com/a.png" alt="x"/> ![[/a.md] ![[]]</p>');

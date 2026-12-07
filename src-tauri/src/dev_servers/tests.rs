@@ -1,3 +1,4 @@
+use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -28,7 +29,7 @@ fn spec(name: &str, command: &str) -> Spec {
     }
 }
 
-fn until(what: &str, f: impl Fn() -> bool) {
+fn until(what: &str, mut f: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(10);
     while !f() {
         assert!(Instant::now() < end, "timed out waiting for {what}");
@@ -36,13 +37,54 @@ fn until(what: &str, f: impl Fn() -> bool) {
     }
 }
 
-fn pid(core: &Core, name: &str) -> u32 {
-    servers(core).lock()[&(1, name.to_string())].pid
+/// Put in a server's command (a spec of [`Trees::spec`]): opens a connection to the test, which every process the
+/// command starts after it inherits.
+const HOLD: &str = "exec 3<>/dev/tcp/127.0.0.1/$HOLD_PORT; ";
+
+/// Tells whether any process of a server's tree is left, on every system: the connection of [`HOLD`] closes only
+/// when the last process that holds it is gone.
+struct Trees(TcpListener);
+
+impl Trees {
+    fn new() -> Self {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        Self(listener)
+    }
+
+    fn port(&self) -> String {
+        self.0.local_addr().unwrap().port().to_string()
+    }
+
+    /// A spec whose command, holding [`HOLD`], connects here.
+    fn spec(&self, name: &str, command: &str) -> Spec {
+        let mut s = spec(name, command);
+        s.env.insert("HOLD_PORT".into(), self.port());
+        s
+    }
+
+    /// The tree of the server that connected next.
+    fn accept(&self) -> Held {
+        let mut held = None;
+        until("the server's connection", || {
+            held = self.0.accept().ok();
+            held.is_some()
+        });
+        let (stream, _) = held.unwrap();
+        stream.set_nonblocking(true).unwrap();
+        Held(stream)
+    }
 }
 
-/// Whether any process of the group is left.
-fn group_alive(pid: u32) -> bool {
-    unsafe { libc::killpg(pid as libc::pid_t, 0) == 0 }
+struct Held(TcpStream);
+
+impl Held {
+    /// Whether any process of the tree is left: nothing to read yet, where the end of the connection reads as its
+    /// end or as an error.
+    fn alive(&self) -> bool {
+        let mut byte = [0u8; 1];
+        matches!((&self.0).read(&mut byte), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock)
+    }
 }
 
 fn status(core: &Core, name: &str) -> Server {
@@ -91,11 +133,14 @@ fn configurations_are_saved_changed_and_deleted() {
 }
 
 #[test]
-fn start_logs_tails_refuses_twice_and_stops_the_group() {
+fn start_logs_tails_refuses_twice_and_stops_the_tree() {
     let (core, _dir) = setup();
-    let mut s = spec(
+    let trees = Trees::new();
+    let mut s = trees.spec(
         "web",
-        "echo \"in $(basename \"$PWD\") $GREETING\"; echo oops >&2; sleep 300 & sleep 300; wait",
+        &format!(
+            "{HOLD}echo \"in $(basename \"$PWD\") $GREETING\"; echo oops >&2; sleep 300 & sleep 300; wait"
+        ),
     );
     s.cwd = "web".into();
     s.env.insert("GREETING".into(), "hello".into());
@@ -131,13 +176,11 @@ fn start_logs_tails_refuses_twice_and_stops_the_group() {
         matches!(again, Started::Running(ref s) if s.started_by == Some(7)),
         "{again:?}"
     );
-    let pid = pid(&core, "web");
-    assert!(group_alive(pid));
+    let held = trees.accept();
+    assert!(held.alive());
 
     assert!(stop(&core, 1, "web"));
-    until("the background sleep to go with the group", || {
-        !group_alive(pid)
-    });
+    until("the background sleep to go with the tree", || !held.alive());
     assert_eq!(status(&core, "web").status, Status::Stopped);
     assert!(!stop(&core, 1, "web"), "not running any more");
 
@@ -173,26 +216,34 @@ fn a_server_that_ends_by_itself_reads_exited_with_its_code() {
         status(&core, "killed").status == Status::Exited
     });
     let s = status(&core, "killed");
-    assert_eq!((s.exit_code, s.signal), (None, Some(9)));
+    // The signal, or a code that is no success on a system whose processes end with a code only.
+    assert!(
+        matches!((s.exit_code, s.signal), (None, Some(9)))
+            || matches!((s.exit_code, s.signal), (Some(code), None) if code != 0),
+        "{s:?}"
+    );
 }
 
 #[test]
-fn a_group_that_ignores_term_gets_kill() {
+fn a_tree_that_ignores_the_request_to_end_is_killed() {
     let (core, _dir) = setup();
-    save(
-        &core,
-        1,
-        None,
-        &spec("stubborn", "trap '' TERM; sleep 300 & wait"),
-    )
-    .unwrap();
+    let trees = Trees::new();
+    // It writes down each request to end and goes on.
+    let stubborn = trees.spec(
+        "stubborn",
+        &format!("trap 'echo asked' TERM; {HOLD}sleep 300 & while :; do sleep 1; done"),
+    );
+    save(&core, 1, None, &stubborn).unwrap();
     start(&core, 1, "stubborn", None, None, None).unwrap();
-    std::thread::sleep(Duration::from_millis(200));
-    let pid = pid(&core, "stubborn");
+    let held = trees.accept();
     let t = Instant::now();
     assert!(stop(&core, 1, "stubborn"));
-    assert!(t.elapsed() >= GRACE);
-    until("the group to go", || !group_alive(pid));
+    // Where a tree can be asked to end (it then wrote so), it was given the time to do so.
+    let asked = tail(&core, 1, "stubborn", 5)
+        .unwrap()
+        .is_some_and(|log| log.contains("asked"));
+    assert!(!asked || t.elapsed() >= GRACE);
+    until("the tree to go", || !held.alive());
     assert_eq!(status(&core, "stubborn").status, Status::Stopped);
 }
 
@@ -232,16 +283,18 @@ fn commands_of_the_moment_are_listed_and_named_apart_from_configured_ones() {
 }
 
 #[test]
-fn stop_all_ends_every_group() {
+fn stop_all_ends_every_tree() {
     let (core, _dir) = setup();
-    for name in ["a", "b"] {
-        save(&core, 1, None, &spec(name, "sleep 300 & sleep 300")).unwrap();
+    let trees = Trees::new();
+    let both = format!("{HOLD}sleep 300 & sleep 300");
+    let held = ["a", "b"].map(|name| {
+        save(&core, 1, None, &trees.spec(name, &both)).unwrap();
         start(&core, 1, name, None, None, None).unwrap();
-    }
-    let pids = [pid(&core, "a"), pid(&core, "b")];
-    assert!(pids.iter().all(|p| group_alive(*p)));
+        trees.accept()
+    });
+    assert!(held.iter().all(Held::alive));
     stop_all(&core);
-    until("the groups to go", || pids.iter().all(|p| !group_alive(*p)));
+    until("the trees to go", || held.iter().all(|h| !h.alive()));
     assert!(
         list(&core, None)
             .unwrap()
@@ -253,61 +306,60 @@ fn stop_all_ends_every_group() {
 #[test]
 fn a_task_s_servers_go_with_its_worktree() {
     let (core, _dir) = setup();
-    let adhoc = spec("", "sleep 300 & sleep 300");
+    let trees = Trees::new();
+    let adhoc = trees.spec("", &format!("{HOLD}sleep 300 & sleep 300"));
     start(&core, 1, "mine", Some(&adhoc), Some(3), Some(9)).unwrap();
+    let mine = trees.accept();
     start(&core, 1, "other", Some(&adhoc), Some(3), Some(8)).unwrap();
-    let (mine, other) = (pid(&core, "mine"), pid(&core, "other"));
+    let other = trees.accept();
     // A restart by hand keeps it the task's.
     restart(&core, 1, "mine", None).unwrap();
-    let mine_again = pid(&core, "mine");
-    assert!(!group_alive(mine) && group_alive(mine_again));
+    let mine_again = trees.accept();
+    until("the tree of the first start to go", || !mine.alive());
+    assert!(mine_again.alive());
     forget_task(&core, 9);
-    until("the task's group to go", || !group_alive(mine_again));
+    until("the task's tree to go", || !mine_again.alive());
     until("the task's server to leave the list", || {
         get(&core, 1, "mine").unwrap().is_none()
     });
-    assert!(group_alive(other));
+    assert!(other.alive());
     assert_eq!(status(&core, "other").status, Status::Running);
     stop_all(&core);
 }
 
-/// Run by `a_group_ends_when_the_app_is_killed` as the app: starts a server whose command leaves children in its
-/// group, prints the group and waits to be killed.
+/// Run by `a_tree_ends_when_the_app_is_killed` as the app: starts a server whose command leaves children in its
+/// tree, connected to the port in `DEV_SERVERS_TEST_APP`, and waits to be killed.
 #[test]
-#[ignore = "run by a_group_ends_when_the_app_is_killed"]
+#[ignore = "run by a_tree_ends_when_the_app_is_killed"]
 fn app_holding_a_server() {
-    if std::env::var_os("DEV_SERVERS_TEST_APP").is_none() {
+    let Ok(port) = std::env::var("DEV_SERVERS_TEST_APP") else {
         return;
-    }
+    };
     let (core, _dir) = setup();
-    save(&core, 1, None, &spec("web", "sleep 300 & sleep 300")).unwrap();
+    let mut s = spec("web", &format!("{HOLD}sleep 300 & sleep 300"));
+    s.env.insert("HOLD_PORT".into(), port);
+    save(&core, 1, None, &s).unwrap();
     start(&core, 1, "web", None, None, None).unwrap();
-    println!("group {}", pid(&core, "web"));
     std::thread::sleep(Duration::from_secs(60));
 }
 
 #[test]
-fn a_group_ends_when_the_app_is_killed() {
-    use std::io::{BufRead, BufReader};
-    let mut app = Command::new(std::env::current_exe().unwrap())
+fn a_tree_ends_when_the_app_is_killed() {
+    let trees = Trees::new();
+    let mut app = process::command(std::env::current_exe().unwrap())
         .args([
             "dev_servers::tests::app_holding_a_server",
             "--exact",
             "--ignored",
-            "--nocapture",
         ])
-        .env("DEV_SERVERS_TEST_APP", "1")
-        .stdout(Stdio::piped())
+        .env("DEV_SERVERS_TEST_APP", trees.port())
+        .stdout(Stdio::null())
         .spawn()
         .unwrap();
-    let group: u32 = BufReader::new(app.stdout.take().unwrap())
-        .lines()
-        .map_while(Result::ok)
-        .find_map(|l| l.strip_prefix("group ").map(|p| p.parse().unwrap()))
-        .expect("the app's server");
-    assert!(group_alive(group));
-    // No quit, no `stop_all`: only the watcher can end the group.
+    let held = trees.accept();
+    assert!(held.alive());
+    // No quit, no `stop_all`: only the tie of the tree to the app can end it.
     app.kill().unwrap();
     app.wait().unwrap();
-    until("the group to go", || !group_alive(group));
+    until("the tree to go", || !held.alive());
 }

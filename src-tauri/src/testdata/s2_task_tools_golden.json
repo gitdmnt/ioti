@@ -21,7 +21,7 @@
       "web_search",
       "write"
     ],
-    "hash": "170ac649251f9541"
+    "hash": "f76e714c2ca1d435"
   },
   "some": {
     "names": [
@@ -39,7 +39,7 @@
       "task_report",
       "web_fetch"
     ],
-    "hash": "399805cc736a4f43"
+    "hash": "0ea1dce13312ad77"
   },
   "some_tasks_only": {
     "names": [
@@ -56,6 +56,6 @@
       "task_progress",
       "task_report"
     ],
-    "hash": "5add7c4c9eb9bc30"
+    "hash": "dbd0b9c05696951c"
   }
 }

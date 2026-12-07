@@ -207,17 +207,23 @@ pub fn github_repo_of(url: &str) -> Option<String> {
 }
 
 /// Directories right under the home that hold things rather than one project (design 4.3): `git init` refuses
-/// them, but not their subdirectories. Compared ignoring case, like the file system.
-pub const STORAGE_DIRS: [&str; 8] = [
+/// them, but not their subdirectories. Compared ignoring case, like the file system. The names of every system
+/// together (`Movies` on macOS is `Videos` on Windows and Linux).
+pub const STORAGE_DIRS: [&str; 9] = [
     "Desktop",
     "Documents",
     "Downloads",
     "Pictures",
     "Movies",
+    "Videos",
     "Music",
     "Public",
     "Applications",
 ];
+/// Directories under the home where the system and applications keep their own files, on macOS and on Windows:
+/// no project is registered in them (design 4.1), like under a name starting with `.`. The app's data directory
+/// and the worktrees are in one of them on every system.
+const SYSTEM_DIRS: [&str; 2] = ["Library", "AppData"];
 /// Names `git init` neither counts nor commits: they go into the new `.gitignore` when present.
 pub const IGNORED: [&str; 9] = [
     "node_modules",
@@ -264,11 +270,12 @@ struct Init {
 
 /// The user's home, canonical. Registration stays under it (design 4.1).
 #[cfg(not(test))]
-fn home(_core: &Core) -> anyhow::Result<Option<PathBuf>> {
-    let home = std::env::var_os("HOME")
-        .filter(|h| !h.is_empty())
-        .context("HOME is not set, so the home directory is unknown")?;
-    Ok(Some(PathBuf::from(home).canonicalize()?))
+fn home(core: &Core) -> anyhow::Result<Option<PathBuf>> {
+    let home = core
+        .home
+        .as_deref()
+        .context("the system does not tell the home directory")?;
+    Ok(Some(ioti_platform::fs::canonicalize(home)?))
 }
 
 /// Tests put their home at `<data_dir>/home`.
@@ -276,15 +283,16 @@ fn home(_core: &Core) -> anyhow::Result<Option<PathBuf>> {
 /// name) still register.
 #[cfg(test)]
 fn home(core: &Core) -> anyhow::Result<Option<PathBuf>> {
-    Ok(core.data_dir.join("home").canonicalize().ok())
+    Ok(ioti_platform::fs::canonicalize(core.data_dir.join("home")).ok())
 }
 
 /// `~` and `~/x` against the home.
 fn expand(path: &str, home: Option<&Path>) -> PathBuf {
+    use std::path::is_separator;
     match (home, path.strip_prefix('~')) {
         (Some(home), Some("")) => home.to_path_buf(),
-        (Some(home), Some(rest)) if rest.starts_with('/') => {
-            home.join(rest.trim_start_matches('/'))
+        (Some(home), Some(rest)) if rest.starts_with(is_separator) => {
+            home.join(rest.trim_start_matches(is_separator))
         }
         _ => PathBuf::from(path),
     }
@@ -294,7 +302,7 @@ fn is_named(name: &std::ffi::OsStr, wanted: &str) -> bool {
     name.to_string_lossy().eq_ignore_ascii_case(wanted)
 }
 
-/// Design 4.1 items 2 and 3: under the home, not the home, no `.` name or `Library` on the way.
+/// Design 4.1 items 2 and 3: under the home, not the home, no `.` name or system directory on the way.
 fn check_place(dir: &Path, home: &Path) -> anyhow::Result<()> {
     let Ok(rel) = dir.strip_prefix(home) else {
         bail!(
@@ -311,10 +319,10 @@ fn check_place(dir: &Path, home: &Path) -> anyhow::Result<()> {
     }
     if let Some(c) = rel.components().find(|c| {
         let name = c.as_os_str();
-        name.to_string_lossy().starts_with('.') || is_named(name, "Library")
+        name.to_string_lossy().starts_with('.') || SYSTEM_DIRS.iter().any(|s| is_named(name, s))
     }) {
         bail!(
-            "{} is inside {}, a hidden or system directory (names starting with `.` and `Library` are refused). Pick a directory elsewhere under the home",
+            "{} is inside {}, a hidden or system directory (names starting with `.`, `Library` and `AppData` are refused). Pick a directory elsewhere under the home",
             dir.display(),
             c.as_os_str().to_string_lossy()
         );
@@ -337,17 +345,13 @@ fn check_storage(dir: &Path, home: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Owned by the user (the owner of the home stands for the user) and writable.
-/// ponytail: the owner is compared with the home's, not `getuid()`, to stay without libc.
-fn check_owner(dir: &Path, home: Option<&Path>) -> anyhow::Result<()> {
-    use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::metadata(dir)?;
-    if let Some(home) = home
-        && std::fs::metadata(home)?.uid() != meta.uid()
-    {
+/// Owned by the user and writable (where directories have permission bits).
+fn check_owner(dir: &Path) -> anyhow::Result<()> {
+    if !ioti_platform::fs::owned_by_user(dir)? {
         bail!("{} belongs to another user. {INIT_YOURSELF}", dir.display());
     }
-    if meta.mode() & 0o200 == 0 {
+    let writable = ioti_platform::fs::mode(&std::fs::metadata(dir)?).is_none_or(|m| m & 0o200 != 0);
+    if !writable {
         bail!("{} is not writable. {INIT_YOURSELF}", dir.display());
     }
     Ok(())
@@ -460,7 +464,7 @@ fn inspect(path: &str, home: Option<&Path>) -> anyhow::Result<Plan> {
     if !typed.is_absolute() {
         bail!("{path} is not an absolute path. Give the full path (or one starting with ~/)");
     }
-    let (dir, create_dir) = match typed.canonicalize() {
+    let (dir, create_dir) = match ioti_platform::fs::canonicalize(&typed) {
         Ok(dir) => (dir, false),
         Err(_) if typed.symlink_metadata().is_ok() => {
             bail!("{path} is a symbolic link that leads nowhere")
@@ -469,7 +473,7 @@ fn inspect(path: &str, home: Option<&Path>) -> anyhow::Result<Plan> {
             // A missing directory is made, one level only, when its parent exists (design 4.3).
             let parent = typed
                 .parent()
-                .and_then(|p| p.canonicalize().ok())
+                .and_then(|p| ioti_platform::fs::canonicalize(p).ok())
                 .filter(|p| p.is_dir());
             match (parent, typed.file_name()) {
                 (Some(parent), Some(name)) => (parent.join(name), true),
@@ -494,7 +498,7 @@ fn inspect(path: &str, home: Option<&Path>) -> anyhow::Result<Plan> {
         if let Some(home) = home {
             check_storage(&dir, home)?;
         }
-        check_owner(parent, home)?;
+        check_owner(parent)?;
         return Ok(Plan::Init(Init {
             dir,
             create_dir: true,
@@ -504,7 +508,7 @@ fn inspect(path: &str, home: Option<&Path>) -> anyhow::Result<Plan> {
         }));
     }
     if let Ok(toplevel) = git(&dir, &["rev-parse", "--show-toplevel"]) {
-        let found = inspect_repo(PathBuf::from(toplevel).canonicalize()?)?;
+        let found = inspect_repo(ioti_platform::fs::canonicalize(toplevel)?)?;
         if let Some(home) = home {
             check_place(&found.toplevel, home)?;
         }
@@ -545,7 +549,7 @@ fn inspect(path: &str, home: Option<&Path>) -> anyhow::Result<Plan> {
             }
         );
     }
-    check_owner(&dir, home)?;
+    check_owner(&dir)?;
     Ok(Plan::Init(measure(&dir)?))
 }
 
@@ -559,7 +563,7 @@ fn inspect_repo(toplevel: PathBuf) -> anyhow::Result<Found> {
         &toplevel,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
     )?;
-    let common = PathBuf::from(common).canonicalize()?;
+    let common = ioti_platform::fs::canonicalize(common)?;
     if common != toplevel.join(".git") {
         let main = common.parent().unwrap_or(&common);
         bail!(
@@ -835,7 +839,11 @@ pub async fn register(
 fn check_carry(paths: &[String]) -> anyhow::Result<Vec<String>> {
     paths
         .iter()
-        .map(|p| p.trim().trim_end_matches('/').to_string())
+        .map(|p| {
+            p.trim()
+                .trim_end_matches(std::path::is_separator)
+                .to_string()
+        })
         .filter(|p| !p.is_empty())
         .map(|p| {
             let inside = Path::new(&p)
@@ -857,7 +865,7 @@ fn check_pr(p: &Project) -> anyhow::Result<()> {
             p.name
         );
     }
-    let ok = std::process::Command::new("gh")
+    let ok = ioti_platform::process::command("gh")
         .args(["auth", "status"])
         .output()
         .is_ok_and(|o| o.status.success());
@@ -1084,7 +1092,7 @@ pub(crate) mod tests {
         let (core, _tmp) = core();
         let repo = temp_repo();
         sh(repo.path(), "mkdir -p sub/dir");
-        let top = repo.path().canonicalize().unwrap();
+        let top = ioti_platform::fs::canonicalize(repo.path()).unwrap();
 
         let made = create(
             &core,
@@ -1134,7 +1142,7 @@ pub(crate) mod tests {
         assert_eq!(pa.github_repo.as_deref(), Some("me/thing"));
         // An explicit name that is taken is refused; a derived one gets a number.
         assert!(create(&core, &b.path().to_string_lossy(), Some("thing"), None).is_err());
-        let dir = dir_name(&b.path().canonicalize().unwrap());
+        let dir = dir_name(&ioti_platform::fs::canonicalize(b.path()).unwrap());
         core.db
             .with(|c| {
                 c.execute("UPDATE projects SET name = ?1", [&dir])?;
@@ -1186,7 +1194,11 @@ pub(crate) mod tests {
         let reason = refused(&wt);
         assert!(
             reason.contains("linked worktree")
-                && reason.contains(&*repo.path().canonicalize().unwrap().to_string_lossy()),
+                && reason.contains(
+                    &*ioti_platform::fs::canonicalize(repo.path())
+                        .unwrap()
+                        .to_string_lossy()
+                ),
             "{reason}"
         );
 
@@ -1314,7 +1326,7 @@ pub(crate) mod tests {
         let (core, tmp) = core();
         let home = tmp.path().join("home");
         std::fs::create_dir(&home).unwrap();
-        let home = home.canonicalize().unwrap();
+        let home = ioti_platform::fs::canonicalize(home).unwrap();
         (core, tmp, home)
     }
 
@@ -1343,7 +1355,12 @@ pub(crate) mod tests {
                 .contains("outside your home")
         );
         assert!(status(&core, &home).1.contains("home directory itself"));
-        for rel in [".config/tool", "Library/App", "code/.hidden/x"] {
+        for rel in [
+            ".config/tool",
+            "Library/App",
+            "AppData/Local/app",
+            "code/.hidden/x",
+        ] {
             repo_at(&home.join(rel));
             let (st, reason) = status(&core, &home.join(rel));
             assert_eq!(st, "refused", "{rel}");
@@ -1351,12 +1368,15 @@ pub(crate) mod tests {
             assert!(create(&core, &home.join(rel).to_string_lossy(), None, None).is_err());
         }
         // A symlink into a refused place is judged where it leads.
-        std::os::unix::fs::symlink(home.join(".config/tool"), home.join("link")).unwrap();
-        assert!(
-            status(&core, &home.join("link"))
-                .1
-                .contains("hidden or system")
-        );
+        if ioti_platform::fs::symlinks_allowed(&home) {
+            let hidden = home.join(".config").join("tool");
+            ioti_platform::fs::symlink(hidden, home.join("link")).unwrap();
+            assert!(
+                status(&core, &home.join("link"))
+                    .1
+                    .contains("hidden or system")
+            );
+        }
 
         // A repository under the home registers by its root, also through `~`.
         repo_at(&home.join("code/app"));
@@ -1370,7 +1390,7 @@ pub(crate) mod tests {
                 made.existed
             ),
             (
-                home.join("code/app").to_string_lossy().into_owned(),
+                home.join("code").join("app").to_string_lossy().into_owned(),
                 "app",
                 false,
                 false
@@ -1413,8 +1433,14 @@ pub(crate) mod tests {
         let (st, reason) = status(&core, &holder);
         assert_eq!(st, "refused");
         assert!(
-            reason.contains(&*holder.join("a/b/c/d").to_string_lossy())
-                && reason.contains(&*holder.join("one").to_string_lossy())
+            reason.contains(
+                &*holder
+                    .join("a")
+                    .join("b")
+                    .join("c")
+                    .join("d")
+                    .to_string_lossy()
+            ) && reason.contains(&*holder.join("one").to_string_lossy())
                 && reason.contains("Register one of them"),
             "{reason}"
         );
@@ -1476,13 +1502,17 @@ pub(crate) mod tests {
 
     #[test]
     fn git_init_refuses_a_directory_it_cannot_write() {
-        use std::os::unix::fs::PermissionsExt;
         let (core, _tmp, home) = core_at_home();
         let ro = home.join("readonly");
         std::fs::create_dir(&ro).unwrap();
-        std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let mut permissions = std::fs::metadata(&ro).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&ro, permissions).unwrap();
+        // Where directories have no permission bits (Windows), read-only does not keep files out of one.
+        if ioti_platform::fs::mode(&std::fs::metadata(&ro).unwrap()).is_none() {
+            return;
+        }
         let reason = status(&core, &ro).1;
-        std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(reason.contains("not writable"), "{reason}");
     }
 
@@ -1585,19 +1615,18 @@ pub(crate) mod tests {
 
     #[test]
     fn a_failed_git_init_is_undone() {
-        use std::os::unix::fs::PermissionsExt;
         let (core, _tmp, home) = core_at_home();
         let dir = home.join("broken");
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("ok.txt"), "ok").unwrap();
-        let locked = dir.join("locked.txt");
-        std::fs::write(&locked, "secret").unwrap();
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // A repository without a commit, deeper than the check for repositories looks: `git add` refuses it.
+        let empty = dir.join("a/b/c/d/e");
+        std::fs::create_dir_all(&empty).unwrap();
+        sh(&empty, "git init -q");
         let err = create(&core, &dir.to_string_lossy(), None, None).unwrap_err();
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
         assert!(format!("{err:#}").contains("undone"), "{err:#}");
         assert!(!dir.join(".git").exists() && !dir.join(".gitignore").exists());
-        assert!(dir.join("ok.txt").exists() && locked.exists());
+        assert!(dir.join("ok.txt").exists() && empty.join(".git").exists());
         assert!(list(&core).unwrap().is_empty());
 
         // A name that is taken stops before anything is made.

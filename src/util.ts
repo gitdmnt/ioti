@@ -37,8 +37,8 @@ export const fmtBytes = (v: number | null | undefined) => {
 };
 export const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e));
 /** Keeps the Enter that commits an IME conversion away from every handler (send, pick, implicit form submit).
- *  WebKit (the macOS Tauri webview) fires `compositionend` before that keydown, with `isComposing` false and
- *  keyCode 229, so all three signals are checked. Call once at startup. */
+ *  WebKit (the Tauri webview on macOS and Linux) fires `compositionend` before that keydown, with `isComposing`
+ *  false and keyCode 229, so all three signals are checked. Call once at startup. */
 export function installImeEnterGuard() {
   let composedAt = -Infinity;
   window.addEventListener("compositionend", (e) => void (composedAt = e.timeStamp), true);
@@ -101,8 +101,8 @@ function applyTheme() {
   set("--ph", a.accent === DEFAULT_APPEARANCE.accent ? null : String(a.accent));
   set("--dim", a.dim ? `${a.dim}%` : null);
   set("--fz", a.size === BODY_PT ? null : String(a.size / BODY_PT));
-  set("--ui", fontStack(a.ui) ? `${fontStack(a.ui)}, "LINE Seed JP", "Hiragino Sans", sans-serif` : null);
-  set("--mono", fontStack(a.mono) ? `${fontStack(a.mono)}, "M PLUS 1 Code", Menlo, monospace` : null);
+  set("--ui", fontStack(a.ui) ? `${fontStack(a.ui)}, var(--ui-bundled)` : null);
+  set("--mono", fontStack(a.mono) ? `${fontStack(a.mono)}, var(--mono-bundled)` : null);
   if (a.blur) delete root.dataset.blur;
   else root.dataset.blur = "off";
   const custom = a.wall === "custom" ? localStorage.getItem(WALLPAPER_KEY) : null;

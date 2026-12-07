@@ -1846,8 +1846,13 @@ mod u1_golden {
             .unwrap();
             crate::skills::sync_with_home(&core, Some(home.path())).unwrap();
             persona::write_soul(&core, bot.id, "Answer like a pirate.\n").unwrap();
+            // The data directory as `<data>`, with the `/` of the golden file after it on every system.
+            let data = format!("{}{}", dir.path().display(), std::path::MAIN_SEPARATOR);
             let texts = |p: &prefix::Prefix| -> Vec<String> {
-                p.blocks.iter().map(|b| b.text.clone()).collect()
+                p.blocks
+                    .iter()
+                    .map(|b| b.text.replace(&data, "<data>/"))
+                    .collect()
             };
             let main = conversation(&core, bot.thread_id).unwrap().unwrap();
             let main_tools = tools_for(&core, &bot, &main).unwrap();
@@ -1871,11 +1876,12 @@ mod u1_golden {
                 }),
             );
         }
-        let got = serde_json::to_string_pretty(&out)
-            .unwrap()
-            .replace(&dir.path().display().to_string(), "<data>");
+        let got = serde_json::to_string_pretty(&out).unwrap();
         if std::env::var_os("U1_GOLDEN_WRITE").is_some() {
-            let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/testdata/u1_golden.json");
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("src")
+                .join("testdata")
+                .join("u1_golden.json");
             std::fs::write(path, got.clone() + "\n").unwrap();
         }
         let want = include_str!("testdata/u1_golden.json");
@@ -1980,10 +1986,10 @@ mod s2_golden {
             out.insert(key.into(), cases.into());
         }
         let got = serde_json::Value::Object(out);
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/src/testdata/s2_tools_golden.json"
-        );
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join("testdata")
+            .join("s2_tools_golden.json");
         if std::env::var_os("S2_GOLDEN_WRITE").is_some() {
             std::fs::write(path, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
         }

@@ -59,7 +59,7 @@ pub fn target_of(repo: &Path) -> Option<PathBuf> {
 pub fn watched(core: &Core) -> Vec<Watched> {
     let mut repos: Vec<(String, PathBuf)> = Vec::new();
     let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    if let Ok(own) = own.canonicalize() {
+    if let Ok(own) = ioti_platform::fs::canonicalize(own) {
         repos.push(("my-harness".into(), own));
     }
     match crate::projects::list(core) {
@@ -70,7 +70,7 @@ pub fn watched(core: &Core) -> Vec<Watched> {
     repos
         .into_iter()
         .filter_map(|(name, repo)| {
-            let target = target_of(&repo)?.canonicalize().ok()?;
+            let target = ioti_platform::fs::canonicalize(target_of(&repo)?).ok()?;
             seen.insert(target.clone())
                 .then_some(Watched { name, target })
         })
@@ -80,22 +80,27 @@ pub fn watched(core: &Core) -> Vec<Watched> {
 /// Allocated bytes under `dir`, each hard-linked file counted once (incremental artifacts are
 /// hard-linked into the build dirs). Unreadable entries are skipped.
 pub fn dir_size(dir: &Path) -> u64 {
-    use std::os::unix::fs::MetadataExt;
+    use ioti_platform::fs;
     let mut total = 0;
-    let mut inodes = HashSet::new();
+    let mut linked = HashSet::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else {
             continue;
         };
         for entry in rd.flatten() {
-            let Ok(md) = entry.path().symlink_metadata() else {
+            // Of the entry itself: a symbolic link is not followed, its target is counted where it is.
+            let Ok(md) = entry.metadata() else {
                 continue;
             };
+            let path = entry.path();
             if md.is_dir() {
-                stack.push(entry.path());
-            } else if md.nlink() <= 1 || inodes.insert((md.dev(), md.ino())) {
-                total += md.blocks() * 512;
+                stack.push(path);
+            } else if !md.is_symlink()
+                && (fs::hard_links(&path).is_ok_and(|n| n <= 1)
+                    || fs::file_id(&path).is_ok_and(|id| linked.insert(id)))
+            {
+                total += fs::allocated(&path, &md);
             }
         }
     }

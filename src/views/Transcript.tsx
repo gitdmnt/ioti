@@ -7,7 +7,7 @@ import { acceptSlash, rankSlash, slashQuery, splitSkillInvocation } from "../sla
 import { composerKey } from "../sendKey";
 import { Avatar, Icon, useUi } from "../components";
 import { t } from "../i18n";
-import { imageUrlTransform, localImagePath } from "../images";
+import { imageUrlTransform, isGeneratedImagePath, localImagePath } from "../images";
 import { remarkEmbeds } from "../embeds";
 import { noteOf } from "../forms";
 import { ReportCard } from "./Forms";
@@ -486,16 +486,15 @@ function ToolBlock({ name, args, rawArgs, result, running, group }: { name: stri
   );
 }
 
-/** Saved image paths in an `image_generate` result (the tool-outputs copies; `dir` copies are not repeated). */
-const GENERATED = /^\/.*\/tool-outputs\/.+\.(png|jpe?g|webp|gif)$/i;
 const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
 
+/** Saved image paths in an `image_generate` result, one per line (see `isGeneratedImagePath`). */
 function generatedPaths(name: string, result?: ToolResult): string[] {
   if (name !== "image_generate" || !result || result.is_error) return [];
   return result.content
     .flatMap((c) => (c.type === "text" ? c.text.split("\n") : []))
     .map((l) => l.trim())
-    .filter((l) => GENERATED.test(l));
+    .filter(isGeneratedImagePath);
 }
 
 /** The images an `image_generate` call saved, shown under its tool block. */

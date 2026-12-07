@@ -31,11 +31,17 @@ pub(super) fn line_column(table: &str) -> anyhow::Result<&'static str> {
         .ok_or_else(|| anyhow!("table must be skill_feedback"))
 }
 
+/// `path` relative to the data directory, with `/` between its names on every system: the form the forget agent
+/// is shown and gives back.
 fn rel_of(data_dir: &Path, path: &Path) -> String {
-    path.strip_prefix(data_dir)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .into_owned()
+    let Ok(rel) = path.strip_prefix(data_dir) else {
+        return path.to_string_lossy().into_owned();
+    };
+    let names: Vec<_> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect();
+    names.join("/")
 }
 
 /// Every file under the roots, relative to the data directory; links are not followed.
@@ -109,8 +115,8 @@ pub(super) fn check_file(
     let path = data_dir.join(rel);
     let meta = std::fs::symlink_metadata(&path).map_err(|_| missing())?;
     ensure!(meta.is_file(), missing());
-    let real = std::fs::canonicalize(&path)?;
-    let base = std::fs::canonicalize(data_dir.join(root))?;
+    let real = ioti_platform::fs::canonicalize(&path)?;
+    let base = ioti_platform::fs::canonicalize(data_dir.join(root))?;
     ensure!(real.starts_with(base), missing());
     ensure!(in_scope(c, bot, &owner(rel))?, missing());
     Ok(path)

@@ -68,7 +68,7 @@ fn stage_and_install(
     stage: &Path,
     extra: impl FnOnce() -> anyhow::Result<Vec<String>>,
 ) -> anyhow::Result<Summary> {
-    let (from, to) = (prefix_of(old)?, prefix_of(new)?);
+    let (from, to) = (Below::of(old)?, Below::of(new)?);
     if stage.exists() {
         std::fs::remove_dir_all(stage).context("removing a leftover staging dir")?;
     }
@@ -119,20 +119,43 @@ fn stage_and_install(
     Ok(summary)
 }
 
-/// `<dir>/`, the prefix of every absolute path below `dir`.
-fn prefix_of(dir: &Path) -> anyhow::Result<String> {
-    let s = dir
-        .to_str()
-        .with_context(|| format!("{} is not UTF-8", dir.display()))?;
-    Ok(format!("{}/", s.trim_end_matches('/')))
+/// How text names what is below a directory.
+struct Below {
+    /// `<dir>` and the path separator: the prefix of every absolute path below `dir`.
+    plain: String,
+    /// `plain` as a JSON string holds it: the same where the separator is `/`, with each `\` doubled on Windows.
+    json: String,
+}
+
+impl Below {
+    fn of(dir: &Path) -> anyhow::Result<Self> {
+        use std::path::MAIN_SEPARATOR;
+        let s = dir
+            .to_str()
+            .with_context(|| format!("{} is not UTF-8", dir.display()))?;
+        let plain = format!("{}{MAIN_SEPARATOR}", s.trim_end_matches(MAIN_SEPARATOR));
+        let quoted = serde_json::Value::from(plain.as_str()).to_string();
+        Ok(Self {
+            json: quoted[1..quoted.len() - 1].to_owned(),
+            plain,
+        })
+    }
+
+    /// `(from, to)` for each spelling that differs.
+    fn pairs<'a>(&'a self, to: &'a Below) -> Vec<(&'a str, &'a str)> {
+        let mut pairs = vec![(self.plain.as_str(), to.plain.as_str())];
+        if self.json != self.plain {
+            pairs.push((&self.json, &to.json));
+        }
+        pairs
+    }
 }
 
 /// Recursive copy keeping permissions and symlinks; returns (files, bytes). Sockets and the like are skipped.
 pub fn copy_tree(src: &Path, dst: &Path) -> anyhow::Result<(u64, u64)> {
     let kind = std::fs::symlink_metadata(src)?.file_type();
     if kind.is_symlink() {
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(std::fs::read_link(src)?, dst)?;
+        ioti_platform::fs::symlink(std::fs::read_link(src)?, dst)?;
         Ok((0, 0))
     } else if kind.is_dir() {
         std::fs::create_dir_all(dst)?;
@@ -156,8 +179,8 @@ pub fn copy_tree(src: &Path, dst: &Path) -> anyhow::Result<(u64, u64)> {
 fn copy_db(
     src: &Path,
     dst: &Path,
-    from: &str,
-    to: &str,
+    from: &Below,
+    to: &Below,
 ) -> anyhow::Result<BTreeMap<String, usize>> {
     let source = Connection::open_with_flags(
         src,
@@ -184,9 +207,14 @@ fn copy_db(
     Ok(rewritten)
 }
 
-/// Replaces `from` with `to` in every text column of every ordinary table. `tasks.worktree` is kept
-/// (worktrees do not move), full-text indexes follow, and prefix snapshot hashes are recomputed.
-fn rewrite_paths(c: &Connection, from: &str, to: &str) -> anyhow::Result<BTreeMap<String, usize>> {
+/// Replaces the paths below `from` with those below `to` in every text column of every ordinary table, in each
+/// spelling ([`Below`]). `tasks.worktree` is kept (worktrees do not move), full-text indexes follow, and prefix
+/// snapshot hashes are recomputed.
+fn rewrite_paths(
+    c: &Connection,
+    from: &Below,
+    to: &Below,
+) -> anyhow::Result<BTreeMap<String, usize>> {
     let strings = |sql: &str| -> anyhow::Result<Vec<String>> {
         let mut st = c.prepare(sql)?;
         let rows = st.query_map([], |r| r.get(0))?;
@@ -203,11 +231,12 @@ fn rewrite_paths(c: &Connection, from: &str, to: &str) -> anyhow::Result<BTreeMa
 
     // Hashes are per block text: map each block's old hash to its new one before the text changes.
     if has("prefix_snapshots") {
+        // The blocks are JSON.
         let mut st = c.prepare(
             "SELECT thread_id, blocks, hashes FROM prefix_snapshots WHERE instr(blocks, ?1) > 0",
         )?;
         let rows: Vec<(i64, String, String)> = st
-            .query_map([from], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .query_map([&from.json], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<Result<_, _>>()?;
         for (thread_id, blocks, hashes) in rows {
             let (Ok(blocks), Ok(mut hashes)) = (
@@ -219,7 +248,7 @@ fn rewrite_paths(c: &Connection, from: &str, to: &str) -> anyhow::Result<BTreeMa
             for b in &blocks {
                 let (before, after) = (
                     prefix::hash(&b.text),
-                    prefix::hash(&b.text.replace(from, to)),
+                    prefix::hash(&b.text.replace(&from.plain, &to.plain)),
                 );
                 for h in hashes.values_mut().filter(|h| **h == before) {
                     *h = after.clone();
@@ -234,8 +263,9 @@ fn rewrite_paths(c: &Connection, from: &str, to: &str) -> anyhow::Result<BTreeMa
 
     // events_fts is contentless: the rewritten events are indexed again below.
     let reindex: Vec<i64> = if has("events") && virtuals.iter().any(|v| v == "events_fts") {
-        let mut st = c.prepare("SELECT id FROM events WHERE instr(body, ?1) > 0")?;
-        st.query_map([from], |r| r.get(0))?
+        let mut st =
+            c.prepare("SELECT id FROM events WHERE instr(body, ?1) > 0 OR instr(body, ?2) > 0")?;
+        st.query_map([&from.plain, &from.json], |r| r.get(0))?
             .collect::<Result<_, _>>()?
     } else {
         Vec::new()
@@ -257,12 +287,15 @@ fn rewrite_paths(c: &Connection, from: &str, to: &str) -> anyhow::Result<BTreeMa
                 continue;
             }
             let (t, col) = (ident(table), ident(&column));
-            let n = c.execute(
-                &format!(
-                    "UPDATE {t} SET {col} = replace({col}, ?1, ?2) WHERE typeof({col}) = 'text' AND instr({col}, ?1) > 0"
-                ),
-                params![from, to],
-            )?;
+            let mut n = 0;
+            for (from, to) in from.pairs(to) {
+                n += c.execute(
+                    &format!(
+                        "UPDATE {t} SET {col} = replace({col}, ?1, ?2) WHERE typeof({col}) = 'text' AND instr({col}, ?1) > 0"
+                    ),
+                    params![from, to],
+                )?;
+            }
             if n > 0 {
                 out.insert(format!("{table}.{column}"), n);
             }
@@ -318,6 +351,14 @@ mod tests {
         .unwrap()
     }
 
+    /// `rel` (written with `/`) below `dir`, as the system writes the path.
+    fn at(dir: &Path, rel: &str) -> String {
+        let path = rel
+            .split('/')
+            .fold(dir.to_path_buf(), |p, part| p.join(part));
+        path.to_str().unwrap().to_string()
+    }
+
     fn fixture() -> Fixture {
         let tmp = tempfile::tempdir().unwrap();
         let support = tmp.path().join("Application Support");
@@ -330,17 +371,14 @@ mod tests {
         std::fs::write(old.join("tool-outputs/7/c1.txt"), "spilled").unwrap();
         std::fs::write(old.join("harness.db.bak-pre-x"), "manual backup").unwrap();
         std::fs::write(old.join("auth.json"), "{}").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let secret = std::fs::Permissions::from_mode(0o600);
-            std::fs::set_permissions(old.join("auth.json"), secret).unwrap();
-            std::os::unix::fs::symlink("SOUL.md", old.join("bots/3/link")).unwrap();
+        ioti_platform::fs::set_private(old.join("auth.json")).unwrap();
+        if ioti_platform::fs::symlinks_allowed(&old) {
+            ioti_platform::fs::symlink("SOUL.md", old.join("bots/3/link")).unwrap();
         }
 
         let db = crate::testutil::db(&old.join(DB)).unwrap();
         let o = old.to_str().unwrap().to_string();
-        let block = format!("USER.md is at {o}/USER.md");
+        let block = format!("USER.md is at {}", at(&old, "USER.md"));
         let blocks = serde_json::to_string(&vec![
             ioti_router::SystemBlock {
                 text: "role".into(),
@@ -360,7 +398,7 @@ mod tests {
                  INSERT INTO threads(id, bot_id, created_at) VALUES (1, 1, 0); UPDATE bots SET thread_id = 1 WHERE id = 1;",
             )?;
             for (id, body) in [
-                (1, message(&format!("Full output saved to {o}/tool-outputs/7/c1.txt. zebra"))),
+                (1, message(&format!("Full output saved to {}. zebra", at(&old, "tool-outputs/7/c1.txt")))),
                 (2, message(&format!("the data dir {o} itself, and elsewhere/{o}x"))),
             ] {
                 c.execute(
@@ -373,11 +411,11 @@ mod tests {
             c.execute(
                 "INSERT INTO tasks(id, bot_id, thread_id, title, model, created_at, updated_at, worktree, note)
                  VALUES (1, 1, 1, 't', 'p/m', 0, 0, ?1, ?2)",
-                params![format!("{o}/wt/1/2"), format!("see {o}/bots/3/notes.md")],
+                params![at(&old, "wt/1/2"), format!("see {}", at(&old, "bots/3/notes.md"))],
             )?;
             c.execute(
                 "INSERT INTO memories(id, scope_kind, scope_id, visibility, text, created_at, updated_at) VALUES (1, 'bot', 1, 'pinned', ?1, 0, 0)",
-                [format!("profile lives in {o}/USER.md")],
+                [format!("profile lives in {}", at(&old, "USER.md"))],
             )?;
             c.execute(
                 "INSERT INTO prefix_snapshots(thread_id, epoch, blocks, hashes) VALUES (1, 0, ?1, ?2)",
@@ -398,7 +436,7 @@ mod tests {
     #[test]
     fn copies_the_data_and_rewrites_paths_once() {
         let f = fixture();
-        let (o, n) = (f.old.to_str().unwrap(), f.new.to_str().unwrap());
+        let o = f.old.to_str().unwrap();
         let before = text(&f.db, "SELECT group_concat(body, '|') FROM events");
 
         let s = run(&f.old, &f.new, || Ok(vec!["keychain: credentials".into()]))
@@ -425,17 +463,9 @@ mod tests {
             std::fs::read_to_string(f.new.join("tool-outputs/7/c1.txt")).unwrap(),
             "spilled"
         );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = f
-                .new
-                .join("auth.json")
-                .metadata()
-                .unwrap()
-                .permissions()
-                .mode();
-            assert_eq!(mode & 0o777, 0o600);
+        let mode = ioti_platform::fs::mode(&f.new.join("auth.json").metadata().unwrap());
+        assert!(matches!(mode, None | Some(0o600)), "{mode:?}");
+        if f.old.join("bots/3/link").is_symlink() {
             assert_eq!(
                 std::fs::read_link(f.new.join("bots/3/link")).unwrap(),
                 Path::new("SOUL.md")
@@ -453,10 +483,12 @@ mod tests {
 
         // The copy opens as a normal database (schema migrations included) with the paths rewritten.
         let db = crate::testutil::db(&f.new.join(DB)).unwrap();
-        let body = text(&db, "SELECT body FROM events WHERE id = 1");
-        assert!(
-            body.contains(&format!("{n}/tool-outputs/7/c1.txt")) && !body.contains(o),
-            "{body}"
+        assert_eq!(
+            text(&db, "SELECT body FROM events WHERE id = 1"),
+            message(&format!(
+                "Full output saved to {}. zebra",
+                at(&f.new, "tool-outputs/7/c1.txt")
+            ))
         );
         // Only paths below the old dir change: the bare dir and a longer name stay.
         assert_eq!(
@@ -465,15 +497,15 @@ mod tests {
         );
         assert_eq!(
             text(&db, "SELECT worktree FROM tasks"),
-            format!("{o}/wt/1/2")
+            at(&f.old, "wt/1/2")
         );
         assert_eq!(
             text(&db, "SELECT note FROM tasks"),
-            format!("see {n}/bots/3/notes.md")
+            format!("see {}", at(&f.new, "bots/3/notes.md"))
         );
         assert_eq!(
             text(&db, "SELECT text FROM memories"),
-            format!("profile lives in {n}/USER.md")
+            format!("profile lives in {}", at(&f.new, "USER.md"))
         );
         // Full-text indexes follow the new text.
         let hits = |q: &str| {
@@ -500,7 +532,10 @@ mod tests {
         // The snapshot's hashes match its rewritten blocks.
         let blocks: Vec<ioti_router::SystemBlock> =
             serde_json::from_str(&text(&db, "SELECT blocks FROM prefix_snapshots")).unwrap();
-        assert_eq!(blocks[1].text, format!("USER.md is at {n}/USER.md"));
+        assert_eq!(
+            blocks[1].text,
+            format!("USER.md is at {}", at(&f.new, "USER.md"))
+        );
         let hashes: BTreeMap<String, String> =
             serde_json::from_str(&text(&db, "SELECT hashes FROM prefix_snapshots")).unwrap();
         assert_eq!(hashes["system"], prefix::hash("role"));
@@ -599,7 +634,10 @@ mod tests {
         let old =
             PathBuf::from(std::env::var("HARNESS_RELOCATE_FROM").expect("HARNESS_RELOCATE_FROM"));
         let tmp = tempfile::tempdir().unwrap();
-        let new = tmp.path().join("Application Support/net.udama.ioti");
+        let new = tmp
+            .path()
+            .join("Application Support")
+            .join("net.udama.ioti");
         std::fs::create_dir_all(new.parent().unwrap()).unwrap();
         let started = std::time::Instant::now();
         let s = run(&old, &new, || Ok(Vec::new())).unwrap().unwrap();
@@ -624,7 +662,7 @@ mod tests {
             &db,
             &format!(
                 "SELECT count(*) FROM events WHERE instr(body, '{}') > 0",
-                prefix_of(&old).unwrap()
+                Below::of(&old).unwrap().json
             ),
         );
         assert_eq!(left, 0);

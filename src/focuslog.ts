@@ -14,7 +14,7 @@ import { listen } from "@tauri-apps/api/event";
 export interface FocusEntry {
   at: number;
   /** `silent`: a field lost the focus without any focusout or blur event (found by a once-a-second check).
-   *  `native-focus`/`native-blur`: the macOS window became or stopped being key; the page's `window-*` follow the webview. */
+   *  `native-focus`/`native-blur`: the OS window gained or lost the focus; the page's `window-*` follow the webview. */
   kind: "start" | "focusout" | "window-blur" | "window-focus" | "native-focus" | "native-blur" | "hidden" | "visible" | "silent";
   /** The field that lost the focus, e.g. `textarea.composer "Message Bot"`. */
   target?: string;
@@ -130,7 +130,7 @@ export function installFocusLog() {
 
   const user = (what: string) => (lastUser = { at: Date.now(), what });
   window.addEventListener("pointerdown", (e) => user(`click on ${describe(e.target)}`), true);
-  window.addEventListener("keydown", (e) => user(`key ${e.key.length === 1 ? "(a character)" : e.key}${e.metaKey ? " +Cmd" : ""}${e.ctrlKey ? " +Ctrl" : ""}`), true);
+  window.addEventListener("keydown", (e) => user(`key ${e.key.length === 1 ? "(a character)" : e.key}${e.metaKey ? " +Meta" : ""}${e.ctrlKey ? " +Ctrl" : ""}`), true);
 
   document.addEventListener(
     "focusout",

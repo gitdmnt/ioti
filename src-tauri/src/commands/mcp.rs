@@ -6,16 +6,12 @@ use super::Res;
 use crate::AppState;
 use crate::login::{LoginUiEvent, WebviewLoginUi};
 
+/// Where Duralu (`md.duralu`) writes its MCP endpoint, in that app's data directory on this system.
 #[tauri::command]
 pub fn mcp_default_discovery_path() -> String {
-    #[cfg(target_os = "macos")]
-    if let Some(home) = std::env::var_os("HOME") {
-        return std::path::PathBuf::from(home)
-            .join("Library/Application Support/md.duralu/mcp-endpoint.json")
-            .to_string_lossy()
-            .into_owned();
-    }
-    String::new()
+    ioti_platform::dirs::data("md.duralu")
+        .map(|dir| dir.join("mcp-endpoint.json").to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 #[tauri::command]

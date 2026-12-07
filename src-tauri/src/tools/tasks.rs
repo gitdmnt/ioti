@@ -381,7 +381,7 @@ impl Orchestrate {
         }
     }
 
-    /// The `project` argument: an id (number or digits), a path (`/...` or `~/...`, registered when new) or
+    /// The `project` argument: an id (number or digits), a path (absolute or `~/...`, registered when new) or
     /// a name. Returns the project and whether this call registered it.
     async fn project(&self, v: &Value) -> Result<(Project, bool), ToolOutput> {
         let err = |e: String| ToolOutput::error(format!("{} failed: {e}", self.name));
@@ -401,7 +401,7 @@ impl Orchestrate {
                 ))
             })?;
             (p, false)
-        } else if text.starts_with('/') || text.starts_with('~') {
+        } else if std::path::Path::new(&text).has_root() || text.starts_with('~') {
             let made = projects::register(&self.core, &text, None, self.bot_id)
                 .await
                 .map_err(|e| err(format!("{e:#}")))?;

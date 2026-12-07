@@ -202,17 +202,12 @@ pub fn notify(app: &AppHandle, n: &Notification) {
         tracing::debug!(title = n.title, "notification skipped (window focused)");
         return;
     }
-    let sound = if cfg!(target_os = "macos") {
-        "NSUserNotificationDefaultSoundName"
-    } else {
-        "default"
-    };
     let mut builder = app
         .notification()
         .builder()
         .title(&n.title)
         .body(&n.body)
-        .sound(sound);
+        .sound(ioti_platform::notification::default_sound());
     if let Some(link) = &n.link {
         builder = builder.extra(LINK, link);
     }

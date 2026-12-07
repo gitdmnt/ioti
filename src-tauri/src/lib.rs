@@ -13,6 +13,7 @@ mod i18n;
 mod legwork;
 mod login;
 mod notify;
+mod os;
 mod project_backfill;
 mod projects;
 mod relocate;
@@ -22,6 +23,7 @@ mod roles;
 mod routines;
 mod scope;
 mod shell;
+pub mod shim;
 mod skills;
 mod skills_curate;
 mod skills_review;
@@ -121,7 +123,7 @@ fn own_webview_store(config: &mut tauri::Config) {
         w.data_store_identifier = Some(store);
     }
     tracing::info!(
-        "webview data store {} (~/Library/WebKit/<binary>/WebsiteDataStore/)",
+        "webview data store {} (WebKit keeps it in <binary>/WebsiteDataStore/)",
         format_uuid(store)
     );
 }
@@ -150,12 +152,13 @@ fn format_uuid(b: [u8; 16]) -> String {
 }
 
 /// WebKit keeps the webview's local storage (UI state) per identifier, or per binary name in an
-/// unbundled build. Copies the old one when the new one does not exist yet; must run before the webview exists.
+/// unbundled build, in a directory of its own (`dirs::webview_data`; other webviews keep it in the app's data
+/// directory, which `relocate` copies). Copies the old one when the new one does not exist yet; must run before
+/// the webview exists.
 fn carry_webview_data(identifier: &str) {
-    let Some(home) = std::env::var_os("HOME").filter(|_| cfg!(target_os = "macos")) else {
+    let Some(webkit) = ioti_platform::dirs::webview_data() else {
         return;
     };
-    let webkit = std::path::Path::new(&home).join("Library/WebKit");
     let exe = std::env::current_exe().ok();
     let binary = exe.as_deref().and_then(|p| p.file_name()?.to_str());
     if identifier != IDENTIFIER {
@@ -244,32 +247,24 @@ fn start_core(core: Arc<Core>) {
     });
 }
 
-/// INT, TERM and HUP (`bun run reload rust` sends INT to the dev runner's group) quit the app as the menu does, so
-/// `RunEvent::Exit` stops the development servers, which run in process groups of their own and get no signal. A second
-/// signal ends the process at once; the servers' watchers then end their groups (`dev_servers::watch`).
+/// A request to quit from the system (`ioti_platform::signal`: INT, TERM and HUP, on Windows Ctrl+C and a closed
+/// console; `bun run reload rust` sends INT to the dev runner's group) quits the app as the menu does, so
+/// `RunEvent::Exit` stops the development servers, which run in process trees of their own and get no signal. A
+/// second request ends the process at once; the servers' trees then end with it (`Tree::spawn_tied`).
 fn quit_on_signals(app: tauri::AppHandle) {
-    use tokio::signal::unix::{SignalKind, signal};
     tauri::async_runtime::spawn(async move {
-        let kinds = [
-            SignalKind::interrupt(),
-            SignalKind::terminate(),
-            SignalKind::hangup(),
-        ];
-        let mut streams = Vec::new();
-        for kind in kinds {
-            match signal(kind) {
-                Ok(s) => streams.push(s),
-                Err(e) => tracing::warn!("signal handler: {e}"),
+        let mut requests = match ioti_platform::signal::Quit::new() {
+            Ok(requests) => requests,
+            Err(e) => {
+                tracing::warn!("signal handler: {e}");
+                return;
             }
-        }
-        if streams.is_empty() {
-            return;
-        }
+        };
         let mut quitting = false;
         loop {
-            futures::future::select_all(streams.iter_mut().map(|s| Box::pin(s.recv()))).await;
+            requests.recv().await;
             if quitting {
-                // A second signal: the quit hangs.
+                // A second request: the quit hangs.
                 std::process::exit(130);
             }
             tracing::info!("quitting on a signal");
@@ -332,8 +327,8 @@ pub fn run() {
         .expect("error while building tauri application");
 
     app.run(|app, event| match event {
-        RunEvent::Reopen { .. } => shell::show_main(app),
-        // Quitting (the menu, or a signal below) ends the development servers with their process groups.
+        event if os::asks_to_reopen(&event) => shell::show_main(app),
+        // Quitting (the menu, or a signal below) ends the development servers with their process trees.
         RunEvent::Exit => {
             if let Some(state) = app.try_state::<AppState>() {
                 crate::dev_servers::stop_all(&state.core);

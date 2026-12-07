@@ -40,6 +40,18 @@ describe("MCP form", () => {
     expect(toSave(f)).toBeNull();
   });
 
+  test("Windows paths are absolute roots and relative folders too", () => {
+    const f = saved();
+    f.servers.push({ uid: uid(), draft: true, name: "vault", bot_ids: [], connection: { transport: "discovery", path: "C:\\Users\\a\\vault\\.mcp.json" } });
+    f.projects.push({ uid: uid(), draft: true, project_id: 3, server: "notes", vault_root: "C:\\Users\\a\\vault", folder: "work\\notes", brief: ["a\\b.md"] });
+    const p = promote(f);
+    expect([p.servers[1].draft, p.projects[0].draft]).toEqual([false, false]);
+    for (const folder of ["..\\out", "work\\..\\..\\out", "D:\\out", "\\out"]) {
+      expect(promote({ ...f, projects: [{ ...f.projects[0], folder }] }).projects[0].draft).toBe(true);
+    }
+    expect(promote({ ...f, projects: [{ ...f.projects[0], vault_root: "vault" }] }).projects[0].draft).toBe(true);
+  });
+
   test("a rename goes with the write and its links follow it", () => {
     const f = saved();
     f.projects.push({ uid: uid(), draft: false, project_id: 3, server: "notes", vault_root: "/vault", folder: "", brief: [] });
