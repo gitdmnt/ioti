@@ -224,6 +224,59 @@ pub const STORAGE_DIRS: [&str; 9] = [
 /// no project is registered in them (design 4.1), like under a name starting with `.`. The app's data directory
 /// and the worktrees are in one of them on every system.
 const SYSTEM_DIRS: [&str; 2] = ["Library", "AppData"];
+/// Directories right under the root of a drive (of any drive) where Windows and installed programs keep their
+/// files, and `Users`, which holds every user's home. Outside the home, no project is registered in them or below
+/// them (design 4.1). Compared ignoring case.
+#[cfg(windows)]
+const ROOT_SYSTEM_DIRS: &[&str] = &[
+    "Windows",
+    "Program Files",
+    "Program Files (x86)",
+    "ProgramData",
+    "Users",
+    "$Recycle.Bin",
+    "$WinREAgent",
+    "System Volume Information",
+    "Recovery",
+    "PerfLogs",
+    "Boot",
+    "Config.Msi",
+    "Documents and Settings",
+    "MSOCache",
+];
+/// Directories right under `/` where Linux and macOS keep the system, installed software and the users' homes.
+/// Outside the home, no project is registered in them or below them (design 4.1). Compared ignoring case, as the
+/// macOS file system does. Places for the user's own data (`/srv`, `/mnt/<disk>`, `/media/<disk>`,
+/// `/Volumes/<disk>`, `/data`) are not in it.
+#[cfg(not(windows))]
+const ROOT_SYSTEM_DIRS: &[&str] = &[
+    "bin",
+    "sbin",
+    "lib",
+    "lib32",
+    "lib64",
+    "libx32",
+    "usr",
+    "etc",
+    "var",
+    "boot",
+    "dev",
+    "proc",
+    "sys",
+    "run",
+    "opt",
+    "root",
+    "home",
+    "Users",
+    "snap",
+    "nix",
+    "lost+found",
+    "System",
+    "Library",
+    "Applications",
+    "private",
+    "cores",
+];
 /// Names `git init` neither counts nor commits: they go into the new `.gitignore` when present.
 pub const IGNORED: [&str; 9] = [
     "node_modules",
@@ -268,7 +321,7 @@ struct Init {
     ignore: Vec<String>,
 }
 
-/// The user's home, canonical. Registration stays under it (design 4.1).
+/// The user's home, canonical. Registration under it follows the home's rules, elsewhere the system's (design 4.1).
 #[cfg(not(test))]
 fn home(core: &Core) -> anyhow::Result<Option<PathBuf>> {
     let home = core
@@ -302,14 +355,12 @@ fn is_named(name: &std::ffi::OsStr, wanted: &str) -> bool {
     name.to_string_lossy().eq_ignore_ascii_case(wanted)
 }
 
-/// Design 4.1 items 2 and 3: under the home, not the home, no `.` name or system directory on the way.
+/// Design 4.1 items 2 and 3. Under the home: not the home, no `.` name or system directory on the way. Outside
+/// it: [`check_outside`].
 fn check_place(dir: &Path, home: &Path) -> anyhow::Result<()> {
     let Ok(rel) = dir.strip_prefix(home) else {
-        bail!(
-            "{} is outside your home directory {}. Projects live under the home",
-            dir.display(),
-            home.display()
-        );
+        let temp = ioti_platform::fs::canonicalize(std::env::temp_dir()).ok();
+        return check_outside(dir, temp.as_deref());
     };
     if rel.as_os_str().is_empty() {
         bail!(
@@ -322,9 +373,45 @@ fn check_place(dir: &Path, home: &Path) -> anyhow::Result<()> {
         name.to_string_lossy().starts_with('.') || SYSTEM_DIRS.iter().any(|s| is_named(name, s))
     }) {
         bail!(
-            "{} is inside {}, a hidden or system directory (names starting with `.`, `Library` and `AppData` are refused). Pick a directory elsewhere under the home",
+            "{} is inside {}, a hidden or system directory (names starting with `.`, `Library` and `AppData` are refused under the home). Pick a directory elsewhere",
             dir.display(),
             c.as_os_str().to_string_lossy()
+        );
+    }
+    Ok(())
+}
+
+/// Design 4.1 item 2, outside the home: not the root of a drive or of the file system, not in or below one of the
+/// [`ROOT_SYSTEM_DIRS`] (on any drive), no `.` name on the way. The system's temporary directory is let through
+/// the list: it belongs to the user, and macOS keeps it under `/private/var`.
+fn check_outside(dir: &Path, temp: Option<&Path>) -> anyhow::Result<()> {
+    let mut names = dir.components().filter_map(|c| match c {
+        Component::Normal(name) => Some(name),
+        _ => None,
+    });
+    let Some(first) = names.next() else {
+        bail!(
+            "{} is the root of a drive or of the file system. Register a directory inside it",
+            dir.display()
+        );
+    };
+    if let Some(name) = std::iter::once(first)
+        .chain(names)
+        .find(|name| name.to_string_lossy().starts_with('.'))
+    {
+        bail!(
+            "{} is inside {}, a hidden directory (names starting with `.` are refused). Pick another directory",
+            dir.display(),
+            name.to_string_lossy()
+        );
+    }
+    let in_temp = temp.is_some_and(|t| dir.starts_with(t));
+    if !in_temp && ROOT_SYSTEM_DIRS.iter().any(|s| is_named(first, s)) {
+        bail!(
+            "{} is inside {}, where the system, installed programs or the users' homes are kept. Outside your home, a project may be anywhere but in these directories right under the root of a drive ({}), at a drive's root itself, or under a name starting with `.`. Pick a directory of your own, under your home or on a data drive",
+            dir.display(),
+            first.to_string_lossy(),
+            ROOT_SYSTEM_DIRS.join(", ")
         );
     }
     Ok(())
@@ -1345,14 +1432,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn registration_stays_under_the_home_and_out_of_hidden_places() {
+    fn registration_under_the_home_stays_out_of_hidden_places() {
         let (core, _tmp, home) = core_at_home();
-        // Outside the home (a temp repo), the home itself, a dot directory, Library.
+        // Outside the home under a dot name (a temp repo is `.tmp…`), the home itself, a dot directory, Library.
         let outside = temp_repo();
         assert!(
             status(&core, outside.path())
                 .1
-                .contains("outside your home")
+                .contains("a hidden directory")
         );
         assert!(status(&core, &home).1.contains("home directory itself"));
         for rel in [
@@ -1406,6 +1493,130 @@ pub(crate) mod tests {
                 .contains("home directory itself")
         );
         assert_eq!(list(&core).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn registration_outside_the_home_avoids_system_places() {
+        let (core, _tmp, home) = core_at_home();
+        // A repository on a data drive, like `D:\naoto\programming\altpaint2`: the test's temp directory is outside
+        // its home. It registers by its root.
+        let tmp_outside = tempfile::Builder::new()
+            .prefix("outside-")
+            .tempdir()
+            .unwrap();
+        let outside = ioti_platform::fs::canonicalize(tmp_outside.path()).unwrap();
+        assert!(!outside.starts_with(&home));
+        let repo = outside.join("programming").join("altpaint2");
+        repo_at(&repo);
+        std::fs::create_dir(repo.join("src")).unwrap();
+        assert_eq!(status(&core, &repo.join("src")).0, "ok");
+        let made = create(&core, &repo.join("src").to_string_lossy(), None, None).unwrap();
+        assert_eq!(
+            (made.project.path.as_str(), made.project.name.as_str()),
+            (repo.to_string_lossy().as_ref(), "altpaint2")
+        );
+        // A plain directory there is `git init`ed, with the other rules of 4.3 still on.
+        let sketch = outside.join("sketch");
+        std::fs::create_dir(&sketch).unwrap();
+        std::fs::write(sketch.join("a.txt"), "a").unwrap();
+        assert_eq!(status(&core, &sketch).0, "init");
+        assert!(
+            create(&core, &sketch.to_string_lossy(), None, None)
+                .unwrap()
+                .initialized
+        );
+        assert_eq!(
+            status(&core, &outside.join("programming")).0,
+            "refused",
+            "holds a repository"
+        );
+        // A name starting with `.` is refused outside the home too.
+        let hidden = outside.join(".cache").join("tool");
+        repo_at(&hidden);
+        let (st, reason) = status(&core, &hidden);
+        assert_eq!(st, "refused");
+        assert!(reason.contains("a hidden directory"), "{reason}");
+        assert!(create(&core, &hidden.to_string_lossy(), None, None).is_err());
+
+        // The roots and the system's directories that exist here.
+        let (roots, system): (&[&str], &[&str]) = if cfg!(windows) {
+            (
+                &["C:\\"],
+                &["C:\\Windows", "C:\\Windows\\System32", "C:\\Program Files"],
+            )
+        } else {
+            (&["/"], &["/usr", "/usr/bin", "/etc", "/bin", "/var"])
+        };
+        for p in roots {
+            let (st, reason) = status(&core, Path::new(p));
+            assert_eq!(st, "refused", "{p}");
+            assert!(reason.contains("root of a drive"), "{p}: {reason}");
+        }
+        for p in system {
+            let (st, reason) = status(&core, Path::new(p));
+            assert_eq!(st, "refused", "{p}");
+            assert!(reason.contains("where the system"), "{p}: {reason}");
+            assert!(create(&core, p, None, None).is_err());
+        }
+        assert_eq!(list(&core).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn places_outside_the_home_follow_the_system_list() {
+        let refused = |p: &str| check_outside(Path::new(p), None).unwrap_err().to_string();
+        let ok = |p: &str, temp: Option<&str>| check_outside(Path::new(p), temp.map(Path::new));
+        if cfg!(windows) {
+            for p in ["C:\\", "D:\\", "\\\\server\\share\\"] {
+                assert!(refused(p).contains("root of a drive"), "{p}");
+            }
+            for p in [
+                "C:\\Windows",
+                "C:\\WINDOWS\\System32\\drivers",
+                "C:\\Program Files\\Git",
+                "D:\\Program Files (x86)\\Steam",
+                "C:\\ProgramData\\app",
+                "C:\\Users\\someone\\code",
+                "D:\\$Recycle.Bin\\x",
+                "D:\\System Volume Information",
+            ] {
+                assert!(refused(p).contains("where the system"), "{p}");
+            }
+            assert!(refused("D:\\naoto\\.cache\\x").contains("a hidden directory"));
+            ok("D:\\naoto\\programming\\altpaint2", None).unwrap();
+            ok("E:\\work\\Windows-tools", None).unwrap();
+            ok(
+                "C:\\Users\\me\\AppData\\Local\\Temp\\x",
+                Some("C:\\Users\\me\\AppData\\Local\\Temp"),
+            )
+            .unwrap();
+        } else {
+            assert!(refused("/").contains("root of a drive"));
+            for p in [
+                "/usr/local/src/app",
+                "/etc/nginx",
+                "/bin",
+                "/var/www/site",
+                "/opt/tool",
+                "/System/Library",
+                "/Library/Application Support/x",
+                "/library/x",
+                "/Applications/App.app",
+                "/private/etc",
+                "/home/someone/code",
+                "/Users/someone/code",
+            ] {
+                assert!(refused(p).contains("where the system"), "{p}");
+            }
+            assert!(refused("/srv/.hidden/x").contains("a hidden directory"));
+            ok("/srv/code/app", None).unwrap();
+            ok("/mnt/data/naoto/programming/altpaint2", None).unwrap();
+            ok("/Volumes/Data/code", None).unwrap();
+            ok(
+                "/private/var/folders/ab/cd/T/x",
+                Some("/private/var/folders/ab/cd/T"),
+            )
+            .unwrap();
+        }
     }
 
     #[test]
