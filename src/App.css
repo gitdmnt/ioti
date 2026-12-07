@@ -761,7 +761,7 @@ table.projects .tag { margin-left: var(--s2); background: var(--tint); }
 
 /* A link to a local HTML file: a card-like button. */
 button.html-card {
-  cursor: pointer; display: inline-flex; align-items: center; gap: var(--s3);
+  cursor: pointer; display: inline-flex; align-items: center; gap: var(--s3); height: auto; white-space: normal;
   width: min(380px, 100%); padding: var(--s3) var(--s4); border: 0; border-radius: var(--r3);
   background: var(--paper); color: var(--fg); font: inherit; text-align: left;
   box-shadow: var(--e1), inset 0 0 0 1px var(--base-line);
