@@ -3155,7 +3155,7 @@ checksum = "b28156deaa5fb6c0f06c23351eefb194a4bc8e3a0e934c3cb13ff8496aa30481"
 [[package]]
 name = "ioti-core"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=810e866bda3274693b7adc9a4b97c0dcdfb23934#810e866bda3274693b7adc9a4b97c0dcdfb23934"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=7b9688f285c2b1a574b8093b228fe84e77e49d38#7b9688f285c2b1a574b8093b228fe84e77e49d38"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3186,7 +3186,7 @@ dependencies = [
 [[package]]
 name = "ioti-discord"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=810e866bda3274693b7adc9a4b97c0dcdfb23934#810e866bda3274693b7adc9a4b97c0dcdfb23934"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=7b9688f285c2b1a574b8093b228fe84e77e49d38#7b9688f285c2b1a574b8093b228fe84e77e49d38"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3210,7 +3210,7 @@ dependencies = [
 [[package]]
 name = "ioti-platform"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=810e866bda3274693b7adc9a4b97c0dcdfb23934#810e866bda3274693b7adc9a4b97c0dcdfb23934"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=7b9688f285c2b1a574b8093b228fe84e77e49d38#7b9688f285c2b1a574b8093b228fe84e77e49d38"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -3232,7 +3232,7 @@ dependencies = [
 [[package]]
 name = "ioti-router"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=810e866bda3274693b7adc9a4b97c0dcdfb23934#810e866bda3274693b7adc9a4b97c0dcdfb23934"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=7b9688f285c2b1a574b8093b228fe84e77e49d38#7b9688f285c2b1a574b8093b228fe84e77e49d38"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3260,7 +3260,7 @@ dependencies = [
 [[package]]
 name = "ioti-web"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=810e866bda3274693b7adc9a4b97c0dcdfb23934#810e866bda3274693b7adc9a4b97c0dcdfb23934"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=7b9688f285c2b1a574b8093b228fe84e77e49d38#7b9688f285c2b1a574b8093b228fe84e77e49d38"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -4039,6 +4039,7 @@ dependencies = [
  "tracing-subscriber",
  "ttf-parser",
  "urlencoding",
+ "webbrowser",
 ]
 
 [[package]]
@@ -7520,6 +7521,22 @@ dependencies = [
  "phf_codegen 0.14.0",
  "string_cache 0.11.0",
  "string_cache_codegen 0.11.2",
+]
+
+[[package]]
+name = "webbrowser"
+version = "1.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13b31216ad837f3f4062538be333d8431d37c11832ef86924a3d0ad50defdc2f"
+dependencies = [
+ "jni 0.22.4",
+ "log",
+ "ndk-context",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "url",
+ "web-sys",
 ]
 
 [[package]]

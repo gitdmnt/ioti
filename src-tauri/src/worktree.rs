@@ -512,6 +512,9 @@ pub enum Outcome {
     Blocked(String),
     /// Rebased onto the branch of the task it depends on; waits for that one (8.3).
     Stacked,
+    /// The task went on with its recommendations and the user has not answered them yet, or answered otherwise
+    /// and the worktree is not reset yet (`tasks/speculate.rs`). The state is `held`.
+    Speculating,
 }
 
 #[derive(Debug)]
@@ -590,6 +593,10 @@ async fn run(
     };
     if blocking(count.clone()).await? == 0 {
         return nothing(core);
+    }
+    if crate::tasks::speculate::pending(core, row.task_id)? {
+        set_state(core, row, "held")?;
+        return Ok(Outcome::Speculating);
     }
     set_state(core, row, "pending")?;
     let lock = lock_of(&MERGE_LOCKS, row.repo());
@@ -1078,6 +1085,75 @@ pub fn sweep(core: &Core) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+// ---- fork points (`tasks/speculate.rs`) -----------------------------------------------------------------
+
+/// Saves the worktree `tree` as it is now, as a commit at `refname` whose parent is HEAD and whose files are
+/// the worktree's, uncommitted changes and untracked files included (ignored ones not). It goes through an index
+/// of its own, so the worktree, its index and its branch stay as they are. Returns the commit.
+pub fn save_fork(tree: &Path, refname: &str) -> anyhow::Result<String> {
+    let head = git(tree, &["rev-parse", "HEAD"])?;
+    let path = git(tree, &["rev-parse", "--git-path", "index.ioti-fork"])?;
+    let index = tree.join(path);
+    let run = |args: &[&str]| -> anyhow::Result<String> {
+        let out = ioti_platform::process::command("git")
+            .arg("-C")
+            .arg(tree)
+            .args(args)
+            .env("GIT_INDEX_FILE", &index)
+            .env("GIT_AUTHOR_NAME", "IOTI")
+            .env("GIT_AUTHOR_EMAIL", "ioti@localhost")
+            .env("GIT_COMMITTER_NAME", "IOTI")
+            .env("GIT_COMMITTER_EMAIL", "ioti@localhost")
+            .output()?;
+        if !out.status.success() {
+            bail!(
+                "git {}: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    let commit = (|| {
+        run(&["read-tree", "HEAD"])?;
+        run(&["add", "-A"])?;
+        let files = run(&["write-tree"])?;
+        run(&["commit-tree", &files, "-p", &head, "-m", "IOTI fork point"])
+    })();
+    let _ = std::fs::remove_file(&index);
+    let commit = commit?;
+    git(tree, &["update-ref", refname, &commit])?;
+    Ok(commit)
+}
+
+/// Puts the worktree `tree` back at the fork point `refname` (`save_fork`): `branch` at the HEAD of that
+/// moment, checked out, with the changes that were uncommitted then back as unstaged changes. Commits and
+/// changes made since are gone; ignored files stay. Returns the HEAD it went back to.
+pub fn rewind(tree: &Path, branch: &str, refname: &str) -> anyhow::Result<String> {
+    let fork = git(
+        tree,
+        &["rev-parse", "--verify", &format!("{refname}^{{commit}}")],
+    )?;
+    let head = git(tree, &["rev-parse", &format!("{fork}^")])?;
+    // Whatever the turn left half done: none of them is in progress as a rule, so their errors say nothing.
+    for op in ["rebase", "merge", "cherry-pick"] {
+        let _ = git(tree, &[op, "--abort"]);
+    }
+    git(tree, &["checkout", "-q", "-f", "-B", branch, &fork])?;
+    git(tree, &["clean", "-q", "-fd"])?;
+    git(tree, &["reset", "-q", &head])?;
+    Ok(head)
+}
+
+/// Deletes the ref `refname` in `repo`, if it is there.
+pub fn drop_ref(repo: &Path, refname: &str) {
+    if git(repo, &["rev-parse", "--verify", "--quiet", refname]).is_ok()
+        && let Err(e) = git(repo, &["update-ref", "-d", refname])
+    {
+        tracing::warn!("could not delete {refname}: {e:#}");
+    }
 }
 
 #[cfg(test)]

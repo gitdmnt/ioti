@@ -583,6 +583,7 @@ export const en = {
     fromTask: (id: number, title: string) => `Report of task #${id} ${title}`,
     fromBot: (bot: string) => `Report from ${bot}`,
     status: { answered: "answered", discord: "answered in Discord", superseded: "replaced by a newer report", dismissed: "discarded" } as Record<string, string>,
+    report: { outcome: "Outcome", commits: "Commits", files: "Files changed", checks: "Checks", risks: "Risks" },
     loading: "Loading the report…",
   },
   memory: {

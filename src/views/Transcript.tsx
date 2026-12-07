@@ -7,7 +7,8 @@ import { acceptSlash, rankSlash, slashQuery, splitSkillInvocation } from "../sla
 import { composerKey } from "../sendKey";
 import { Avatar, Icon, useUi } from "../components";
 import { t } from "../i18n";
-import { imageUrlTransform, isGeneratedImagePath, localImagePath } from "../images";
+import { imageUrlTransform, isGeneratedImagePath, localHtmlPath, localImagePath } from "../images";
+import { pathParts } from "../paths";
 import { remarkEmbeds } from "../embeds";
 import { noteOf } from "../forms";
 import { ReportCard } from "./Forms";
@@ -35,7 +36,11 @@ export const Md = memo(function Md({ text, embeds = false }: { text: string; emb
 const PLAIN = [remarkGfm];
 const WITH_EMBEDS = [remarkGfm, remarkEmbeds];
 const COMPONENTS: Components = {
-  a: ({ href, children }) => <a href={href} className="link" onClick={(e) => { e.preventDefault(); if (href) api.openLink(href); }}>{children}</a>,
+  a: ({ href, children }) => {
+    const html = href ? localHtmlPath(href) : null;
+    if (html) return <HtmlLink path={html}>{children}</HtmlLink>;
+    return <a href={href} className="link" onClick={(e) => { e.preventDefault(); if (href) api.openLink(href); }}>{children}</a>;
+  },
   img: ({ src, alt }) => <MdImage src={typeof src === "string" ? src : ""} alt={alt ?? ""} />,
 };
 const EMBED_COMPONENTS = { ...COMPONENTS, "file-embed": ({ target }: { target: string }) => <FileEmbed target={target} /> } as Components;
@@ -56,6 +61,22 @@ function FileEmbed({ target }: { target: string }) {
   }
   if (embed.markdown) return <div className="file-embed" title={embed.path}><Md text={embed.text} /></div>;
   return <pre title={embed.path}><code className={embed.lang ? `language-${embed.lang}` : undefined}>{embed.text}</code></pre>;
+}
+
+/** A link to a local HTML file: a card-like button opening it in the web browser. */
+function HtmlLink({ path, children }: { path: string; children: ReactNode }) {
+  const ui = useUi();
+  const file = pathParts(path).pop() || path;
+  return (
+    <button type="button" className="html-card" title={path} onClick={() => attempt(() => api.openLocalHtml(path), ui.error)}>
+      <span className="html-card-icon"><Icon name="browser" /></span>
+      <span className="html-card-body">
+        <span className="html-card-title">{children}</span>
+        <span className="html-card-meta">{file}</span>
+      </span>
+      <span className="html-card-open"><Icon name="arrow-up-right-from-square" /></span>
+    </button>
+  );
 }
 
 /** A Markdown image. A local file (absolute path or file:// URL, e.g. what a Discord reply attaches) is read

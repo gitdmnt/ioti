@@ -761,3 +761,24 @@ table.projects .tag { margin-left: var(--s2); background: var(--tint); }
 .hm-read { font-family: var(--mono); color: var(--fg); min-height: 1.5em; white-space: pre; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* A link to a local HTML file: a card-like button. */
+button.html-card {
+  cursor: pointer; display: inline-flex; align-items: center; gap: var(--s3); height: auto; white-space: normal;
+  width: min(380px, 100%); padding: var(--s3) var(--s4); border: 0; border-radius: var(--r3);
+  background: var(--paper); color: var(--fg); font: inherit; text-align: left;
+  box-shadow: var(--e1), inset 0 0 0 1px var(--base-line);
+  transition: transform 0.12s ease-out, background-color 0.12s ease-out, box-shadow 0.12s ease-out;
+}
+button.html-card:hover { background: var(--pop-soft); box-shadow: var(--e1), inset 0 0 0 1px var(--pop-line); }
+button.html-card:active { transform: scale(0.985); }
+.html-card-icon {
+  width: 36px; height: 36px; flex-shrink: 0; border-radius: var(--r2); background: var(--pop-soft);
+  box-shadow: inset 0 0 0 1px var(--base-line); display: inline-flex; align-items: center; justify-content: center;
+}
+.html-card:hover .html-card-icon { background: var(--paper); }
+.html-card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.html-card-title { font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.html-card-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.html-card-open { flex-shrink: 0; color: var(--muted); display: inline-flex; align-items: center; }
+.html-card:hover .html-card-open { color: var(--fg); }

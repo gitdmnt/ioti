@@ -57,6 +57,9 @@ rand = "0.10.4"
 fontdb = "0.24"
 ttf-parser = "0.25"
 lcid = "0.3"
+# Opens a local HTML file in the program for web pages on every system, not the one for `.html` files, which may
+# be an editor (commands/images.rs).
+webbrowser = "1.2.8"
 
 [dev-dependencies]
 ioti-core = { workspace = true, features = ["testutil"] }

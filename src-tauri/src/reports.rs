@@ -1,29 +1,31 @@
-//! OWNER: CoreBots. Reports: everything the user must answer or act on, from tasks and bots alike.
+//! OWNER: CoreBots. Reports: what tasks and bots show the user, from tasks and bots alike.
 //!
-//! One entry = one report that carries decisions: a task's end-of-turn report (`task_report`, kind `report`),
-//! a task's report while it keeps working (its `report` tool, kind `ask`), or a bot's own report (the bot's
-//! `report` tool, kind `report`, no task). Reports without decisions never come here; a task's go straight to
-//! the owner bot as system input (`tasks.rs`). The author writes the entry for the user: an explanation in the
+//! One entry = one report: a task's end-of-turn report (`task_report`, kind `report`), a task's report while
+//! it keeps working (its `report` tool, kind `ask`), or a bot's own report (the bot's `report` tool, kind
+//! `report`, no task). Only a task's end-of-turn report may come without decisions: it is a completion report,
+//! resolved as it is filed, with a card and no form. The author writes the entry for the user: an explanation in the
 //! user's language and the decisions, and the harness shows them as they are. A new entry gets its answer form
 //! (`forms.rs`) and a report card in the owner bot's main thread at once: a harness note
 //! (`thread::append_note`) the chat renders as the explanation, with a button that opens the form in the form
 //! panel of the right column, and the bot reads in a compact form as context. No bot turn starts.
 //!
-//! One open entry per subject: a task has at most one (its next report supersedes it), and a bot's report
-//! may name one of its open reports to add to, its own or one of its tasks'. Adding to a task's report keeps
-//! it the task's (the answers go to the task) and marks the added decisions `by_bot`. Adding never edits a
-//! card the user may be reading: the old entry is resolved as superseded and a new card carries the merged
-//! decisions (an end-of-turn report replaces the task's own decisions instead, since it lists every one
+//! One open entry per subject: a task has at most one (its next report with decisions supersedes it), and a
+//! bot's report may name one of its open reports to add to, its own or one of its tasks'. Adding to a task's
+//! report keeps it the task's (the answers go to the task) and marks the added decisions `by_bot`. Adding never
+//! edits a card the user may be reading: the old entry is resolved as superseded and a new card carries the
+//! merged decisions (an end-of-turn report replaces the task's own decisions instead, since it lists every one
 //! still open, and keeps the bot's).
 //!
 //! `queued` (open) → `resolved` (answered, superseded, or settled by the bot) | `dismissed` (closed without an
 //! answer). The answer to a task's card goes to the task as a message (a finished task reopens) and a note in
 //! the bot's thread records it: no bot turn. The answer to a bot's own card reaches the bot as system input.
 //!
-//! The harness adds one decision of its own (`hold_for_scope`, id `SCOPE_ID`): the task's branch changes
-//! files outside its scope and was not merged. 「取り込む」 widens the scope by those files, so the turn the
-//! answer reopens ends in the merge; any other answer leaves the branch held and tells the task to take the
-//! changes back.
+//! The harness adds decisions of its own. `hold_for_scope` (id `SCOPE_ID`): the task's branch changes files
+//! outside its scope and was not merged. 「取り込む」 widens the scope by those files, so the turn the answer
+//! reopens ends in the merge; any other answer leaves the branch held and tells the task to take the changes
+//! back. `hold_for_merge` (id `HOLD_ID`): the task held the merge itself (`hold_merge`) and did not ask about
+//! it. 「取り込む」 makes the end of the turn the answer reopens merge the branch, any other answer hold it,
+//! whatever that turn's `hold_merge` says (`tasks::answer_merge`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -95,6 +97,8 @@ pub struct Body {
 
 /// Id of the harness's decision about a branch that left its task's scope.
 pub const SCOPE_ID: &str = "out_of_scope";
+/// Id of the harness's decision about a branch its task held from the merge (`hold_merge`).
+pub const HOLD_ID: &str = "hold_merge";
 /// How many `learned` lines a report keeps.
 pub const LEARNED_MAX: usize = 3;
 /// A `skill_feedback` note is cut to this many characters.
@@ -341,6 +345,65 @@ fn scope_answer(core: &Core, e: &Entry, f: &forms::Form) -> anyhow::Result<Optio
     }))
 }
 
+/// Whether one of the decisions already asks about merging the task's branch.
+fn asks_merge(decisions: &[Decision]) -> bool {
+    decisions.iter().any(|d| {
+        let text = format!("{} {}", d.id, d.question).to_lowercase();
+        ["merge", "マージ", "取り込"]
+            .iter()
+            .any(|w| text.contains(w))
+    })
+}
+
+/// The task held the merge of its branch (`hold_merge`): unless one of its decisions asks about the merge
+/// already, adds the decision about it (`HOLD_ID`, first option = merge) and what happened to the card text,
+/// in the user's language.
+pub fn hold_for_merge(core: &Core, body: &mut Body) {
+    if asks_merge(&body.decisions) {
+        return;
+    }
+    let lang = i18n::lang(core);
+    let held = Msg::MergeHeld.text(lang);
+    body.explanation = match body.card_text().trim() {
+        "" => held,
+        text => format!("{text}\n\n{held}"),
+    };
+    let accept = Msg::ScopeAccept.text(lang);
+    body.decisions.push(Decision {
+        id: HOLD_ID.into(),
+        question: Msg::MergeQuestion.text(lang),
+        options: vec![accept.clone(), Msg::MergeKeep.text(lang)],
+        recommended: Some(accept),
+        reason: Msg::MergeReason.text(lang),
+        ..Default::default()
+    });
+}
+
+/// The user's answer to the decision `HOLD_ID` of a task's card, as the line the task gets after the answers.
+/// The first option (merge) makes the end of the turn the answer reopens merge the branch; any other holds it.
+fn merge_answer(core: &Core, e: &Entry, f: &forms::Form) -> Option<String> {
+    let (Some(task_id), Some(q)) = (e.task_id, f.questions.iter().find(|q| q.id == HOLD_ID)) else {
+        return None;
+    };
+    let accepted = f
+        .answers
+        .iter()
+        .find(|a| a.id == HOLD_ID)
+        .is_some_and(|a| a.selected.len() == 1 && q.options.first() == a.selected.first());
+    tasks::answer_merge(core, task_id, accepted);
+    Some(if accepted {
+        format!(
+            "(harness) [{HOLD_ID}] The user approves merging your branch: the end of this turn merges it, \
+             whatever `hold_merge` says. Change nothing for this decision."
+        )
+    } else {
+        format!(
+            "(harness) [{HOLD_ID}] The user keeps your branch unmerged: the end of this turn holds it, whatever \
+             `hold_merge` says. Unless the user's answer says otherwise, change nothing for this decision."
+        )
+    })
+}
+
 /// The body as plain `key: value` text for the bot. Empty fields are left out.
 pub fn render_body(b: &Body) -> String {
     let mut out = String::new();
@@ -466,6 +529,23 @@ fn render_card(e: &Entry, f: &forms::Form, superseded: &[i64]) -> String {
     out
 }
 
+/// A completion report (a task's end-of-turn report without decisions) as the bot reads it in its thread:
+/// the whole structured report, so the bot can answer the user's questions about it.
+fn render_done(e: &Entry) -> String {
+    let mut out = format!(
+        "Report card #{} from {}: its end-of-turn report, shown to the user in the chat as the task wrote it, \
+         with nothing to decide. Do not summarize, restate or translate it for the user; nothing to do unless \
+         the user asks you about it.\n\n{}",
+        e.id,
+        origin(e),
+        render_body(&e.body)
+    );
+    if let Some(t) = e.task_id {
+        out.push_str(&format!("\nFull final message: task_get {{\"id\": {t}}}."));
+    }
+    out
+}
+
 fn get_in(c: &Connection, id: i64) -> anyhow::Result<Entry> {
     c.query_row(&format!("{SELECT} WHERE r.id = ?1"), [id], row)
         .optional()?
@@ -523,7 +603,8 @@ pub enum Author {
 /// Files a report and shows it to the user: a new entry with its answer form, a report card in the owner
 /// bot's thread and one needs_input notification. Never starts a bot turn. The subject's open entry (the
 /// task's, or the bot's `into`) is superseded: an end-of-turn report (`kind` report from a task) replaces its
-/// decisions, any other report adds to them (same id: replaced).
+/// decisions, any other report adds to them (same id: replaced). A task's end-of-turn report without
+/// decisions is a completion report instead (`complete`).
 pub fn submit(
     core: &Arc<Core>,
     author: Author,
@@ -533,6 +614,11 @@ pub fn submit(
 ) -> anyhow::Result<Entry> {
     anyhow::ensure!(matches!(kind, "report" | "ask"), "unknown kind `{kind}`");
     let mut body = validate(body)?;
+    if body.decisions.is_empty()
+        && let (Author::Task(t), "report") = (author, kind)
+    {
+        return complete(core, t, body, raw);
+    }
     anyhow::ensure!(!body.decisions.is_empty(), "nothing to decide");
     let prev: Vec<Entry> = match author {
         Author::Task(t) => core.db.with(|c| {
@@ -580,11 +666,18 @@ pub fn submit(
 
     if replaces {
         // The task lists its own open decisions; the ones the bot added stay unless the task answers them
-        // by id.
+        // by id, and so do those the task went on with its recommendation for (`tasks::speculate`): its work
+        // waits for their answers.
+        let assumed = match task_id {
+            Some(t) => tasks::speculate::assumed(core, t),
+            None => Default::default(),
+        };
         let kept: Vec<Decision> = prev
             .iter()
             .flat_map(|p| p.body.decisions.iter())
-            .filter(|d| d.by_bot && body.decisions.iter().all(|n| n.id != d.id))
+            .filter(|d| {
+                (d.by_bot || assumed.contains(&d.id)) && body.decisions.iter().all(|n| n.id != d.id)
+            })
             .cloned()
             .collect();
         body.decisions.extend(kept);
@@ -667,16 +760,55 @@ pub fn submit(
     Ok(e)
 }
 
+/// A task's end-of-turn report without decisions: an entry resolved as it is filed, with no form, and its
+/// card in the bot's thread. It supersedes nothing (an open card of the task keeps waiting for its answer).
+/// The user is told as of a bot reply: unread and a notification off screen, the card in Discord.
+fn complete(core: &Arc<Core>, task_id: i64, body: Body, raw: &str) -> anyhow::Result<Entry> {
+    let bot_id = tasks::get(core, task_id)?.bot_id;
+    let now = now_ms();
+    let id = core.db.with(|c| {
+        c.execute(
+            "INSERT INTO task_reports(bot_id, task_id, kind, status, body, raw, note, created_at, updated_at, closed_at)
+             VALUES (?1, ?2, 'report', 'resolved', ?3, ?4, 'nothing to decide', ?5, ?5, ?5)",
+            params![bot_id, task_id, serde_json::to_string(&body)?, raw, now],
+        )?;
+        Ok(c.last_insert_rowid())
+    })?;
+    let e = get(core, id)?;
+    put_card(
+        core,
+        &e,
+        format!("kind=\"report\" entry=\"{id}\""),
+        &render_done(&e),
+    )?;
+    changed(core, &e);
+    if let (Ok(rt), Ok(bot)) = (
+        tokio::runtime::Handle::try_current(),
+        bots::get(core, bot_id),
+    ) {
+        let (core, text) = (core.clone(), e.body.card_text().to_owned());
+        rt.spawn(async move {
+            let notify = !ioti_core::platform::away(&core, bot.id);
+            crate::unread::reply_ended(&core, &bot, &text, false, notify).await;
+        });
+    }
+    Ok(e)
+}
+
 /// Makes the entry's answer form and puts its report card into the bot's thread.
 fn post_card(core: &Arc<Core>, e: &Entry, superseded: &[i64]) -> anyhow::Result<()> {
     let f = forms::create_for_entry(core, e)?;
-    let thread_id = bots::get(core, e.bot_id)?.thread_id;
-    let event = thread::append_note(
+    put_card(
         core,
-        thread_id,
-        &format!("kind=\"report\" entry=\"{}\" form=\"{}\"", e.id, f.id),
+        e,
+        format!("kind=\"report\" entry=\"{}\" form=\"{}\"", e.id, f.id),
         &render_card(e, &f, superseded),
-    )?;
+    )
+}
+
+fn put_card(core: &Core, e: &Entry, attrs: String, text: &str) -> anyhow::Result<()> {
+    let thread_id = bots::get(core, e.bot_id)?.thread_id;
+    let event = thread::append_note(core, thread_id, &attrs, text)?;
     core.db.with(|c| {
         Ok(c.execute(
             "UPDATE task_reports SET card_event = ?2 WHERE id = ?1",
@@ -789,6 +921,26 @@ pub(crate) fn answered(core: &Arc<Core>, entry_id: i64, f: &forms::Form) -> anyh
             if let Some(note) = scope_answer(core, &e, f)? {
                 text.push_str(&format!("\n{note}"));
             }
+            let speculated = tasks::speculate::answered(core, t, f).unwrap_or_else(|err| {
+                tracing::warn!("task {t} fork points: {err:#}");
+                None
+            });
+            let rewinds = speculated.as_ref().is_some_and(|s| s.1);
+            if let Some((note, _)) = &speculated {
+                text.push_str(&format!("\n{note}"));
+            }
+            // Going back to a fork point leaves nothing the merge answer was about: the next report decides.
+            if rewinds {
+                tasks::forget_merge_answer(core, t);
+                if f.questions.iter().any(|q| q.id == HOLD_ID) {
+                    text.push_str(&format!(
+                        "\n(harness) [{HOLD_ID}] Your branch goes back to the fork point, so this answer no \
+                         longer applies: the `hold_merge` of your next report decides."
+                    ));
+                }
+            } else if let Some(note) = merge_answer(core, &e, f) {
+                text.push_str(&format!("\n{note}"));
+            }
             tasks::send(core, t, text).map_err(|err| (Some(t), err))
         }
         None => Err((None, anyhow::anyhow!("your own report"))),
@@ -871,11 +1023,14 @@ fn close(
     );
     anyhow::ensure!(n == 1, "queue entry #{id} is already {}", e.status);
     changed(core, &e);
-    // The task's last open entry may have been what kept its worktree.
-    if let Some(task_id) = e.task_id
-        && let Err(err) = crate::worktree::settle(core, task_id)
-    {
-        tracing::warn!("task {task_id} worktree clean-up: {err:#}");
+    if let Some(task_id) = e.task_id {
+        // Closed without an answer: the work the task did on its recommendations stays. After an answer
+        // (`answered`) nothing is left open here.
+        tasks::speculate::closed(core, task_id);
+        // The task's last open entry may have been what kept its worktree.
+        if let Err(err) = crate::worktree::settle(core, task_id) {
+            tracing::warn!("task {task_id} worktree clean-up: {err:#}");
+        }
     }
     forms::close_for_entry(core, e.id, e.bot_id)?;
     Ok(e)
@@ -1153,7 +1308,7 @@ mod tests {
     fn linked(text: &str) -> std::path::PathBuf {
         let i = text.rfind("](file://").unwrap() + 2;
         let end = i + text[i..].find(')').unwrap();
-        crate::report_images::local_path(&text[i..end]).unwrap()
+        crate::report_images::local_path(&text[i..end], true).unwrap()
     }
 
     #[tokio::test(flavor = "multi_thread")]

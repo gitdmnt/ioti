@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isGeneratedImagePath, localImagePath } from "./images";
+import { isGeneratedImagePath, localHtmlPath, localImagePath } from "./images";
 
 describe("localImagePath", () => {
   test("absolute paths and file URLs of images", () => {
@@ -45,5 +45,31 @@ describe("isGeneratedImagePath", () => {
     expect(isGeneratedImagePath("tool-outputs/3/image-1-1.png")).toBe(false);
     expect(isGeneratedImagePath("/data/tool-outputs/3/c1.txt")).toBe(false);
     expect(isGeneratedImagePath("/data/x/tool-outputs.png")).toBe(false);
+  });
+});
+
+describe("localHtmlPath", () => {
+  test("absolute paths and file URLs of HTML files", () => {
+    expect(localHtmlPath("/data/tool-outputs/3/report-1-1.html")).toBe("/data/tool-outputs/3/report-1-1.html");
+    expect(localHtmlPath("file:///Users/a/Application%20Support/r.HTML")).toBe("/Users/a/Application Support/r.HTML");
+  });
+  test("Windows paths and their file URLs", () => {
+    expect(localHtmlPath("C:\\Users\\a\\r.html")).toBe("C:\\Users\\a\\r.html");
+    expect(localHtmlPath("C:%5CUsers%5Ca%5Cr.html")).toBe("C:\\Users\\a\\r.html");
+    expect(localHtmlPath("c:/Users/a/AppData/Roaming/app/tool-outputs/3/My%20r.HTML")).toBe("c:/Users/a/AppData/Roaming/app/tool-outputs/3/My r.HTML");
+    expect(localHtmlPath("file:///C:/Users/a/My%20r.html")).toBe("C:/Users/a/My r.html");
+    expect(localHtmlPath("\\\\server\\share\\r.html")).toBe("\\\\server\\share\\r.html");
+  });
+  test("URLs, relative paths and other files are not", () => {
+    expect(localHtmlPath("https://example.com/r.html")).toBeNull();
+    expect(localHtmlPath("r.html")).toBeNull();
+    expect(localHtmlPath("/data/r.htm")).toBeNull();
+    expect(localHtmlPath("/data/shot.png")).toBeNull();
+    expect(localHtmlPath("/Users/a/bad%E0%A4%A.html")).toBeNull();
+    expect(localHtmlPath("C:r.html")).toBeNull();
+    expect(localHtmlPath("a\\r.html")).toBeNull();
+    expect(localHtmlPath("C:\\Users\\a\\notes.txt")).toBeNull();
+    expect(localHtmlPath("javascript:alert(1)//r.html")).toBeNull();
+    expect(localHtmlPath("data:text/html,r.html")).toBeNull();
   });
 });

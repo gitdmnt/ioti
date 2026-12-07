@@ -65,6 +65,8 @@ struct CreateArgs {
     after: Vec<i64>,
     #[serde(default)]
     members: Vec<tasks::MemberInput>,
+    #[serde(default)]
+    speculate: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -131,6 +133,7 @@ impl Orchestrate {
                     "project": { "type": ["integer", "string"], "description": format!("Work in this project's repository. {PROJECT} The task gets its own git worktree and branch, and the harness merges its commits into the default branch when a turn ends. Do not write the repository's path into the other fields. Default: your workspace.") },
                     "worktree": { "type": "boolean", "description": "With `project`: false runs the task in the project's main checkout, without a worktree or branch, for reading and research only (it must not change files there). Default true." },
                     "after": { "type": "array", "items": { "type": "integer" }, "description": "Ids of your tasks this one waits for. It is created waiting: no worktree, no run. When a task it waits for ends, the report lists the tasks that come after it and whether each can start; you start one with `task_start` once every task it waits for is done and merged. The first turn then cuts the worktree from the default branch as it is by then, and the results of those tasks follow the instruction. A prerequisite that fails, is cancelled or is not merged leaves it waiting." },
+                    "speculate": { "type": "boolean", "description": "With a git worktree: when the task asks the user with `report` while it works, it goes on as if the user chose its recommendations. The harness saves a fork point, holds the merge until the answers are in, and puts the worktree back at the fork point when an answer differs. false: the task does not assume the answers; it continues with what does not depend on them, or ends its turn. Default true." },
                     "skills": { "type": "array", "items": { "type": "string" }, "description": "Names of skills (your Skills list, or the project's) the sub-agent must read before it starts; it is told so in front of the instruction. Do not copy a skill's text into the other fields." },
                     "members": {
                         "type": "array",
@@ -265,6 +268,7 @@ impl Orchestrate {
                     skills: a.skills,
                     members: a.members,
                     after: a.after,
+                    speculate: a.speculate,
                 };
                 let t = tasks::create(&self.core, self.bot_id, &input).map_err(fail)?;
                 let mut s = String::new();

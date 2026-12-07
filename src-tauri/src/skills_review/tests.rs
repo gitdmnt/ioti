@@ -6,8 +6,6 @@ use crate::bots::BotInput;
 use crate::tasks::{self, TaskInput};
 use crate::testutil::{self, eventually};
 
-const NOOP: &str = r#"{"ops":[]}"#;
-
 fn new_bot(core: &Core) -> Bot {
     bots::create(
         core,
@@ -148,8 +146,6 @@ async fn a_warm_review_forks_the_task_and_writes_a_skill_file() {
                 json!({"path": "made-by-review", "content": "x"}),
             ),
             ScriptedLlm::text("Wrote deploy-key-rotation."),
-            ScriptedLlm::text("Relayed"),
-            ScriptedLlm::text(NOOP),
         ],
         200_000,
     );
@@ -270,29 +266,25 @@ async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
             ScriptedLlm::text("Rotated."),
             learned(),
             ScriptedLlm::text("Reported."),
-            ScriptedLlm::text("Relayed"),
-            ScriptedLlm::text(NOOP),
             // Turn 2 at 25 % left: a summary review, which looks into the task's conversation.
             ScriptedLlm::text("Rotated again."),
             learned(),
             ScriptedLlm::text("Reported."),
             ScriptedLlm::tool_call("q", "task_search", json!({"query": "deploy keys"})),
             ScriptedLlm::text("Nothing to keep: a one-off."),
-            ScriptedLlm::text("Relayed"),
-            ScriptedLlm::text(NOOP),
             // Turn 3: reviewed two tool calls ago.
             ScriptedLlm::text("And again."),
             learned(),
             ScriptedLlm::text("Reported."),
-            ScriptedLlm::text("Relayed"),
-            ScriptedLlm::text(NOOP),
         ],
         200_000,
     );
     let bot = new_bot(&core);
     quota(&core, 0.90);
     let t = new_task(&core, &bot);
-    eventually(|| llm.seen.lock().unwrap().len() == 5).await;
+    eventually(|| llm.seen.lock().unwrap().len() == 3).await;
+    // The turn record follows the last request.
+    eventually(|| sent_to_review(&core, t.id).len() == 1).await;
     assert_eq!(sent_to_review(&core, t.id), [Some(true)]);
     assert_eq!(reviews(&core), []);
     assert_eq!(
@@ -306,12 +298,16 @@ async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
 
     quota(&core, 0.75);
     tasks::send(&core, t.id, "once more".into()).unwrap();
-    eventually(|| llm.seen.lock().unwrap().len() == 12).await;
+    eventually(|| llm.seen.lock().unwrap().len() == 8).await;
+    eventually(|| {
+        sent_to_review(&core, t.id).len() == 2 && reviews(&core).iter().any(|r| r.1.is_some())
+    })
+    .await;
     assert_eq!(sent_to_review(&core, t.id), [Some(true), Some(true)]);
     assert_eq!(reviews(&core), [("summary".into(), Some("done".into()))]);
     {
         let seen = llm.seen.lock().unwrap();
-        let review = &seen[8];
+        let review = &seen[6];
         assert!(
             review.system[0]
                 .text
@@ -340,18 +336,19 @@ async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
         ] {
             assert!(facts.contains(part), "{part}: {facts}");
         }
-        let found = texts(&seen[9]).pop().unwrap();
+        let found = texts(&seen[7]).pop().unwrap();
         assert!(
             found.contains("[user]\n") && found.contains("rotate the deploy keys"),
             "{found}"
         );
-        assert_eq!(llm.seen_opts.lock().unwrap()[8].session_id, None);
+        assert_eq!(llm.seen_opts.lock().unwrap()[6].session_id, None);
     }
 
     // Quota is back, so it is the once-per-task rule that stops this one.
     quota(&core, 0.0);
     tasks::send(&core, t.id, "and once more".into()).unwrap();
-    eventually(|| llm.seen.lock().unwrap().len() == 17).await;
+    eventually(|| llm.seen.lock().unwrap().len() == 11).await;
+    eventually(|| sent_to_review(&core, t.id).len() == 3).await;
     assert_eq!(
         sent_to_review(&core, t.id),
         [Some(true), Some(true), Some(false)]
@@ -541,8 +538,6 @@ async fn a_failing_review_leaves_the_turn_to_end_and_merge() {
         ScriptedLlm::text("Edited"),
         learned(),
         ScriptedLlm::text("Reported."),
-        ScriptedLlm::text("Relayed"),
-        ScriptedLlm::text(NOOP),
     ]));
     let catalog = Arc::new(ioti_router::Catalog::from_models(vec![testutil::model(
         200_000,
@@ -573,10 +568,15 @@ async fn a_failing_review_leaves_the_turn_to_end_and_merge() {
         "task\n"
     );
     assert_eq!(sent_to_review(&core, t.id), [Some(true)]);
-    // The bot got the task's report.
-    eventually(|| inner.seen.lock().unwrap().len() >= 5).await;
-    let told = texts(&inner.seen.lock().unwrap()[4]).join("\n");
-    assert!(told.contains("outcome: rotated"), "{told}");
+    // The bot's chat got the task's report card.
+    eventually(|| {
+        thread::load_live(&core, bot.thread_id)
+            .unwrap()
+            .1
+            .iter()
+            .any(|m| thread::visible_text(m).contains("outcome: rotated"))
+    })
+    .await;
     // The failed request is in stats too.
     assert_eq!(
         count(
@@ -690,8 +690,6 @@ async fn a_review_fixes_a_repository_skill_in_the_worktree_and_the_merge_takes_i
             read,
             write,
             said,
-            ScriptedLlm::text("Relayed"),
-            ScriptedLlm::text(NOOP),
         ],
         200_000,
     );
@@ -744,8 +742,6 @@ async fn a_review_leaves_the_repository_skill_alone_when_the_project_says_so() {
             read,
             write,
             said,
-            ScriptedLlm::text("Relayed"),
-            ScriptedLlm::text(NOOP),
         ],
         200_000,
     );

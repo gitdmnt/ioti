@@ -50,9 +50,24 @@ CREATE TABLE IF NOT EXISTS tasks (
   pr_url TEXT,
   github_issue INTEGER,                 -- GitHub issue number linked to the task
   hold INTEGER NOT NULL DEFAULT 0,      -- 1 = does not start until `task_start`
-  scope TEXT                            -- JSON scope.rs Scope (globs the branch may change or delete); NULL = from before scopes, not checked
+  scope TEXT,                           -- JSON scope.rs Scope (globs the branch may change or delete); NULL = from before scopes, not checked
+  speculate INTEGER NOT NULL DEFAULT 1  -- 1 = goes on with its recommendations after a mid-work `report` (tasks/speculate.rs)
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_bot ON tasks(bot_id, id);
+
+-- Fork points of a task that went on with its recommendations (tasks/speculate.rs): the worktree as it was when
+-- its `report` was filed, uncommitted changes included, kept as commit `refs/ioti/task-<task_id>/fork-<id>` in
+-- the project's repository. While a row exists the task's branch is not integrated. Deleted with its ref once
+-- the answers are in: right away when they match the recommendations, after the reset of the worktree when not.
+CREATE TABLE IF NOT EXISTS task_forks (
+  id INTEGER PRIMARY KEY,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  decisions TEXT NOT NULL DEFAULT '[]', -- JSON ids of the decisions the task assumed its recommendation for
+  entry_id INTEGER,                     -- the report card that asked them (task_reports.id)
+  rewind INTEGER NOT NULL DEFAULT 0,    -- 1 = an answer differed: the task's next turn resets its worktree here first
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_task_forks_task ON task_forks(task_id, id);
 
 -- `task_id` starts after `depends_on` is done and integrated. Set at creation only, so there are no cycles.
 CREATE TABLE IF NOT EXISTS task_deps (

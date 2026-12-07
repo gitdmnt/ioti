@@ -3,7 +3,7 @@ import { api, onNavigate, type Bot } from "./api";
 import { Avatar, AlertsBar, ErrorBanner, Icon, LoginDialog, Modal, QuotaMeters, UiProvider } from "./components";
 import { moveBefore, moveStep } from "./reorder";
 import { useAsync, useCoreEvent } from "./util";
-import { BotView, BotEditor } from "./views/BotView";
+import { BotView, BotEditor, type BotTab } from "./views/BotView";
 import { ForgetView } from "./views/Forget";
 import { StatsView, type StatsTab } from "./views/Stats";
 import { SettingsView } from "./views/Settings";
@@ -21,6 +21,8 @@ export type Route =
 
 function Shell() {
   const [route, setRoute] = useState<Route>({ view: "home" });
+  const [botTab, setBotTab] = useState<BotTab>("chat");
+  const openBotChat = (botId: number) => { setBotTab("chat"); setRoute({ view: "bot", botId }); };
   const [newBot, setNewBot] = useState(false);
   const bots = useAsync(api.botsList, []);
   const projects = useAsync(api.projectsList, []);
@@ -40,7 +42,7 @@ function Shell() {
       // h[ae]rness: links of earlier releases used the misspelled scheme.
       if (link && /^h[ae]rness:\/\/stats\/?$/.test(link)) return setRoute({ view: "stats" });
       const m = link?.match(/^h[ae]rness:\/\/(bot|task)\/(\d+)/);
-      if (m) setRoute(m[1] === "task" ? { view: "task", taskId: +m[2] } : { view: "bot", botId: +m[2] });
+      if (m) { if (m[1] === "task") setRoute({ view: "task", taskId: +m[2] }); else openBotChat(+m[2]); }
     };
     const a = onNavigate((n) => go(n.kind === "stats" ? "harness://stats" : `harness://${n.kind}/${n.id}`));
     return () => void a.then((u) => u());
@@ -115,16 +117,16 @@ function Shell() {
         <ErrorBanner />
         <AlertsBar onOpenStats={() => setRoute({ view: "stats" })} />
         {route.view === "home" && <Home bots={bots.data ?? []} onNewBot={() => setNewBot(true)} />}
-        {route.view === "bot" && <BotView key={route.botId} botId={route.botId} bots={bots.data ?? []} onChanged={bots.reload} onOpenTask={(taskId) => setRoute({ view: "task", taskId })} onForget={() => setRoute({ view: "forget", botId: route.botId })} onDeleted={() => { bots.reload(); setRoute({ view: "home" }); }} onOpenScreen={(s) => setRoute(s === "settings" ? { view: "settings" } : s === "usage" ? { view: "stats", tab: "providers" } : { view: "stats" })} />}
-        {route.view === "task" && <TaskView key={route.taskId} taskId={route.taskId} bots={bots.data ?? []} projects={projects.data ?? []} onOpenBot={(botId) => setRoute({ view: "bot", botId })} />}
+        {route.view === "bot" && <BotView key={route.botId} botId={route.botId} tab={botTab} onTabChange={setBotTab} bots={bots.data ?? []} onChanged={bots.reload} onOpenTask={(taskId) => setRoute({ view: "task", taskId })} onForget={() => setRoute({ view: "forget", botId: route.botId })} onDeleted={() => { bots.reload(); setRoute({ view: "home" }); }} onOpenScreen={(s) => setRoute(s === "settings" ? { view: "settings" } : s === "usage" ? { view: "stats", tab: "providers" } : { view: "stats" })} />}
+        {route.view === "task" && <TaskView key={route.taskId} taskId={route.taskId} bots={bots.data ?? []} projects={projects.data ?? []} onOpenBot={openBotChat} />}
         {route.view === "forget" && <ForgetView bots={bots.data ?? []} initialBotId={route.botId} />}
-        {route.view === "stats" && <StatsView key={route.tab ?? ""} initialTab={route.tab} bots={bots.data ?? []} projects={projects.data ?? []} onOpen={(kind, id) => setRoute(kind === "task" ? { view: "task", taskId: id } : { view: "bot", botId: id })} />}
+        {route.view === "stats" && <StatsView key={route.tab ?? ""} initialTab={route.tab} bots={bots.data ?? []} projects={projects.data ?? []} onOpen={(kind, id) => kind === "task" ? setRoute({ view: "task", taskId: id }) : openBotChat(id)} />}
         {route.view === "settings" && <SettingsView onProjectsChanged={projects.reload} />}
       </main></div>
-      <TaskTray bots={bots.data ?? []} openTaskId={route.view === "task" ? route.taskId : null} onOpen={(taskId) => setRoute({ view: "task", taskId })} onOpenBot={(botId) => setRoute({ view: "bot", botId })} />
+      <TaskTray bots={bots.data ?? []} openTaskId={route.view === "task" ? route.taskId : null} onOpen={(taskId) => setRoute({ view: "task", taskId })} onOpenBot={openBotChat} />
       {newBot && (
         <Modal title={t.app.newBot} onClose={() => setNewBot(false)}>
-          <BotEditor onSaved={(b) => { setNewBot(false); bots.reload(); setRoute({ view: "bot", botId: b.id }); }} />
+          <BotEditor onSaved={(b) => { setNewBot(false); bots.reload(); openBotChat(b.id); }} />
         </Modal>
       )}
       <LoginDialog />

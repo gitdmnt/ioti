@@ -11,11 +11,10 @@ import { SoulEditor } from "./Persona";
 import { BotTasks } from "./TaskView";
 import { Composer, ThreadLog } from "./Transcript";
 
-type Tab = "chat" | "tasks" | "memory" | "routines" | "edit";
+export type BotTab = "chat" | "tasks" | "memory" | "routines" | "edit";
 
 /** `onOpenScreen`: a slash command (`/settings`, `/stats`, `/usage`) opens that screen. */
-export function BotView({ botId, bots, onChanged, onDeleted, onForget, onOpenTask, onOpenScreen }: { botId: number; bots: Bot[]; onChanged: () => void; onDeleted: () => void; onForget: () => void; onOpenTask: (taskId: number) => void; onOpenScreen: (screen: SlashBuiltin) => void }) {
-  const [tab, setTab] = useState<Tab>("chat");
+export function BotView({ botId, tab, onTabChange, bots, onChanged, onDeleted, onForget, onOpenTask, onOpenScreen }: { botId: number; tab: BotTab; onTabChange: (tab: BotTab) => void; bots: Bot[]; onChanged: () => void; onDeleted: () => void; onForget: () => void; onOpenTask: (taskId: number) => void; onOpenScreen: (screen: SlashBuiltin) => void }) {
   const bot = useAsync(() => api.botGet(botId), [botId]);
   const ui = useUi();
   useCoreEvent((e) => {
@@ -45,8 +44,8 @@ export function BotView({ botId, bots, onChanged, onDeleted, onForget, onOpenTas
         <UsageBadge modelRef={b.model} />
         <ModelPicker value={b.model} onChange={setModel} />
         <div className="tabs" role="tablist">
-          {([["chat", "comments"], ["tasks", "list-check"], ["memory", "brain"], ["routines", "calendar-clock"], ["edit", "pencil"]] as [Tab, string][]).map(([k, icon]) => (
-            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
+          {([["chat", "comments"], ["tasks", "list-check"], ["memory", "brain"], ["routines", "calendar-clock"], ["edit", "pencil"]] as [BotTab, string][]).map(([k, icon]) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => onTabChange(k)}>
               <Icon name={icon} /> {t.bot.tabs[k]}
             </button>
           ))}

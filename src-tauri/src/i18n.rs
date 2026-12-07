@@ -90,6 +90,12 @@ pub enum Msg<'a> {
     ScopeAccept,
     ScopeSendBack,
     ScopeReason,
+    /// The card text of a task that held its merge (`reports::hold_for_merge`).
+    MergeHeld,
+    MergeQuestion,
+    /// The second option; the first is `ScopeAccept`, which `reports::merge_answer` reads as the go-ahead.
+    MergeKeep,
+    MergeReason,
     // forms.rs
     /// The user's 「質問を送る」 on a report card, as their message to the bot: the heading. `task` = the
     /// report's task (id, title), None for the bot's own report.
@@ -126,6 +132,11 @@ pub enum Msg<'a> {
     DiscordReportWaiting {
         id: i64,
         task: Option<&'a str>,
+    },
+    /// A task's completion report (no decisions) posted in Discord: the heading.
+    DiscordReportDone {
+        id: i64,
+        task: &'a str,
     },
     // src-tauri shell.rs
     TrayShow,
@@ -254,6 +265,22 @@ impl Msg<'_> {
                 Ja => "指示した範囲に入っていない変更です。取り込むと、上のファイルの変更がそのまま既定のブランチに入ります。戻すと、タスクが範囲の外の変更を取り消してから、もう一度取り込みを試します。".into(),
                 En => "These changes are not in the scope the instruction set. Merging puts them into the default branch as they are. Sending the task back makes it undo them and try the merge again.".into(),
             },
+            MergeHeld => match lang {
+                Ja => "このタスクは取り込みを止めて終わったため、ブランチのコミットはまだ既定のブランチに入っていません。".into(),
+                En => "This task held the merge, so its branch's commits are not in the default branch yet.".into(),
+            },
+            MergeQuestion => match lang {
+                Ja => "このタスクのブランチを既定のブランチに取り込みますか。".into(),
+                En => "Merge this task's branch into the default branch?".into(),
+            },
+            MergeKeep => match lang {
+                Ja => "まだ取り込まずブランチを残す".into(),
+                En => "Do not merge yet; keep the branch".into(),
+            },
+            MergeReason => match lang {
+                Ja => "取り込むと、タスクがもう一度短く動いて終わるときにブランチが既定のブランチに入ります。残すと、ブランチはそのまま残り、あとからでも取り込めます。".into(),
+                En => "Merging puts the branch into the default branch when the task ends a short turn again. Keeping it leaves the branch as it is; it can still be merged later.".into(),
+            },
             FormAskHead {
                 report,
                 task: Some((id, title)),
@@ -325,6 +352,10 @@ impl Msg<'_> {
             DiscordReportWaiting { id, task: None } => match lang {
                 Ja => format!("判断のお願いです (報告 #{id})。"),
                 En => format!("This needs your decision (report #{id})."),
+            },
+            DiscordReportDone { id, task } => match lang {
+                Ja => format!("タスク {task} から完了報告が届きました (報告 #{id})。"),
+                En => format!("Task {task} reported (report #{id})."),
             },        }
     }
 }
@@ -384,6 +415,10 @@ mod tests {
             ScopeAccept,
             ScopeSendBack,
             ScopeReason,
+            MergeHeld,
+            MergeQuestion,
+            MergeKeep,
+            MergeReason,
             FormAskHead {
                 report: 3,
                 task: Some((5, "t")),
@@ -417,6 +452,10 @@ mod tests {
                 task: Some("#1 t"),
             },
             DiscordReportWaiting { id: 2, task: None },
+            DiscordReportDone {
+                id: 2,
+                task: "#1 t",
+            },
             DiscordFormWaiting { id: 1, title: "t" },
             DiscordFormWaiting { id: 1, title: "" },
             TrayShow,

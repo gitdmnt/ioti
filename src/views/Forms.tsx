@@ -3,9 +3,9 @@
 // panel of the task tray. The panel holds every open form: a report's (its answer goes on by itself, to the
 // task or to the bot) and a bot's quick form of `ask_user` (questions only; the answer goes to the bot).
 // 「質問を送る」 asks the bot in the user's own words. A closed card keeps its explanation folded and says what
-// became of it.
+// became of it. A task's completion report (no decisions, no form) stays open with its whole report.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, cardText, type Bot, type FormAnswer, type QueueEntry, type UserForm } from "../api";
+import { api, cardText, type Bot, type FormAnswer, type QueueBody, type QueueEntry, type UserForm } from "../api";
 import { cardClosed, enterAction, focusRequests, unanswered, type Draft } from "../forms";
 import { Avatar, Icon, useUi } from "../components";
 import { t } from "../i18n";
@@ -35,6 +35,18 @@ export function useOpenFormRequest(onOpen: (formId: number) => void) {
   }, []);
 }
 
+/** A completion report as Markdown: its card text, the outcome when an explanation took the card's place,
+ * then each list it has under its heading. */
+export function reportText(b: QueueBody): string {
+  const parts = [cardText(b)];
+  if (b.explanation && b.outcome) parts.push(`**${t.forms.report.outcome}**\n\n${b.outcome}`);
+  for (const key of ["commits", "files", "checks", "risks"] as const) {
+    const list = b[key] ?? [];
+    if (list.length) parts.push(`**${t.forms.report[key]}**\n\n${list.map((l) => `- ${l}`).join("\n")}`);
+  }
+  return parts.filter((p) => p.trim()).join("\n\n");
+}
+
 /** One report card, live: it re-reads its report and form when either changes. */
 export function ReportCard({ entryId, botName, onOpenTask }: { entryId: number; botName: string; onOpenTask?: (taskId: number) => void }) {
   const ui = useUi();
@@ -57,13 +69,15 @@ export function ReportCard({ entryId, botName, onOpenTask }: { entryId: number; 
   useEffect(() => reportFocus.subscribe((id) => id === entryId && !!el.current && (show(), true)), [entryId]);
 
   if (!entry) return <section className="report-card muted small">{t.forms.loading}</section>;
-  const closed = cardClosed(entry.status, entry.note, form?.via ?? null);
+  // A completion report (a task's report without decisions) has no form: it stays open, with the whole report.
+  const done = entry.form_id == null && entry.body.decisions.length === 0;
+  const closed = done ? null : cardClosed(entry.status, entry.note, form?.via ?? null);
   const from = entry.task_id != null
     ? <a className="link" onClick={() => onOpenTask?.(entry.task_id!)}>{t.forms.fromTask(entry.task_id, entry.task_title ?? "")}</a>
     : <span>{t.forms.fromBot(botName)}</span>;
   const head = (
     <header className="row task-line">
-      <Icon name="interrogation" />
+      <Icon name={done ? "list-check" : "interrogation"} />
       <b className="ellipsis grow">{from}</b>
       {closed && <span className="tag">{t.forms.status[closed]}</span>}
       <span className="muted small nowrap">{fmtTime(entry.created_at)}</span>
@@ -83,7 +97,7 @@ export function ReportCard({ entryId, botName, onOpenTask }: { entryId: number; 
   return (
     <section ref={el} className="report-card">
       {head}
-      <Md text={cardText(entry.body)} />
+      <Md text={done ? reportText(entry.body) : cardText(entry.body)} />
       {form && (
         <footer className="row">
           <button type="button" className="primary small" onClick={() => openForm(form.id)}>

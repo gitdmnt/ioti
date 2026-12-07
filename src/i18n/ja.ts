@@ -576,6 +576,7 @@ export const ja: Messages = {
     fromTask: (id, title) => `タスク #${id}「${title}」の報告`,
     fromBot: (bot) => `${bot} からの報告`,
     status: { answered: "回答済み", discord: "Discord で回答済み", superseded: "新しい報告に置き換え", dismissed: "破棄済み" },
+    report: { outcome: "結果", commits: "コミット", files: "変更したファイル", checks: "確認", risks: "リスク" },
     loading: "報告を読み込み中…",
   },
   memory: {

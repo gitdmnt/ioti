@@ -72,11 +72,20 @@ const ONE_WAY: &str = "Anything the user must answer or act on (a choice, a conf
      USER.md names another language. Do not ask what USER.md or ordinary judgement already settles: decide it \
      and say why.";
 
+/// How a report links a local HTML file (`report_images`). The path goes between `<>` with `/`, the form
+/// that reads the same in Markdown for the paths of every system (spaces, a Windows drive).
+const HTML_LINK: &str = "A comparison table, chart or screen mock may go in as one self-contained `.html` file \
+     linked as `[title](<absolute path>)`, the path between `<>` with `/` between its names \
+     (`</dir/page.html>`, `<C:/dir/page.html>`): the card shows a button that opens it in the user's web \
+     browser. Everything it uses must be inside it (`<script>`, `<style>`, `<svg>`, `data:` URIs; `<a href>` \
+     only to `https://`, `http://`, `mailto:` or `#`), or the report is refused. Do not open it yourself with \
+     a command.";
+
 fn task_report_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "explanation": { "type": "string", "description": format!("With decisions: {EXPLANATION}") },
+            "explanation": { "type": "string", "description": EXPLANATION },
             "outcome": { "type": "string", "description": "What this turn did and found, in a few sentences. Say plainly what is not done." },
             "commits": strings("Commits made this turn: `<short hash> <subject>`."),
             "files": strings("Files changed (paths)."),
@@ -115,10 +124,10 @@ impl Tool for TaskReport {
             name: TASK_REPORT.into(),
             description: format!(
                 "Files the structured report of your turn. Call it once, when the report step asks for it after \
-                 your final message (calling it again replaces the report). Without decisions it goes to the \
-                 orchestrator. With decisions the user sees your `explanation` as a report card in the chat and \
-                 the decisions as its answer form, word for word, and their answers come back to you as a message \
-                 (a finished task is reopened). {ONE_WAY}"
+                 your final message (calling it again replaces the report). The user sees it as a report card in the \
+                 chat, word for word: your `explanation` (or, without one, your `outcome`, files, checks and \
+                 risks). With decisions the card has their answer form, and the answers come back to you as a \
+                 message (a finished task is reopened). {ONE_WAY} {HTML_LINK}"
             ),
             parameters: task_report_schema(),
         }
@@ -156,19 +165,13 @@ impl Tool for TaskReport {
     }
 }
 
-#[derive(Deserialize)]
-struct TaskReportArgs {
-    #[serde(default)]
-    explanation: String,
-    decisions: Vec<Decision>,
-}
-
 fn task_mid_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
             "explanation": { "type": "string", "description": EXPLANATION },
             "decisions": decisions_schema("The decisions, at least one."),
+            "speculate": { "type": "boolean", "description": "Default true: in a git worktree, go on as if the user chose your `recommended` options (see above). false: for this report, do not assume the answers." },
         },
         "required": ["explanation", "decisions"]
     })
@@ -190,7 +193,13 @@ impl Tool for TaskMidReport {
                  later as a message to you (a finished task is reopened). A task has one open report: calling it \
                  again adds to it (a decision with the same id replaces the earlier one), and the user sees one \
                  card with all of them. It does not block: continue with what does not depend on the answer, or \
-                 end your turn. Decisions that only come up at the end belong in `task_report` instead. {ONE_WAY}"
+                 end your turn. In a git worktree, decisions with `recommended` let you go on as if the user \
+                 chose them: the harness saves your worktree (uncommitted changes included) as a fork point and \
+                 does not merge your branch until the answers are in. Matching answers change nothing; when one \
+                 differs, the harness puts your worktree back at the fork point (what you did since is dropped) \
+                 and gives you the answers to redo the work with. Set `speculate` to false when a wrong guess \
+                 would cost more than waiting. Decisions that only come up at the end belong in `task_report` \
+                 instead. {ONE_WAY} {HTML_LINK}"
             ),
             parameters: task_mid_schema(),
         }
@@ -198,7 +207,7 @@ impl Tool for TaskMidReport {
 
     fn call<'a>(&'a self, args: Value, cx: &'a ToolCx) -> BoxFuture<'a, ToolOutput> {
         Box::pin(async move {
-            let a: TaskReportArgs = match parse(REPORT, args, &task_mid_schema()) {
+            let a: TaskMidArgs = match parse(REPORT, args, &task_mid_schema()) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
@@ -206,6 +215,11 @@ impl Tool for TaskMidReport {
                 explanation: a.explanation,
                 decisions: a.decisions,
                 ..Default::default()
+            };
+            let fail = |e: anyhow::Error| ToolOutput::error(format!("{REPORT} failed: {e:#}"));
+            let body = match reports::validate(&body) {
+                Ok(b) => b,
+                Err(e) => return fail(e),
             };
             if !body.decisions.is_empty()
                 && let Some(refusal) = review(
@@ -219,16 +233,76 @@ impl Tool for TaskMidReport {
             {
                 return ToolOutput::error(refusal);
             }
-            match reports::submit(&self.core, Author::Task(self.task_id), "ask", &body, "") {
-                Ok(e) => ToolOutput::text(format!(
-                    "Shown to the user as report card #{} ({} decision(s)). Do not wait: continue other work or end your turn.",
-                    e.id,
-                    e.body.decisions.len()
-                )),
-                Err(e) => ToolOutput::error(format!("{REPORT} failed: {e:#}")),
+            // Saved before the card is shown, so an answer never comes in ahead of its fork point.
+            let (fork, unsaved) = match a.speculate {
+                false => (None, None),
+                true => match tasks::speculate::fork(&self.core, self.task_id, &body.decisions) {
+                    Ok(f) => (f, None),
+                    Err(e) => (None, Some(e)),
+                },
+            };
+            let e = match reports::submit(&self.core, Author::Task(self.task_id), "ask", &body, "")
+            {
+                Ok(e) => e,
+                Err(e) => {
+                    if let Some(f) = &fork {
+                        tasks::speculate::forget(&self.core, self.task_id, f);
+                    }
+                    return fail(e);
+                }
+            };
+            let mut out = format!(
+                "Shown to the user as report card #{} ({} decision(s)).",
+                e.id,
+                e.body.decisions.len()
+            );
+            let waited: Vec<&str> = body
+                .decisions
+                .iter()
+                .map(|d| d.id.as_str())
+                .filter(|id| {
+                    fork.as_ref()
+                        .is_none_or(|f| !f.decisions.iter().any(|a| a == id))
+                })
+                .collect();
+            if let Some(f) = &fork {
+                if let Err(err) = tasks::speculate::attach(&self.core, f.id, e.id) {
+                    tracing::warn!("task {} fork point: {err:#}", self.task_id);
+                }
+                out.push_str(&format!(
+                    " Fork point saved as `{}` (your worktree as it is now, uncommitted changes included). Go on \
+                     as if the user chose your recommendation for [{}] and commit as usual; your branch is not \
+                     merged until the answers are in. If one differs, the answers interrupt you, your worktree \
+                     goes back to this fork point and you redo the work with them.",
+                    f.refname,
+                    f.decisions.join("], [")
+                ));
             }
+            if let Some(err) = unsaved {
+                out.push_str(&format!(" No fork point: {err:#}."));
+            }
+            if !waited.is_empty() {
+                out.push_str(&format!(
+                    " Do not assume the answer to [{}]: continue with what does not depend on it, or end your turn.",
+                    waited.join("], [")
+                ));
+            }
+            ToolOutput::text(out)
         })
     }
+}
+
+#[derive(Deserialize)]
+struct TaskMidArgs {
+    #[serde(default)]
+    explanation: String,
+    decisions: Vec<Decision>,
+    #[serde(default = "yes")]
+    speculate: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -440,7 +514,7 @@ impl Tool for BotReport {
                 "Reports: the default way to put anything to the user that they must answer or act on. A report \
                  is an explanation for the user plus decisions; it goes into the user's decision queue: the \
                  explanation shows in this chat as a report card, word for word, and its answer form waits in the \
-                 form panel of the right column until the user gets to it. {BOT_ONE_WAY} Your tasks' reports \
+                 form panel of the right column until the user gets to it. {BOT_ONE_WAY} {HTML_LINK} Your tasks' reports \
                  arrive as cards by themselves (the card is in your thread as a <harness-note>), and the harness \
                  passes their answers to the task: never re-ask them. \
                  `new` files your own report; its answers arrive later as <system-input>. One open report per \

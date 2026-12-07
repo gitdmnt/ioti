@@ -452,7 +452,7 @@ mod tests {
     use ioti_router::{Content, ScriptedLlm};
     use serde_json::json;
 
-    use super::super::tests::{NOOP, bash, bot_inputs, filed, git, new_bot, status_is};
+    use super::super::tests::{bash, bot_inputs, filed, git, new_bot, status_is};
     use super::*;
     use crate::testutil::{self, eventually};
 
@@ -574,8 +574,6 @@ mod tests {
                 ScriptedLlm::text("All done."),
                 filed("arena ok"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -695,14 +693,10 @@ mod tests {
                 ScriptedLlm::text("Settled: no."),
                 filed("argued"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
                 // The second turn, after the user's message.
                 ScriptedLlm::text("Still no."),
                 filed("again"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );

@@ -642,7 +642,7 @@ async fn post_loop(core: Weak<Core>, mut rx: ioti_core::events::Receiver) {
                 report_id,
                 bot_id,
                 status,
-            } if status == "queued" && told.insert(report_id) => {
+            } if matches!(status.as_str(), "queued" | "resolved") && told.insert(report_id) => {
                 (bot_id, report_notice(&core, report_id))
             }
             CoreEvent::FormChanged {
@@ -688,9 +688,24 @@ fn form_questions(f: &Form, lang: Lang) -> String {
 
 /// The report card as Discord shows it: where it comes from, the task's explanation, then its form's
 /// questions numbered and lettered (the same labels the bot reads in `forms::render_unanswered`, so "1はB"
-/// means the same to both), then how to answer in words.
+/// means the same to both), then how to answer in words. A completion report (no decisions) shows its text
+/// only; None for any other closed report.
 fn report_notice(core: &Core, report_id: i64) -> Option<String> {
     let e = reports::get(core, report_id).ok()?;
+    if e.body.decisions.is_empty() {
+        let task = task_label(&e)?;
+        let mut s = Msg::DiscordReportDone {
+            id: e.id,
+            task: &task,
+        }
+        .text(i18n::lang(core));
+        s.push_str("\n\n");
+        s.push_str(e.body.card_text().trim());
+        return Some(s);
+    }
+    if e.status != "queued" {
+        return None;
+    }
     let f = get(core, e.form_id?).ok()?;
     Some(render_card_notice(&e, &f, i18n::lang(core)))
 }
@@ -709,11 +724,15 @@ fn form_notice(core: &Core, form_id: i64) -> Option<String> {
     Some(s)
 }
 
-pub(crate) fn render_card_notice(e: &reports::Entry, f: &Form, lang: Lang) -> String {
-    let task = e.task_id.map(|id| match &e.task_title {
+fn task_label(e: &reports::Entry) -> Option<String> {
+    e.task_id.map(|id| match &e.task_title {
         Some(title) => format!("#{id} {title}"),
         None => format!("#{id}"),
-    });
+    })
+}
+
+pub(crate) fn render_card_notice(e: &reports::Entry, f: &Form, lang: Lang) -> String {
+    let task = task_label(e);
     let mut s = Msg::DiscordReportWaiting {
         id: e.id,
         task: task.as_deref(),
@@ -1121,5 +1140,81 @@ mod tests {
         call(&main, "ask_user", ask("Drop")).await;
         assert_eq!(withdraw(&core, None, 5).unwrap().status, "dismissed");
         assert!(answer(&core, 5, &a("x")).is_err());
+    }
+
+    /// A task's end-of-turn report without decisions: a resolved entry with a card and no form, that leaves the
+    /// task's open card alone; Discord gets its text, and an answered card is not posted again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_report_without_decisions_is_a_card_without_a_form() {
+        let (core, _llm, _dir) =
+            testutil::core((0..20).map(|_| ScriptedLlm::text(NOOP)).collect(), 200_000);
+        core.db.set_setting(i18n::LANG_KEY, &"ja").unwrap();
+        let bot = new_bot(&core, "Ann");
+        let t = crate::tasks::create(&core, bot.id, &crate::tasks::TaskInput::brief("T", "go"))
+            .unwrap();
+        eventually(|| crate::tasks::get(&core, t.id).unwrap().status == "done").await;
+        let ask = Body {
+            explanation: "Which?".into(),
+            decisions: vec![Decision {
+                id: "x".into(),
+                question: "x?".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let open = reports::submit(&core, Author::Task(t.id), "ask", &ask, "").unwrap();
+        let done = Body {
+            outcome: "Wrote it".into(),
+            files: vec!["a.rs".into()],
+            ..Default::default()
+        };
+        let e = reports::submit(&core, Author::Task(t.id), "report", &done, "final").unwrap();
+        assert_eq!(
+            (e.status.as_str(), e.form_id, e.kind.as_str()),
+            ("resolved", None, "report")
+        );
+        assert_eq!(reports::get(&core, open.id).unwrap().status, "queued");
+        let text = thread_text(&core, bot.id);
+        assert!(
+            text.contains(&format!(
+                "<harness-note kind=\\\"report\\\" entry=\\\"{}\\\">",
+                e.id
+            )) && text.contains("outcome: Wrote it\\nfiles:\\n- a.rs"),
+            "{text}"
+        );
+        assert_eq!(
+            report_notice(&core, e.id).as_deref(),
+            Some(
+                format!(
+                    "タスク #{} T から完了報告が届きました (報告 #{})。\n\nWrote it",
+                    t.id, e.id
+                )
+                .as_str()
+            )
+        );
+        // An answered card is not posted when it closes.
+        let f = get(&core, open.form_id.unwrap()).unwrap();
+        let x = Answer {
+            id: "x".into(),
+            selected: vec![],
+            other: "this".into(),
+        };
+        answer(&core, f.id, &[x]).unwrap();
+        assert_eq!(report_notice(&core, open.id), None);
+        // Only a task's end-of-turn report may come without decisions.
+        let (bot_report, ask_empty) = (
+            reports::submit(
+                &core,
+                Author::Bot {
+                    bot_id: bot.id,
+                    into: None,
+                },
+                "report",
+                &done,
+                "",
+            ),
+            reports::submit(&core, Author::Task(t.id), "ask", &done, ""),
+        );
+        assert!(bot_report.is_err() && ask_empty.is_err());
     }
 }
