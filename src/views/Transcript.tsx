@@ -62,10 +62,20 @@ function FileEmbed({ target }: { target: string }) {
   return <pre title={embed.path}><code className={embed.lang ? `language-${embed.lang}` : undefined}>{embed.text}</code></pre>;
 }
 
-/** A link to a local HTML file: a button opening it in the web browser. */
+/** A link to a local HTML file: a card-like button opening it in the web browser. */
 function HtmlLink({ path, children }: { path: string; children: ReactNode }) {
   const ui = useUi();
-  return <button type="button" className="small" title={path} onClick={() => attempt(() => api.openLocalHtml(path), ui.error)}>{children}</button>;
+  const file = path.split(/[/\\]/).pop() || path;
+  return (
+    <button type="button" className="html-card" title={path} onClick={() => attempt(() => api.openLocalHtml(path), ui.error)}>
+      <span className="html-card-icon"><Icon name="browser" /></span>
+      <span className="html-card-body">
+        <span className="html-card-title">{children}</span>
+        <span className="html-card-meta">{file}</span>
+      </span>
+      <span className="html-card-open"><Icon name="arrow-up-right-from-square" /></span>
+    </button>
+  );
 }
 
 /** A Markdown image. A local file (absolute path or file:// URL, e.g. what a Discord reply attaches) is read
