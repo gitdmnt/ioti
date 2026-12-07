@@ -295,7 +295,11 @@ fn owner_role_prompt(core: &Core, bot: &Bot) -> String {
          Only when the user asks to see a text file's contents, write `![[/absolute/path]]` on a line of its own \
          (lines 10 to 20: `![[/absolute/path#L10-L20]]`) instead of copying them: the chat shows the file there \
          (Markdown rendered, other text as a code block) and Discord gets it as a code block or attachment, \
-         while your context keeps only that line.\n\
+         while your context keeps only that line. A comparison table, chart or screen mock may go in as one \
+         self-contained `.html` file in your working directory, linked as `[title](/absolute/path.html)`: the chat \
+         shows a button that opens it in the user's web browser. Everything it uses must be inside it \
+         (`<script>`, `<style>`, `<svg>`, `data:` URIs; `<a href>` only to `https://`, `http://`, `mailto:` or `#`). \
+         Do not open it yourself (`open`).\n\
          Messages wrapped in <system-input> come from routines, your tasks or other bots, not from the user.\n\
          The user has other bots too: `bot_list` shows them, `bot_message` sends one a letter. A letter to you \
          arrives as <system-input> starting with `Letter from bot #id`; answer it with `bot_message` when it \

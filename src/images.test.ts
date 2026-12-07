@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { localImagePath } from "./images";
+import { localHtmlPath, localImagePath } from "./images";
 
 describe("localImagePath", () => {
   test("absolute paths and file URLs of images", () => {
@@ -14,5 +14,19 @@ describe("localImagePath", () => {
     expect(localImagePath("/data/notes.txt")).toBeNull();
     expect(localImagePath("file:///bad%E0%A4%A")).toBeNull();
     expect(localImagePath("/Users/a/bad%E0%A4%A.png")).toBeNull();
+  });
+});
+
+describe("localHtmlPath", () => {
+  test("absolute paths and file URLs of HTML files", () => {
+    expect(localHtmlPath("/data/tool-outputs/3/report-1-1.html")).toBe("/data/tool-outputs/3/report-1-1.html");
+    expect(localHtmlPath("file:///Users/a/Application%20Support/r.HTML")).toBe("/Users/a/Application Support/r.HTML");
+  });
+  test("URLs, relative paths and other files are not", () => {
+    expect(localHtmlPath("https://example.com/r.html")).toBeNull();
+    expect(localHtmlPath("r.html")).toBeNull();
+    expect(localHtmlPath("/data/r.htm")).toBeNull();
+    expect(localHtmlPath("/data/shot.png")).toBeNull();
+    expect(localHtmlPath("/Users/a/bad%E0%A4%A.html")).toBeNull();
   });
 });

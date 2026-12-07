@@ -401,6 +401,8 @@ export const api = {
   toolNames: () => invoke<string[]>("tool_names"),
   /** Bytes of a local image: `image_generate` outputs (tool-outputs) and images in bot folders (bots), nothing else. */
   toolOutputImage: (path: string) => invoke<ArrayBuffer>("tool_output_image", { path }),
+  /** Opens a local HTML file (under tool-outputs or a bot folder) in the default web browser. */
+  openLocalHtml: (path: string) => invoke<void>("open_local_html", { path }),
   /** What a reply's `![[target]]` shows, read from the file now (`target`: the text between the brackets). */
   embedFile: (target: string) => invoke<Embed>("embed_file", { target }),
   threadEvents: (threadId: number, beforeId?: number | null, limit?: number) =>

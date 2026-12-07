@@ -72,6 +72,12 @@ const ONE_WAY: &str = "Anything the user must answer or act on (a choice, a conf
      USER.md names another language. Do not ask what USER.md or ordinary judgement already settles: decide it \
      and say why.";
 
+/// How a report links a local HTML file (`report_images`).
+const HTML_LINK: &str = "A comparison table, chart or screen mock may go in as one self-contained `.html` file \
+     linked as `[title](/absolute/path.html)`: the card shows a button that opens it in the user's web browser. \
+     Everything it uses must be inside it (`<script>`, `<style>`, `<svg>`, `data:` URIs; `<a href>` only to \
+     `https://`, `http://`, `mailto:` or `#`), or the report is refused. Do not open it yourself (`open`).";
+
 fn task_report_schema() -> Value {
     json!({
         "type": "object",
@@ -118,7 +124,7 @@ impl Tool for TaskReport {
                  your final message (calling it again replaces the report). Without decisions it goes to the \
                  orchestrator. With decisions the user sees your `explanation` as a report card in the chat and \
                  the decisions as its answer form, word for word, and their answers come back to you as a message \
-                 (a finished task is reopened). {ONE_WAY}"
+                 (a finished task is reopened). {ONE_WAY} {HTML_LINK}"
             ),
             parameters: task_report_schema(),
         }
@@ -190,7 +196,7 @@ impl Tool for TaskMidReport {
                  later as a message to you (a finished task is reopened). A task has one open report: calling it \
                  again adds to it (a decision with the same id replaces the earlier one), and the user sees one \
                  card with all of them. It does not block: continue with what does not depend on the answer, or \
-                 end your turn. Decisions that only come up at the end belong in `task_report` instead. {ONE_WAY}"
+                 end your turn. Decisions that only come up at the end belong in `task_report` instead. {ONE_WAY} {HTML_LINK}"
             ),
             parameters: task_mid_schema(),
         }
@@ -440,7 +446,7 @@ impl Tool for BotReport {
                 "Reports: the default way to put anything to the user that they must answer or act on. A report \
                  is an explanation for the user plus decisions; it goes into the user's decision queue: the \
                  explanation shows in this chat as a report card, word for word, and its answer form waits in the \
-                 form panel of the right column until the user gets to it. {BOT_ONE_WAY} Your tasks' reports \
+                 form panel of the right column until the user gets to it. {BOT_ONE_WAY} {HTML_LINK} Your tasks' reports \
                  arrive as cards by themselves (the card is in your thread as a <harness-note>), and the harness \
                  passes their answers to the task: never re-ask them. \
                  `new` files your own report; its answers arrive later as <system-input>. One open report per \

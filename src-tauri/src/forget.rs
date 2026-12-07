@@ -1949,6 +1949,17 @@ mod tests {
 
     use super::*;
 
+    /// The copies `report_images::localize` links, HTML files as well as images, are the report's tool outputs.
+    #[test]
+    fn tool_output_refs_take_the_copied_html_and_images_of_a_report() {
+        let body = "[r](file:///Users/a/Application%20Support/x/tool-outputs/3/report-5-1.html) \
+                    ![s](file:///Users/a/x/tool-outputs/3/report-5-2.png)";
+        assert_eq!(
+            tool_output_refs(body).into_iter().collect::<Vec<_>>(),
+            ["3/report-5-1.html", "3/report-5-2.png"]
+        );
+    }
+
     fn model() -> Model {
         Model {
             provider: "test".into(),

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Markdown from "react-markdown";
-import { imageUrlTransform, localImagePath } from "./images";
+import { imageUrlTransform, localHtmlPath, localImagePath } from "./images";
 
 describe("Markdown images", () => {
   test("encoded absolute paths and file URLs reach the local image loader decoded", () => {
@@ -20,9 +20,21 @@ describe("Markdown images", () => {
   test("unsafe URLs do not reach an image or link", () => {
     const html = renderToStaticMarkup(createElement(Markdown, {
       urlTransform: imageUrlTransform,
-      children: "![image](javascript:alert%281%29) [link](file:///secret)",
+      children: "![image](javascript:alert%281%29) [link](javascript:alert%281%29)",
     }));
     expect(html).not.toContain('src="javascript:');
-    expect(html).not.toContain('href="file:');
+    expect(html).not.toContain('href="javascript:');
+  });
+
+  test("local HTML links reach the HTML opener decoded", () => {
+    const paths: (string | null)[] = [];
+    for (const path of ["file:///Users/a/Application%20Support/tool-outputs/3/report-1-1.html", "</Users/a/b c/r.HTML>", "https://example.com/r.html"]) {
+      renderToStaticMarkup(createElement(Markdown, {
+        urlTransform: imageUrlTransform,
+        components: { a: ({ href }) => { paths.push(localHtmlPath(String(href))); return null; } },
+        children: `[report](${path})`,
+      }));
+    }
+    expect(paths).toEqual(["/Users/a/Application Support/tool-outputs/3/report-1-1.html", "/Users/a/b c/r.HTML", null]);
   });
 });
