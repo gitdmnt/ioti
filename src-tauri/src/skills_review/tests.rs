@@ -6,8 +6,6 @@ use crate::bots::BotInput;
 use crate::tasks::{self, TaskInput};
 use crate::testutil::{self, eventually};
 
-const NOOP: &str = r#"{"ops":[]}"#;
-
 fn new_bot(core: &Core) -> Bot {
     bots::create(
         core,

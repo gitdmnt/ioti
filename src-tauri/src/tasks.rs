@@ -21,7 +21,9 @@
 //! about the integration is added to the handover.
 //! `worktree: false` (`isolation = none`) runs it in the project's main checkout instead. `move_to`
 //! (`task_move`) moves a task to another project or out of one; `merge` (`task_merge`) integrates a finished
-//! task's branch again.
+//! task's branch again. A mid-work `report` with recommendations lets a task in a worktree go on with them
+//! while its branch is held, and puts the worktree back at the fork point when an answer differs
+//! (`speculate.rs`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -42,6 +44,7 @@ use ioti_core::{Core, CoreEvent, compaction, now_ms, prefix, thread};
 
 mod arena;
 pub use arena::MemberInput;
+pub(crate) mod speculate;
 
 const MAX_STEPS: usize = 200;
 const DEFAULT_CONCURRENCY: usize = 4;
@@ -136,6 +139,10 @@ pub struct TaskInput {
     /// Members that make the task an arena (`arena.rs`). Empty: an ordinary task.
     #[serde(default)]
     pub members: Vec<arena::MemberInput>,
+    /// After a mid-work `report` with recommendations, the task goes on as if the user chose them
+    /// (`speculate.rs`). Default true.
+    #[serde(default)]
+    pub speculate: Option<bool>,
 }
 
 impl TaskInput {
@@ -387,8 +394,8 @@ pub fn create(core: &Arc<Core>, bot_id: i64, input: &TaskInput) -> anyhow::Resul
         )?;
         let thread_id = tx.last_insert_rowid();
         tx.execute(
-            "INSERT INTO tasks(bot_id, thread_id, project_id, isolation, title, model, role, effort, scope, status, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
-            params![bot_id, thread_id, input.project_id, isolation, title, model, role, effort, serde_json::to_string(&input.scope)?, if waiting { "waiting" } else { "queued" }, now],
+            "INSERT INTO tasks(bot_id, thread_id, project_id, isolation, title, model, role, effort, scope, status, created_at, updated_at, speculate) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12)",
+            params![bot_id, thread_id, input.project_id, isolation, title, model, role, effort, serde_json::to_string(&input.scope)?, if waiting { "waiting" } else { "queued" }, now, input.speculate != Some(false)],
         )?;
         let id = tx.last_insert_rowid();
         for a in &after {
@@ -852,6 +859,7 @@ fn isolation_after(t: &Task, to: &Move) -> &'static str {
 /// input that tells the task.
 fn apply_move(core: &Core, id: i64, to: &Move) -> anyhow::Result<String> {
     worktree::release(core, id)?;
+    speculate::drop_all(core, id)?;
     let t = get(core, id)?;
     let isolation = isolation_after(&t, to);
     core.db.with(|c| {
@@ -1312,14 +1320,22 @@ async fn run_turn(
     *h.slot.lock().unwrap() = Arc::downgrade(&slot);
 
     // The worktree is made here, not at creation: a task that waited in the queue starts from the newest base.
+    // An answer that differed from a recommendation the task went on with sends it back to the fork point
+    // first (`speculate.rs`).
     let ready = {
         let core = core.clone();
-        tokio::task::spawn_blocking(move || worktree::ensure(&core, id)).await?
+        tokio::task::spawn_blocking(move || {
+            worktree::ensure(&core, id).map(|r| (r, speculate::rewind(&core, id)))
+        })
+        .await?
     };
     let prepared = match ready {
-        Ok(ready) => {
+        Ok((ready, rewound)) => {
             if let Some(ready) = &ready {
                 started_in(core, &task, ready).await;
+            }
+            if let Some(text) = rewound {
+                thread::append_input(core, thread_id, &user(text), "system")?;
             }
             // Read again: `ensure` wrote the worktree.
             get(core, id).and_then(|task| prepare(core, &task, &cancel, None))
@@ -1959,6 +1975,12 @@ pub(crate) fn answer_merge(core: &Core, id: i64, approved: bool) {
         .insert(id, approved);
 }
 
+/// The answer to the merge decision no longer applies: the task's branch goes back to a fork point
+/// (`speculate::answered`), so its next report decides again.
+pub(crate) fn forget_merge_answer(core: &Core, id: i64) {
+    take_merge_answer(core, id);
+}
+
 fn take_merge_answer(core: &Core, id: i64) -> Option<bool> {
     core.state::<MergeAnswers>().0.lock().unwrap().remove(&id)
 }
@@ -2064,6 +2086,11 @@ fn describe(core: &Core, id: i64, r: worktree::Integration, sent_back: Option<us
         ),
         Outcome::Stacked => format!(
             "Not merged yet: branch `{branch}` is stacked on a task that waits for its pull request."
+        ),
+        Outcome::Speculating => format!(
+            "Not merged yet: the task went on with its recommendations for decisions on its report card that \
+             the user has not answered. Branch `{branch}` is merged at the end of the task's turn after the \
+             answers when they match, and goes back to the fork point when one does not."
         ),
     };
     if !r.unchecked.is_empty() {
@@ -2240,7 +2267,7 @@ pub(super) mod tests {
 
     pub(super) const NOOP: &str = r#"{"ops":[]}"#;
     /// The legwork review's verdict that lets a request with decisions through (`legwork.rs`).
-    const PASS: &str = r#"{"exempt":false,"doable":false,"tried":true}"#;
+    pub(super) const PASS: &str = r#"{"exempt":false,"doable":false,"tried":true}"#;
 
     pub(super) fn new_bot(core: &Core) -> Bot {
         bots::create(
@@ -3284,7 +3311,7 @@ for line in sys.stdin:
     }
 
     /// A project on a temp repository and a task in it.
-    fn project_task(core: &Arc<Core>, bot: &Bot) -> (tempfile::TempDir, Task) {
+    pub(super) fn project_task(core: &Arc<Core>, bot: &Bot) -> (tempfile::TempDir, Task) {
         let repo = crate::worktree::tests::temp_repo();
         let project = projects::create(core, repo.path().to_str().unwrap(), None, None)
             .unwrap()
@@ -3891,7 +3918,7 @@ for line in sys.stdin:
     }
 
     /// Calls one of the bot's orchestrator tools: (text, is_error).
-    async fn call_tool(
+    pub(super) async fn call_tool(
         core: &Arc<Core>,
         bot: &Bot,
         name: &str,

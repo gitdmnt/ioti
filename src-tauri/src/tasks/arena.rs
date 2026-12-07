@@ -452,7 +452,7 @@ mod tests {
     use ioti_router::{Content, ScriptedLlm};
     use serde_json::json;
 
-    use super::super::tests::{NOOP, bash, bot_inputs, filed, git, new_bot, status_is};
+    use super::super::tests::{bash, bot_inputs, filed, git, new_bot, status_is};
     use super::*;
     use crate::testutil::{self, eventually};
 

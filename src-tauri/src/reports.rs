@@ -666,11 +666,18 @@ pub fn submit(
 
     if replaces {
         // The task lists its own open decisions; the ones the bot added stay unless the task answers them
-        // by id.
+        // by id, and so do those the task went on with its recommendation for (`tasks::speculate`): its work
+        // waits for their answers.
+        let assumed = match task_id {
+            Some(t) => tasks::speculate::assumed(core, t),
+            None => Default::default(),
+        };
         let kept: Vec<Decision> = prev
             .iter()
             .flat_map(|p| p.body.decisions.iter())
-            .filter(|d| d.by_bot && body.decisions.iter().all(|n| n.id != d.id))
+            .filter(|d| {
+                (d.by_bot || assumed.contains(&d.id)) && body.decisions.iter().all(|n| n.id != d.id)
+            })
             .cloned()
             .collect();
         body.decisions.extend(kept);
@@ -914,7 +921,24 @@ pub(crate) fn answered(core: &Arc<Core>, entry_id: i64, f: &forms::Form) -> anyh
             if let Some(note) = scope_answer(core, &e, f)? {
                 text.push_str(&format!("\n{note}"));
             }
-            if let Some(note) = merge_answer(core, &e, f) {
+            let speculated = tasks::speculate::answered(core, t, f).unwrap_or_else(|err| {
+                tracing::warn!("task {t} fork points: {err:#}");
+                None
+            });
+            let rewinds = speculated.as_ref().is_some_and(|s| s.1);
+            if let Some((note, _)) = &speculated {
+                text.push_str(&format!("\n{note}"));
+            }
+            // Going back to a fork point leaves nothing the merge answer was about: the next report decides.
+            if rewinds {
+                tasks::forget_merge_answer(core, t);
+                if f.questions.iter().any(|q| q.id == HOLD_ID) {
+                    text.push_str(&format!(
+                        "\n(harness) [{HOLD_ID}] Your branch goes back to the fork point, so this answer no \
+                         longer applies: the `hold_merge` of your next report decides."
+                    ));
+                }
+            } else if let Some(note) = merge_answer(core, &e, f) {
                 text.push_str(&format!("\n{note}"));
             }
             tasks::send(core, t, text).map_err(|err| (Some(t), err))
@@ -999,11 +1023,14 @@ fn close(
     );
     anyhow::ensure!(n == 1, "queue entry #{id} is already {}", e.status);
     changed(core, &e);
-    // The task's last open entry may have been what kept its worktree.
-    if let Some(task_id) = e.task_id
-        && let Err(err) = crate::worktree::settle(core, task_id)
-    {
-        tracing::warn!("task {task_id} worktree clean-up: {err:#}");
+    if let Some(task_id) = e.task_id {
+        // Closed without an answer: the work the task did on its recommendations stays. After an answer
+        // (`answered`) nothing is left open here.
+        tasks::speculate::closed(core, task_id);
+        // The task's last open entry may have been what kept its worktree.
+        if let Err(err) = crate::worktree::settle(core, task_id) {
+            tracing::warn!("task {task_id} worktree clean-up: {err:#}");
+        }
     }
     forms::close_for_entry(core, e.id, e.bot_id)?;
     Ok(e)
