@@ -4,8 +4,8 @@
 //! UI or from the orchestrator) interrupt the running turn and run next, reopening a finished task. At most
 //! `max_concurrent_tasks` (default 4) turns run at once; the rest stay `queued`. When a turn ends (done or
 //! failed, not cancelled or interrupted), the report step asks the sub-agent for a structured report
-//! (`task_report`). A report without decisions goes to the owner bot as system input and starts its turn; one
-//! with decisions becomes a report card in the owner bot's chat (`reports.rs`) and starts nothing.
+//! (`task_report`). The report becomes a report card in the owner bot's chat (`reports.rs`), with an answer form
+//! when it has decisions, and starts nothing; only a turn the bot has to follow up starts the bot's (`report`).
 //!
 //! Status: `queued` → `thinking` (request streaming) / `working` (tools running) → `done` | `failed` | `cancelled`.
 //! A turn refused by a usage limit stays `thinking` with `limit_wait` set until the window resets (`limits.rs`).
@@ -961,7 +961,7 @@ pub(crate) async fn merge(
     }
     let line = match worktree::integrate(core, id, false).await? {
         Some(r) => match describe(core, id, r, None) {
-            Merge::Done(Some(line)) => line,
+            Merge::Done(Some(line)) | Merge::Held(line) | Merge::Trouble(line) => line,
             Merge::Done(None) => {
                 format!("Nothing to merge: the branch of task #{id} has no new commits.")
             }
@@ -1326,8 +1326,10 @@ async fn run_turn(
         }
         Err(e) => Err(e.context("the turn did not start: the task's worktree could not be made")),
     };
-    let mut merge = None;
-    let mut out_of_scope = None;
+    let mut merge = Merge::Done(None);
+    // The user's answer to the harness's merge decision (`reports::HOLD_ID`), taken by this turn's first
+    // integration: true merges whatever `hold_merge` says, false holds the branch without asking again.
+    let mut merge_answer = None;
     // The difficulty judgement of a turn that ends done (design-skills 6.2, 6.3) and whether its integration
     // stumbled; both go into `task_turns` at the end.
     let mut judged = None;
@@ -1392,22 +1394,19 @@ async fn run_turn(
                             }
                         }
                     }
-                    let hold = filed.as_ref().is_some_and(|b| b.hold_merge);
+                    if sent_back == 0 {
+                        merge_answer = take_merge_answer(core, id);
+                    }
+                    let hold = match merge_answer {
+                        Some(approved) => !approved,
+                        None => filed.as_ref().is_some_and(|b| b.hold_merge),
+                    };
                     let integrated = integrate_turn(core, id, hold, sent_back).await;
                     merge_trouble |= matches!(integrated, Merge::Back(_))
                         || get(core, id).is_ok_and(|t| {
                             matches!(t.merge_state.as_str(), "conflict" | "hook_failed")
                         });
                     match integrated {
-                        Merge::Done(line) => {
-                            merge = line;
-                            break r;
-                        }
-                        Merge::OutOfScope(line, files) => {
-                            merge = Some(line);
-                            out_of_scope = Some(files);
-                            break r;
-                        }
                         Merge::Back(text) => {
                             sent_back += 1;
                             let msg = user(format!("<system-input>\n{text}\n</system-input>"));
@@ -1417,6 +1416,14 @@ async fn run_turn(
                                 break Err(e);
                             }
                             ctx.messages.push(msg);
+                        }
+                        Merge::Held(line) if merge_answer == Some(false) => {
+                            merge = Merge::Done(Some(line));
+                            break r;
+                        }
+                        done => {
+                            merge = done;
+                            break r;
                         }
                     }
                 };
@@ -1474,7 +1481,6 @@ async fn run_turn(
             h.human.load(Ordering::SeqCst),
             filed,
             merge,
-            out_of_scope,
         )?;
     }
     if let Err(e) = worktree::settle(core, id).and_then(|_| worktree::sweep_stale(core)) {
@@ -1521,9 +1527,10 @@ fn task_prefix(
              clarity (outcome, changed files, what is left undone).\n\
              After your final message the harness asks you for a structured report (`task_report`): outcome, \
              commits, files, checks, risks, and every decision only the user can make, each with options and your \
-             recommendation. With decisions, the user sees your `explanation` as a report card and the decisions as \
-             its answer form, exactly as you write them, and their answers come back to you as a message (this \
-             task is reopened if it has finished). So write the explanation, the questions, the options and the \
+             recommendation. The user sees your report directly as a report card in the chat, exactly as you \
+             write it: your `explanation` (or, without one, your `outcome`) and, with decisions, their answer \
+             form; their answers come back to you as a message (this task is reopened if it has finished). So \
+             write an explanation in every report, and write it, the questions, the options and the \
              reasons for the user, understandable without knowing your work. They MUST be written in the user's \
              language as USER.md below gives it (for example Japanese), and NEVER in English when USER.md names \
              another language, even though this prompt, the task and your work are in English; follow the writing \
@@ -1867,7 +1874,7 @@ async fn report_step(
         let ask = if n == 1 {
             "Your work turn has ended. Now file its report: call `task_report` with what this turn did (outcome, \
              commits, files, checks, risks) and every decision only the user can make that is still open, with an \
-             `explanation` for the user when there are decisions. The explanation and the decisions MUST be in the \
+             `explanation` for the user (they read your report directly as a report card). The explanation and the decisions MUST be in the \
              user's language as USER.md gives it, NEVER English when USER.md names another language. Every \
              question for the user MUST be a decision; never ask one in the explanation. In `learned`, put 0 to 3 \
              short lines a later agent doing this kind of work would want and could not get from the repository \
@@ -1929,6 +1936,31 @@ enum Merge {
     /// Not merged: the branch changes these files outside the task's scope, which the user decides on a
     /// report card. The line goes into the handover.
     OutOfScope(String, Vec<Change>),
+    /// Not merged: the sub-agent held the merge (`hold_merge`). The report card asks the user whether to merge
+    /// (`reports::hold_for_merge`). The line goes into the handover.
+    Held(String),
+    /// Not merged for a reason the owner bot has to see to (a conflict or a failed hook it gave up on, a
+    /// blocked or failed integration). The line goes into the handover.
+    Trouble(String),
+}
+
+/// The answers to the harness's merge decision (`reports::HOLD_ID`) that the next turn of their task has not
+/// taken yet: task id → merge approved, in `Core::state`. In memory: after a restart the turn's end asks again.
+#[derive(Default)]
+struct MergeAnswers(Mutex<HashMap<i64, bool>>);
+
+/// The user answered the merge decision of the task's card: the end of the task's next turn merges its
+/// branch (`approved`) or holds it, whatever its `hold_merge` says.
+pub(crate) fn answer_merge(core: &Core, id: i64, approved: bool) {
+    core.state::<MergeAnswers>()
+        .0
+        .lock()
+        .unwrap()
+        .insert(id, approved);
+}
+
+fn take_merge_answer(core: &Core, id: i64) -> Option<bool> {
+    core.state::<MergeAnswers>().0.lock().unwrap().remove(&id)
 }
 
 /// Integrates the turn's commits (`worktree::integrate`) and words the result. `sent_back` = how often this
@@ -1937,7 +1969,7 @@ async fn integrate_turn(core: &Arc<Core>, id: i64, hold: bool, sent_back: usize)
     match worktree::integrate(core, id, hold).await {
         Ok(Some(r)) => describe(core, id, r, Some(sent_back)),
         Ok(None) => Merge::Done(None),
-        Err(e) => Merge::Done(Some(format!("Not merged: {e:#}."))),
+        Err(e) => Merge::Trouble(format!("Not merged: {e:#}.")),
     }
 }
 
@@ -1965,6 +1997,12 @@ fn describe(core: &Core, id: i64, r: worktree::Integration, sent_back: Option<us
         Outcome::OutOfScope { files } => Some(files.clone()),
         _ => None,
     };
+    let held = matches!(r.outcome, Outcome::Held);
+    // A conflict or a failed hook that sends the task back returns early: what reaches the end is given up.
+    let trouble = matches!(
+        r.outcome,
+        Outcome::Conflict { .. } | Outcome::HookFailed { .. } | Outcome::Blocked(_)
+    );
     let listed = |files: &[Change]| {
         files
             .iter()
@@ -2048,40 +2086,57 @@ fn describe(core: &Core, id: i64, r: worktree::Integration, sent_back: Option<us
     }
     match out_of_scope {
         Some(files) => Merge::OutOfScope(line, files),
+        None if held => Merge::Held(line),
+        None if trouble => Merge::Trouble(line),
         None => Merge::Done((!line.is_empty()).then_some(line)),
     }
 }
 
-/// Passes the ended turn on. A filed report with decisions goes into the report queue, which shows it to the
-/// user as a report card in the owner bot's chat: the bot gets a harness note and no turn starts. Otherwise the owner bot gets `Task #id "title" status` plus the structured report
-/// (or, when none was filed, the truncated final message) as system input. `merge` is the harness's line about
-/// the integration of the turn's commits. `status` is what the turn ended with: a message may have queued the
-/// task again since. `out_of_scope`: the files that kept the turn's commits from being merged; the report
-/// then always becomes a card, with the decision about them (`reports::hold_for_scope`).
+/// Passes the ended turn on. A filed report becomes a report card in the owner bot's chat, shown to the user
+/// as the task wrote it (`reports::submit`): with decisions it has an answer form, without it is a completion
+/// report. The bot gets a harness note and no turn starts, unless a completion report leaves it something to
+/// do: a failed turn, an integration that stumbled (`Merge::Trouble`), or tasks that wait for this one. Then
+/// it gets `Task #id "title" status` and that as system input, told that the user has the report already.
+/// When no report was filed, the bot gets that line plus the truncated final message as system input.
+/// `merge` is the integration of the turn's commits; its line goes into the report. `status` is what the turn
+/// ended with: a message may have queued the task again since. A branch held for its scope
+/// (`reports::hold_for_scope`) or by the task (`reports::hold_for_merge`) always becomes a card, with the
+/// decision about it.
 fn report(
     core: &Arc<Core>,
     id: i64,
     status: &str,
     human: bool,
     filed: Option<reports::Body>,
-    merge: Option<String>,
-    out_of_scope: Option<Vec<Change>>,
+    merge: Merge,
 ) -> anyhow::Result<()> {
     let t = get(core, id)?;
-    let filed = match out_of_scope {
-        Some(files) => {
-            let mut body = filed.unwrap_or_else(|| reports::Body {
-                outcome: t
-                    .result
-                    .iter()
-                    .flat_map(|r| r.chars().take(REPORT_CHARS))
-                    .collect(),
-                ..Default::default()
-            });
+    let fallback = || reports::Body {
+        outcome: t
+            .result
+            .iter()
+            .flat_map(|r| r.chars().take(REPORT_CHARS))
+            .collect(),
+        ..Default::default()
+    };
+    let mut trouble = false;
+    let (merge, filed) = match merge {
+        Merge::OutOfScope(line, files) => {
+            let mut body = filed.unwrap_or_else(fallback);
             reports::hold_for_scope(core, &mut body, files);
-            Some(body)
+            (Some(line), Some(body))
         }
-        None => filed,
+        Merge::Held(line) => {
+            let mut body = filed.unwrap_or_else(fallback);
+            reports::hold_for_merge(core, &mut body);
+            (Some(line), Some(body))
+        }
+        Merge::Trouble(line) => {
+            trouble = true;
+            (Some(line), filed)
+        }
+        Merge::Done(line) => (line, filed),
+        Merge::Back(_) => unreachable!("a turn goes on after a Merge::Back"),
     };
     let mut text = format!("Task #{} \"{}\" {status}", t.id, t.title);
     if human {
@@ -2089,28 +2144,46 @@ fn report(
     }
     let result = t.result.unwrap_or_else(|| "(no result text)".into());
     // Only a task's own turn ends here; what waits for it is told with the report, in either form.
-    let merge = match (merge, dependents_note(core, id)) {
-        (Some(m), Some(d)) => Some(format!("{m}\n{d}")),
-        (m, d) => m.or(d),
-    };
+    let dependents = dependents_note(core, id);
     match filed {
-        Some(mut body) if !body.decisions.is_empty() => {
+        Some(mut body) => {
             if human {
                 body.outcome = format!(
                     "(this turn followed a direct instruction from the human) {}",
                     body.outcome
                 );
             }
-            if let Some(merge) = &merge {
-                body.outcome = format!("{}\n(harness) {merge}", body.outcome);
+            let decides = !body.decisions.is_empty();
+            // A card with decisions is all the bot gets, so it carries what waits for the task too.
+            let line = match (&merge, dependents.as_ref().filter(|_| decides)) {
+                (Some(m), Some(d)) => Some(format!("{m}\n{d}")),
+                (m, d) => m.clone().or(d.cloned()),
+            };
+            if let Some(line) = line {
+                body.outcome = format!("{}\n(harness) {line}", body.outcome);
             }
-            reports::submit(core, reports::Author::Task(id), "report", &body, &result)?;
-            return Ok(());
+            let e = reports::submit(core, reports::Author::Task(id), "report", &body, &result)?;
+            if decides || (status == "done" && !trouble && dependents.is_none()) {
+                return Ok(());
+            }
+            text.push_str(&format!(
+                ". Its report is shown to the user as report card #{} in your chat, as the task wrote it: do \
+                 not summarize, restate or translate it. Only do the follow-up below.",
+                e.id
+            ));
+            if status != "done" {
+                text.push_str(&format!(
+                    "\nThe turn failed: task_get {{\"id\": {id}}} shows why."
+                ));
+            }
+            if trouble && let Some(m) = merge {
+                text.push_str(&format!("\n{m}"));
+            }
+            if let Some(d) = dependents {
+                text.push_str(&format!("\n{d}"));
+            }
+            return bots::enqueue_system_input(core, t.bot_id, text);
         }
-        Some(body) => text.push_str(&format!(
-            ".\n{}\nFull final message: task_get {{\"id\": {id}}}.",
-            reports::render_body(&body)
-        )),
         None if result.chars().count() > REPORT_CHARS => {
             let cut: String = result.chars().take(REPORT_CHARS).collect();
             text.push_str(&format!(
@@ -2119,8 +2192,8 @@ fn report(
         }
         None => text.push_str(&format!(".\nResult:\n{result}")),
     }
-    if let Some(merge) = merge {
-        text.push_str(&format!("\n{merge}"));
+    for line in [merge, dependents].into_iter().flatten() {
+        text.push_str(&format!("\n{line}"));
     }
     bots::enqueue_system_input(core, t.bot_id, text)
 }
@@ -2396,11 +2469,8 @@ pub(super) mod tests {
                 ScriptedLlm::text("Reported."),
                 // The review the first turn is sent to.
                 ScriptedLlm::text("Nothing to keep: a one-off."),
-                ScriptedLlm::text(NOOP),
-                ScriptedLlm::text("Again."),
                 filed("ok"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -2450,10 +2520,8 @@ pub(super) mod tests {
             feedback,
             vec![("greet".into(), "wrong:says hello".into(), Some(t.id))]
         );
-        // The report wakes the bot, whose relay turn and the memory pass after it draw on the same script as
-        // the task's: wait until they have taken theirs (4 task requests, the review, the reply, the memory
-        // pass), or the next turn races them for the scripted turns.
-        eventually(|| llm.seen.lock().unwrap().len() == 7).await;
+        // The report wakes no bot turn: 4 task requests and the review.
+        eventually(|| llm.seen.lock().unwrap().len() == 5).await;
 
         // A direct message from the user makes the task hard, and it had read a skill; but it went to review
         // one tool call ago, far fewer than `again_after`.
@@ -2506,8 +2574,6 @@ pub(super) mod tests {
                 ScriptedLlm::text("Did it"),
                 filed("ok"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             1,
             Some(now_ms() + 1_000),
@@ -2700,8 +2766,6 @@ pub(super) mod tests {
                     json!({"outcome":"Done", "decisions":[]}),
                 ),
                 ScriptedLlm::text("Reported"),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -2761,8 +2825,6 @@ for line in sys.stdin:
                     json!({"outcome": "Wrote it", "checks": ["tests: 3 passed"], "decisions": []}),
                 ),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"), // owner bot turn
-                ScriptedLlm::text(NOOP),      // its memory pass
             ],
             200_000,
         );
@@ -2782,16 +2844,25 @@ for line in sys.stdin:
         assert_eq!(list(&core, Some(bot.id), false).unwrap().len(), 0);
         assert_eq!(list(&core, Some(bot.id), true).unwrap().len(), 1);
 
+        // The report goes to the user as a card without a form; the bot reads it and no turn of it starts.
         eventually(|| bot_inputs(&core, &bot).len() == 1).await;
         let report = &bot_inputs(&core, &bot)[0];
         assert!(
-            report.contains(&format!("Task #{} \"Write\" done", t.id))
+            report.contains(&format!("Report card #1 from task #{} \"Write\"", t.id))
+                && report.contains("Do not summarize")
                 && report.contains("outcome: Wrote it\nchecks:\n- tests: 3 passed")
                 && !report.contains("Did it")
                 && !report.contains("human"),
             "{report}"
         );
-        eventually(|| llm.seen.lock().unwrap().len() == 6).await;
+        let e = reports::get(&core, 1).unwrap();
+        assert_eq!(
+            (e.status.as_str(), e.form_id, e.body.outcome.as_str()),
+            ("resolved", None, "Wrote it")
+        );
+        assert!(reports::list(&core, Some(bot.id), 0).unwrap().is_empty());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(llm.seen.lock().unwrap().len(), 4);
 
         let seen = llm.seen.lock().unwrap();
         let system: String = seen[0].system.iter().map(|b| b.text.as_str()).collect();
@@ -2838,13 +2909,9 @@ for line in sys.stdin:
                 ScriptedLlm::text("second answer"),
                 filed("second report"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("ok"),
-                ScriptedLlm::text(NOOP),
                 ScriptedLlm::text("third answer"),
                 filed("third report"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("ok"),
-                ScriptedLlm::text(NOOP),
             ],
             1,
         );
@@ -2868,7 +2935,8 @@ for line in sys.stdin:
         assert_eq!(texts[1..3], ["second", "second answer"]);
         assert!(texts[3].starts_with(REPORT_STEP), "{}", texts[3]);
         assert_eq!((texts.len(), texts[6].as_str()), (7, "Reported."));
-        eventually(|| llm.seen.lock().unwrap().len() == 5).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 3).await;
+        eventually(|| !bot_inputs(&core, &bot).is_empty()).await;
         assert!(bot_inputs(&core, &bot)[0].contains("direct instruction from the human"));
 
         // The orchestrator reopens the finished task.
@@ -2884,7 +2952,7 @@ for line in sys.stdin:
             report.contains("outcome: third report") && !report.contains("human"),
             "{report}"
         );
-        eventually(|| llm.seen.lock().unwrap().len() == 10).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 6).await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -3256,8 +3324,6 @@ for line in sys.stdin:
                 ScriptedLlm::text("Resolved"),
                 filed("resolved the conflict"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -3295,7 +3361,7 @@ for line in sys.stdin:
         let tip = git(main, &["rev-parse", "--short=7", "main"]);
         assert!(
             report.contains("outcome: resolved the conflict")
-                && report.contains("\nMerged into `main`: ")
+                && report.contains("\n(harness) Merged into `main`: ")
                 && report.contains(&format!("..{tip}.")),
             "{report}"
         );
@@ -3315,7 +3381,7 @@ for line in sys.stdin:
             ("done", "merged", None)
         );
         assert!(!tree.exists());
-        eventually(|| llm.seen.lock().unwrap().len() == 10).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 8).await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -3347,12 +3413,16 @@ for line in sys.stdin:
         crate::worktree::tests::sh(main, "echo main > README.md && git commit -qam main");
         std::fs::write(tree.parent().unwrap().join("go"), "").unwrap();
 
-        eventually(|| bot_inputs(&core, &bot).len() == 1).await;
-        let report = &bot_inputs(&core, &bot)[0];
+        // The card, then the follow-up the bot has to see to.
+        eventually(|| bot_inputs(&core, &bot).len() == 2).await;
+        let report = &bot_inputs(&core, &bot)[1];
         assert!(
-            report.contains(
-                "Not merged: rebasing onto `main` still conflicts after 2 retries (README.md)."
-            ) && report.contains(&format!("Branch `{branch}` is kept")),
+            report.contains("is shown to the user as report card #1")
+                && report.contains("do not summarize")
+                && report.contains(
+                    "Not merged: rebasing onto `main` still conflicts after 2 retries (README.md)."
+                )
+                && report.contains(&format!("Branch `{branch}` is kept")),
             "{report}"
         );
         // The turn is over: the worktree goes, the branch keeps the commit for task_merge or the next turn.
@@ -3379,15 +3449,11 @@ for line in sys.stdin:
                 ScriptedLlm::text("Edited"),
                 filed("edited a.txt"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
                 // Reopened: works and commits in the worktree made again.
                 bash("c2", "echo two > b.txt && git add -A && git commit -qm two"),
                 ScriptedLlm::text("Edited again"),
                 filed("edited b.txt"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -3405,7 +3471,7 @@ for line in sys.stdin:
             !err && v["worktree_state"] == "none" && v["branch"].is_null(),
             "{out}"
         );
-        eventually(|| llm.seen.lock().unwrap().len() == 6).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 4).await;
         // `main` moves on, then the orchestrator reopens the task.
         crate::worktree::tests::sh(main, "echo m > m.txt && git add -A && git commit -qm main");
         send_as(&core, t.id, "also add b.txt".into(), false).unwrap();
@@ -3425,7 +3491,7 @@ for line in sys.stdin:
             (t.status.as_str(), t.merge_state.as_str()),
             ("done", "merged")
         );
-        eventually(|| llm.seen.lock().unwrap().len() == 12).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 8).await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -3450,8 +3516,6 @@ for line in sys.stdin:
                 ScriptedLlm::text("Edited"),
                 filed("edited b.txt"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -3478,7 +3542,7 @@ for line in sys.stdin:
         eventually(|| bot_inputs(&core, &bot).len() == 2).await;
         assert_eq!(git(main, &["log", "--format=%s", "main"]), "two\none\ninit");
         eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
-        eventually(|| llm.seen.lock().unwrap().len() == 11).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 9).await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -3540,8 +3604,6 @@ for line in sys.stdin:
                     json!({"outcome": "experiment, do not merge", "decisions": [], "hold_merge": true}),
                 ),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -3554,15 +3616,22 @@ for line in sys.stdin:
             ..TaskInput::brief("Try", "try it")
         };
         let t = create(&core, bot.id, &input).unwrap();
+        // The report becomes a card that asks the user about the merge; no bot turn starts.
         eventually(|| bot_inputs(&core, &bot).len() == 1).await;
+        eventually(|| status_is(&core, t.id, "done")).await;
         let branch = worktree::branch_name(t.id);
-        let report = &bot_inputs(&core, &bot)[0];
+        let e = reports::list(&core, Some(bot.id), 0).unwrap().remove(0);
         assert!(
-            report.contains(&format!(
+            e.body.outcome.contains(&format!(
                 "Not merged: the sub-agent held the merge (`hold_merge`). Branch `{branch}` has the commits."
-            )),
-            "{report}"
+            )) && e.body.explanation.starts_with("experiment, do not merge\n\n"),
+            "{e:?}"
         );
+        assert_eq!(
+            (e.body.decisions.len(), e.body.decisions[0].id.as_str()),
+            (1, reports::HOLD_ID)
+        );
+        assert!(bot_inputs(&core, &bot)[0].starts_with("<harness-note kind=\"report\""));
         let t = get(&core, t.id).unwrap();
         assert_eq!(
             (t.merge_state.as_str(), t.branch.as_deref()),
@@ -3570,7 +3639,8 @@ for line in sys.stdin:
         );
         assert!(!main.join("a.txt").exists());
         assert_eq!(git(&main, &["log", "--format=%s", &branch]), "a\ninit");
-        // Held: the worktree goes once the turn has ended; the branch keeps the commit.
+        // Held: the worktree goes once the card is closed; the branch keeps the commit.
+        reports::dismiss(&core, None, e.id).unwrap();
         eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
         assert_eq!(get(&core, t.id).unwrap().branch, Some(branch.clone()));
         let tree = worktree::path_for(&core, project.id, t.id)
@@ -3607,6 +3677,103 @@ for line in sys.stdin:
         );
     }
 
+    /// `hold_merge` without a decision about the merge: the harness asks it on the card. 「まだ取り込まずブランチを残す」
+    /// holds the branch at the end of the turn the answer reopens, 「取り込む」 merges it, whatever that turn's
+    /// `hold_merge` says.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_merge_is_asked_on_the_card_and_the_answer_decides_it() {
+        let held = |id: &str, hold: bool| {
+            ScriptedLlm::tool_call(
+                id,
+                "task_report",
+                json!({"outcome": "wrote a", "decisions": [], "hold_merge": hold}),
+            )
+        };
+        let (core, _llm, _dir) = testutil::core(
+            vec![
+                bash("c1", "echo x > a.txt && git add -A && git commit -qm a"),
+                ScriptedLlm::text("Done"),
+                held("r1", true),
+                ScriptedLlm::text("Reported."),
+                // Reopened by 「残す」: says it may merge, and is held all the same.
+                ScriptedLlm::text("Kept"),
+                held("r2", false),
+                ScriptedLlm::text("Reported."),
+                // Reopened by the bot: holds again, and the card asks again.
+                ScriptedLlm::text("Again"),
+                held("r3", true),
+                ScriptedLlm::text("Reported."),
+                // Reopened by 「取り込む」: holds, and is merged all the same.
+                ScriptedLlm::text("Approved"),
+                held("r4", true),
+                ScriptedLlm::text("Reported."),
+            ],
+            200_000,
+        );
+        core.db.set_setting(crate::i18n::LANG_KEY, &"ja").unwrap();
+        let bot = new_bot(&core);
+        let (repo, t) = project_task(&core, &bot);
+        let main = repo.path();
+        let open = || reports::list(&core, Some(bot.id), 0).unwrap();
+        let answer = |option: usize| {
+            let e = open().remove(0);
+            let f = crate::forms::get(&core, e.form_id.unwrap()).unwrap();
+            let q = &f.questions[0];
+            assert_eq!(q.id, reports::HOLD_ID);
+            let a = crate::forms::Answer {
+                id: q.id.clone(),
+                selected: vec![q.options[option].clone()],
+                other: String::new(),
+            };
+            crate::forms::answer(&core, f.id, &[a]).unwrap();
+        };
+        let completions = || {
+            bot_inputs(&core, &bot)
+                .iter()
+                .filter(|i| i.contains("its end-of-turn report"))
+                .count()
+        };
+
+        eventually(|| open().len() == 1).await;
+        let e = open().remove(0);
+        assert!(
+            e.body
+                .explanation
+                .starts_with("wrote a\n\nこのタスクは取り込みを止めて")
+                && e.body.decisions[0].options == ["取り込む", "まだ取り込まずブランチを残す"],
+            "{e:?}"
+        );
+        answer(1);
+        eventually(|| completions() == 1).await;
+        eventually(|| status_is(&core, t.id, "done")).await;
+        assert!(open().is_empty());
+        assert_eq!(get(&core, t.id).unwrap().merge_state, "held");
+        assert_eq!(git(main, &["log", "--format=%s", "main"]), "init");
+        let told = thread::load_live(&core, t.thread_id)
+            .unwrap()
+            .1
+            .iter()
+            .map(thread::visible_text)
+            .any(|m| m.contains("[hold_merge] The user keeps your branch unmerged"));
+        assert!(told);
+
+        send_as(&core, t.id, "once more".into(), false).unwrap();
+        eventually(|| open().len() == 1).await;
+        answer(0);
+        eventually(|| completions() == 2).await;
+        eventually(|| status_is(&core, t.id, "done")).await;
+        assert_eq!(get(&core, t.id).unwrap().merge_state, "merged");
+        assert_eq!(git(main, &["log", "--format=%s", "main"]), "a\ninit");
+        // No turn of the bot: its thread holds the cards and the notes of the answers only.
+        assert!(
+            bot_inputs(&core, &bot)
+                .iter()
+                .all(|i| i.starts_with("<harness-note")),
+            "{:?}",
+            bot_inputs(&core, &bot)
+        );
+    }
+
     /// A finished task whose row names a worktree that is gone (deleted by hand, 2026-12): `task_get`, the
     /// card's 「破棄」, `task_merge` and a reopening all work, and nothing is left on disk afterwards.
     #[tokio::test(flavor = "multi_thread")]
@@ -3621,15 +3788,11 @@ for line in sys.stdin:
                     json!({"outcome": "held", "decisions": [], "hold_merge": true}),
                 ),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
                 // Reopened: works in the worktree made again from the branch.
                 bash("c2", "echo two > b.txt && git add -A && git commit -qm two"),
                 ScriptedLlm::text("Edited"),
                 filed("edited b.txt"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -3648,10 +3811,15 @@ for line in sys.stdin:
                 })
                 .unwrap();
         };
-        // Held: the turn's end removes the worktree, the branch keeps the commit.
-        eventually(|| bot_inputs(&core, &bot).len() == 1).await;
+        // Held: the card asks about the merge; once the user discards it, the worktree goes and the branch
+        // keeps the commit.
+        eventually(|| reports::queued_counts(&core).unwrap().get(&bot.id) == Some(&1)).await;
+        eventually(|| status_is(&core, t.id, "done")).await;
+        let held = reports::list(&core, Some(bot.id), 0).unwrap().remove(0);
+        assert_eq!(held.body.decisions[0].id, reports::HOLD_ID);
+        reports::dismiss(&core, None, held.id).unwrap();
         eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
-        eventually(|| llm.seen.lock().unwrap().len() == 6).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 4).await;
         assert!(!tree.exists());
         gone(&core);
 
@@ -3686,7 +3854,7 @@ for line in sys.stdin:
 
         gone(&core);
         send_as(&core, t.id, "also add b.txt".into(), false).unwrap();
-        eventually(|| llm.seen.lock().unwrap().len() == 12).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 8).await;
         eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
         assert_eq!(git(main, &["log", "--format=%s", "main"]), "two\none\ninit");
         assert!(!tree.exists());
@@ -3924,14 +4092,10 @@ for line in sys.stdin:
                     json!({"outcome": "try, do not merge yet", "decisions": [], "hold_merge": true}),
                 ),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
                 // Reopened after the move.
                 ScriptedLlm::text("In beta"),
                 filed("looked at beta"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -3948,8 +4112,11 @@ for line in sys.stdin:
         .await;
         assert!(!err, "{out}");
         eventually(|| bot_inputs(&core, &bot).len() == 1).await;
-        eventually(|| llm.seen.lock().unwrap().len() == 6).await;
-        // Held: the worktree goes with the turn, and `task_get` reads the branch.
+        eventually(|| llm.seen.lock().unwrap().len() == 4).await;
+        // Held: the card asks about the merge. Once the user discards it, the worktree goes, and `task_get`
+        // reads the branch.
+        let held = reports::list(&core, Some(bot.id), 0).unwrap().remove(0);
+        reports::dismiss(&core, None, held.id).unwrap();
         eventually(|| get(&core, 1).unwrap().worktree.is_none()).await;
         let t = get(&core, 1).unwrap();
         assert_eq!(t.merge_state, "held");
@@ -4049,9 +4216,10 @@ for line in sys.stdin:
             json!({"id": 1, "text": "look at beta"}),
         )
         .await;
-        eventually(|| bot_inputs(&core, &bot).len() == 2).await;
+        // The held card, its discarding, then the completion report.
+        eventually(|| bot_inputs(&core, &bot).len() == 3).await;
         let seen = llm.seen.lock().unwrap();
-        let system: String = seen[6].system.iter().map(|b| b.text.clone()).collect();
+        let system: String = seen[4].system.iter().map(|b| b.text.clone()).collect();
         assert!(
             system.contains(&format!(
                 "Your working directory is {}.",
@@ -4059,7 +4227,7 @@ for line in sys.stdin:
             )) && system.contains("a git worktree of project beta"),
             "{system}"
         );
-        let texts: Vec<String> = seen[6].messages.iter().map(thread::visible_text).collect();
+        let texts: Vec<String> = seen[4].messages.iter().map(thread::visible_text).collect();
         let moved = texts
             .iter()
             .find(|t| t.contains("[task_move]"))
@@ -4082,8 +4250,6 @@ for line in sys.stdin:
                 ScriptedLlm::text("Moved on"),
                 filed("moved"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -4279,8 +4445,6 @@ for line in sys.stdin:
                 ScriptedLlm::text(said),
                 filed(outcome),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ]
         };
         let mut steps = script(
@@ -4288,12 +4452,14 @@ for line in sys.stdin:
             "Wrote a.txt with x",
             "wrote a",
         );
+        // The first report leaves the bot something to do: its follow-up turn.
+        steps.extend([ScriptedLlm::text("Relayed"), ScriptedLlm::text(NOOP)]);
         steps.extend(script(
             "cat a.txt > b.txt && git add -A && git commit -qm b",
             "Copied it",
             "copied a",
         ));
-        let (core, _llm, _dir) = testutil::core(steps, 200_000);
+        let (core, llm, _dir) = testutil::core(steps, 200_000);
         let bot = new_bot(&core);
         let (repo, alpha) = named_project(&core, "alpha");
         let (out, err) = create_after(&core, &bot, "First", json!([]), Some(alpha.id)).await;
@@ -4302,11 +4468,13 @@ for line in sys.stdin:
         assert!(!err && out.contains("waiting"), "{out}");
         assert!(status_is(&core, 2, "waiting"));
 
-        // The first one ends: its report lists the second as startable. Nothing starts it by itself.
-        eventually(|| bot_inputs(&core, &bot).len() == 1).await;
-        let report = bot_inputs(&core, &bot).remove(0);
+        // The first one ends: its report card, then the follow-up that lists the second as startable.
+        // Nothing starts it by itself.
+        eventually(|| bot_inputs(&core, &bot).len() == 2).await;
+        let report = bot_inputs(&core, &bot).remove(1);
         assert!(
-            report.contains("Tasks that come after this one:")
+            report.contains("is shown to the user as report card #1")
+                && report.contains("Tasks that come after this one:")
                 && report
                     .contains("#2 \"Second\" (waiting): all its prerequisites are done and merged")
                 && report.contains("task_start {\"id\": 2}"),
@@ -4314,6 +4482,7 @@ for line in sys.stdin:
         );
         assert!(status_is(&core, 2, "waiting"));
         assert!(repo.path().join("a.txt").exists());
+        eventually(|| llm.seen.lock().unwrap().len() == 6).await;
         // `main` moves on before the start: the worktree is cut from it as it is then.
         crate::worktree::tests::sh(
             repo.path(),
@@ -4354,8 +4523,6 @@ for line in sys.stdin:
                     json!({"outcome": "not yet", "decisions": [], "hold_merge": true}),
                 ),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -4367,8 +4534,13 @@ for line in sys.stdin:
         assert!(!err);
         let (_, err) = create_after(&core, &bot, "Both", json!([1, 2]), Some(alpha.id)).await;
         assert!(!err);
-        eventually(|| bot_inputs(&core, &bot).len() == 1).await;
-        let report = bot_inputs(&core, &bot).remove(0);
+        // Held: a card asks the user about the merge; what waits for the task is in its report.
+        eventually(|| reports::queued_counts(&core).unwrap().get(&bot.id) == Some(&1)).await;
+        let report = reports::list(&core, Some(bot.id), 0)
+            .unwrap()
+            .remove(0)
+            .body
+            .outcome;
         assert!(get(&core, 1).unwrap().merge_state == "held");
         assert!(
             report.contains("#2 \"After\" (waiting): this task is not complete (done, but its merge is held), so it stays waiting.")
@@ -4475,11 +4647,11 @@ for line in sys.stdin:
 
     const OUT_OF_SCOPE_WORK: &str = "mkdir src && echo a > src/a.txt && echo n > extra.txt && git rm -q README.md && git add -A && git commit -qm work";
 
-    /// The task's turn went to the bot as system input (a merged turn without decisions).
+    /// The task's turn ended in a completion report (a merged turn without decisions).
     fn handed_over(core: &Core, bot: &Bot) -> bool {
         bot_inputs(core, bot)
             .iter()
-            .any(|i| i.contains("Task #1 \"Edit\" done"))
+            .any(|i| i.contains("from task #1 \"Edit\": its end-of-turn report"))
     }
 
     fn answer_scope(core: &Arc<Core>, bot: &Bot, option: usize) -> reports::Entry {
@@ -4511,8 +4683,6 @@ for line in sys.stdin:
                 ScriptedLlm::text("Nothing to change"),
                 filed("accepted as it is"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -4593,8 +4763,6 @@ for line in sys.stdin:
                 ScriptedLlm::text("Took them back"),
                 filed("undid the changes outside the scope"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -4634,8 +4802,6 @@ for line in sys.stdin:
                 ScriptedLlm::text("Edited"),
                 filed("added src/a.txt"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -4653,11 +4819,11 @@ for line in sys.stdin:
         let inputs = bot_inputs(&core, &bot);
         let handover = inputs
             .iter()
-            .find(|i| i.contains("Task #1 \"Edit\" done"))
+            .find(|i| i.contains("from task #1 \"Edit\": its end-of-turn report"))
             .unwrap();
         let line = handover
             .lines()
-            .find(|l| l.starts_with("Merged into `main`: "))
+            .find(|l| l.starts_with("(harness) Merged into `main`: "))
             .unwrap_or_default();
         assert!(
             line.ends_with(

@@ -82,7 +82,7 @@ fn task_report_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "explanation": { "type": "string", "description": format!("With decisions: {EXPLANATION}") },
+            "explanation": { "type": "string", "description": EXPLANATION },
             "outcome": { "type": "string", "description": "What this turn did and found, in a few sentences. Say plainly what is not done." },
             "commits": strings("Commits made this turn: `<short hash> <subject>`."),
             "files": strings("Files changed (paths)."),
@@ -121,10 +121,10 @@ impl Tool for TaskReport {
             name: TASK_REPORT.into(),
             description: format!(
                 "Files the structured report of your turn. Call it once, when the report step asks for it after \
-                 your final message (calling it again replaces the report). Without decisions it goes to the \
-                 orchestrator. With decisions the user sees your `explanation` as a report card in the chat and \
-                 the decisions as its answer form, word for word, and their answers come back to you as a message \
-                 (a finished task is reopened). {ONE_WAY} {HTML_LINK}"
+                 your final message (calling it again replaces the report). The user sees it as a report card in the \
+                 chat, word for word: your `explanation` (or, without one, your `outcome`, files, checks and \
+                 risks). With decisions the card has their answer form, and the answers come back to you as a \
+                 message (a finished task is reopened). {ONE_WAY} {HTML_LINK}"
             ),
             parameters: task_report_schema(),
         }

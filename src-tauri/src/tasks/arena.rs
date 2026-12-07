@@ -574,8 +574,6 @@ mod tests {
                 ScriptedLlm::text("All done."),
                 filed("arena ok"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
@@ -695,14 +693,10 @@ mod tests {
                 ScriptedLlm::text("Settled: no."),
                 filed("argued"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
                 // The second turn, after the user's message.
                 ScriptedLlm::text("Still no."),
                 filed("again"),
                 ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Relayed"),
-                ScriptedLlm::text(NOOP),
             ],
             200_000,
         );
