@@ -77,6 +77,16 @@ pub fn stats_tools(state: State<'_, AppState>, filter: Filter) -> Res<Vec<ToolSt
     Ok(stats::tools(&state.core, &filter)?)
 }
 
+/// The load tab: memory, agents and tool calls at once, command waits, from `from` (unix ms) by `bucket_ms`.
+#[tauri::command]
+pub fn stats_load(
+    state: State<'_, AppState>,
+    from: Option<i64>,
+    bucket_ms: i64,
+) -> Res<crate::load::Load> {
+    Ok(crate::load::load(&state.core, from, bucket_ms)?)
+}
+
 /// Finished tasks per model and effort.
 #[tauri::command]
 pub fn stats_leaderboard(state: State<'_, AppState>, filter: Filter) -> Res<Vec<LeaderboardRow>> {

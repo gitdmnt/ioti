@@ -1849,6 +1849,7 @@ mod tests {
                 args_chars: 20,
                 result_chars: 1000,
                 truncated: false,
+                peak_rss_bytes: None,
             },
         )
         .unwrap();
@@ -1863,6 +1864,7 @@ mod tests {
                 args_chars: 20,
                 result_chars: 50,
                 truncated: true,
+                peak_rss_bytes: None,
             },
         )
         .unwrap();
@@ -2225,6 +2227,7 @@ mod tests {
                 args_chars: 10,
                 result_chars: 99,
                 truncated: false,
+                peak_rss_bytes: None,
             };
             record_tool(&core, &rec).unwrap();
         }
@@ -2327,6 +2330,7 @@ mod tests {
             args_chars: 1,
             result_chars: 1,
             truncated: false,
+            peak_rss_bytes: None,
         };
         record_tool(&core, &rec).unwrap();
         assert_eq!(export_otlp(&core).await.unwrap(), 1);

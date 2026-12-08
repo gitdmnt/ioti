@@ -9,7 +9,8 @@
 //! second while all are taken), runs the next `<name>` on `PATH` with its own arguments, input and output, and
 //! exits with its code. The lock is on a file only the shim has open: killing the tree (timeout, cancel) kills the
 //! shim and so frees the slot. The shim sets `IOTI_<NAME>_LOCK_HELD` for the command, so a cargo run under a cargo
-//! (a build script, a test) does not wait for itself.
+//! (a build script, a test) does not wait for itself. Each run that takes a slot is written to `command_waits` of the
+//! database [`WAITS_DB_VAR`] names, with the time it waited for it ([`record_wait`]).
 //!
 //! The command is started without a console window: the agents' commands have their output in pipes, and the app
 //! of a release build has no console to share on Windows.
@@ -26,6 +27,8 @@ use ioti_platform::{fs, process};
 const APP: &str = "ioti";
 /// The limits as [`write`] leaves them for the shims, beside `bin`.
 const LIMITS_FILE: &str = "limits.json";
+/// The variable naming the app's database (`harness.db`) for [`record_wait`]; `build_env` sets it for every `bash`.
+pub const WAITS_DB_VAR: &str = "IOTI_COMMAND_WAITS_DB";
 
 /// At most `limit` runs of the command `name` at a time.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -193,12 +196,14 @@ fn run(exe: &Path, dir: &Path, name: &str) -> i32 {
             waited = true;
             std::thread::sleep(Duration::from_secs(1));
         };
+        let wait = if waited {
+            start.elapsed()
+        } else {
+            Duration::ZERO
+        };
+        record_wait(&limit.name, wait);
         if waited {
-            eprintln!(
-                "{} のロックを {} 秒待った",
-                limit.name,
-                start.elapsed().as_secs()
-            );
+            eprintln!("{} のロックを {} 秒待った", limit.name, wait.as_secs());
         }
     }
     // The next one on `PATH` that is not this executable under any of its names (the shim's directory twice on
@@ -227,6 +232,30 @@ fn run(exe: &Path, dir: &Path, name: &str) -> i32 {
             126
         }
     }
+}
+
+/// Writes a run of `name` that waited `wait` for its slot to `command_waits` of the database [`WAITS_DB_VAR`]
+/// names. Nothing without the variable; a failure (no such database or table, a lock held too long) is dropped
+/// rather than said, so the command's output stays its own. A run killed while it waits is never written.
+fn record_wait(name: &str, wait: Duration) {
+    let Some(db) = std::env::var_os(WAITS_DB_VAR) else {
+        return;
+    };
+    let insert = || -> rusqlite::Result<()> {
+        // No create: a database that is not there is not made.
+        let c =
+            rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        c.busy_timeout(Duration::from_secs(2))?;
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as i64);
+        c.execute(
+            "INSERT INTO command_waits (ts, command, wait_ms) VALUES (?1, ?2, ?3)",
+            rusqlite::params![ts, name, wait.as_millis() as i64],
+        )?;
+        Ok(())
+    };
+    let _ = insert();
 }
 
 #[cfg(test)]

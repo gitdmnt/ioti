@@ -24,7 +24,8 @@
 //!   for the command, which does not get the file: killing the command's process tree (timeout, cancel) kills the
 //!   shim and so frees the slot. The wait counts in the command's timeout. The shim sets
 //!   `IOTI_<NAME>_LOCK_HELD`, so a cargo run under a cargo (a build script, a test) does not wait for itself.
-//!   Dev servers and the user's `tauri dev` do not get this `PATH`.
+//!   It writes each run's wait to `command_waits` of the database `IOTI_COMMAND_WAITS_DB` names (the stats
+//!   view's load tab). Dev servers and the user's `tauri dev` do not get this `PATH`.
 //!
 //! A command killed on timeout or cancel loses the tokens its processes held. No command running means no
 //! token is in use, so the pool is filled again each time the last one ends.
@@ -95,6 +96,10 @@ pub fn init(core: &Core) {
         Ok(path) => pool.vars.push(("PATH", path)),
         Err(e) => tracing::warn!("command limits: {e}"),
     }
+    pool.vars.push((
+        shim::WAITS_DB_VAR,
+        core.data_dir.join("harness.db").into_os_string(),
+    ));
     match find_sccache(core.home.as_deref()) {
         Some(sccache) => pool.vars.extend([
             ("RUSTC_WRAPPER", sccache.into_os_string()),

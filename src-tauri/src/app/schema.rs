@@ -13,6 +13,7 @@ pub(crate) const SCHEMA: Schema = Schema {
         include_str!("../../schema/10_bots.sql"),
         include_str!("../../schema/20_projects.sql"),
         include_str!("../../schema/35_notify.sql"),
+        include_str!("../../schema/36_command_waits.sql"),
         include_str!("../../schema/40_forget.sql"),
         include_str!("../../schema/55_task_skills.sql"),
     ],

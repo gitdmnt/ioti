@@ -25,6 +25,8 @@ struct Shims {
     dir: tempfile::TempDir,
     /// The `PATH` an agent's command gets: the shims, the stand-ins, then the test's own.
     path: OsString,
+    /// The database the shims write their waits to (`command_waits`).
+    db: PathBuf,
     runs: AtomicUsize,
 }
 
@@ -51,6 +53,11 @@ impl Shims {
         });
         let exe = Path::new(env!("CARGO_BIN_EXE_ioti"));
         shim::write(&dir.path().join("build"), &limits, exe).unwrap();
+        let db = dir.path().join("harness.db");
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .execute_batch(include_str!("../schema/36_command_waits.sql"))
+            .unwrap();
         let rest = std::env::var_os("PATH").unwrap_or_default();
         let first = [dir.path().join("build").join("bin"), real];
         let path =
@@ -58,6 +65,7 @@ impl Shims {
         Self {
             dir,
             path,
+            db,
             runs: AtomicUsize::new(0),
         }
     }
@@ -81,6 +89,7 @@ impl Shims {
         c.arg("-c")
             .arg(command)
             .env("PATH", &self.path)
+            .env(shim::WAITS_DB_VAR, &self.db)
             .env_remove("IOTI_CARGO_LOCK_HELD")
             .env_remove("IOTI_XCODEBUILD_LOCK_HELD");
         c
@@ -118,6 +127,18 @@ impl Shims {
 
     fn run(&self, command: &str) -> (String, String, bool) {
         self.spawn(command).output()
+    }
+
+    /// (command, wait ms) of each run the shims wrote, in order.
+    fn waits(&self) -> Vec<(String, i64)> {
+        let c = rusqlite::Connection::open(&self.db).unwrap();
+        let mut st = c
+            .prepare("SELECT command, wait_ms FROM command_waits ORDER BY ts, rowid")
+            .unwrap();
+        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
     }
 }
 
@@ -231,6 +252,29 @@ fn a_second_cargo_waits_and_says_how_long() {
     assert!(is_wait_line(&err, "cargo"), "{err}");
     // The first did not wait: nothing said.
     assert_eq!(first.output(), (String::new(), String::new(), true));
+}
+
+#[test]
+fn each_run_records_how_long_it_waited_for_its_slot() {
+    let shims = Shims::new(1);
+    let held = shims.file("held");
+    let first = shims.sleep(&held, 2);
+    until_exists(&held);
+    assert_eq!(shims.run("cargo test").1.lines().count(), 1);
+    assert!(first.output().2);
+    // A cargo under a cargo holds no slot of its own; another name keeps its own slots.
+    assert!(shims.run("cargo nest").2);
+    assert!(shims.run("xcodebuild -scheme x").2);
+    let waits = shims.waits();
+    let names: Vec<&str> = waits.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        ["cargo", "cargo", "cargo", "xcodebuild"],
+        "{waits:?}"
+    );
+    // The first and the later ones found a slot free; the second waited for the first, a second at least.
+    assert_eq!((waits[0].1, waits[2].1, waits[3].1), (0, 0, 0));
+    assert!(waits[1].1 >= 1000, "{waits:?}");
 }
 
 #[test]

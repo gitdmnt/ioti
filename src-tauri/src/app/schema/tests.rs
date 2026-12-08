@@ -660,7 +660,8 @@ fn migrates_a_real_copy() {
             && !db::has_column(&c, "threads", "kind").unwrap()
             && db::has_column(&c, "bots", "effort").unwrap()
             && db::has_column(&c, "requests", "cost_known").unwrap()
-            && db::has_column(&c, "tasks", "draft").unwrap();
+            && db::has_column(&c, "tasks", "draft").unwrap()
+            && db::has_column(&c, "tool_calls", "peak_rss_bytes").unwrap();
         let (shape, tables) = (schema_sql(&c), table_counts(&c));
         (s4, current.then_some(shape), current.then_some(tables))
     };

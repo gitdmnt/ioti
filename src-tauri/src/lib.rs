@@ -11,6 +11,7 @@ mod forms;
 mod heatmap;
 mod i18n;
 mod legwork;
+mod load;
 mod login;
 mod notify;
 mod os;
