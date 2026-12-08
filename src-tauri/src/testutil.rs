@@ -68,7 +68,7 @@ pub fn core(
 /// not take the task's script.
 pub struct BotsApart {
     pub bots: Arc<ScriptedLlm>,
-    pub rest: Arc<ScriptedLlm>,
+    pub rest: Arc<dyn Llm>,
 }
 
 impl Llm for BotsApart {
@@ -82,7 +82,11 @@ impl Llm for BotsApart {
             .system
             .iter()
             .any(|b| b.text.contains("persistent assistant"));
-        if bot { &self.bots } else { &self.rest }.stream(model, ctx, opts)
+        if bot {
+            self.bots.stream(model, ctx, opts)
+        } else {
+            self.rest.stream(model, ctx, opts)
+        }
     }
 }
 
@@ -122,6 +126,26 @@ pub fn channel(core: &Core, bot_id: i64, id: &str) -> crate::bots::Conversation 
     )
     .unwrap();
     crate::bots::conversation(core, t).unwrap().unwrap()
+}
+
+/// `core_hanging` whose bots' own conversations get `bot_turns` (see `BotsApart`); the hanging is the rest's.
+pub fn core_hanging_bots_apart(
+    turns: Vec<Vec<Content>>,
+    hang: usize,
+    bot_turns: Vec<Vec<Content>>,
+) -> (Arc<Core>, Arc<ScriptedLlm>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let inner = Arc::new(ScriptedLlm::new(turns));
+    let llm = Arc::new(BotsApart {
+        bots: Arc::new(ScriptedLlm::new(bot_turns)),
+        rest: Arc::new(Hanging {
+            inner: inner.clone(),
+            hang: AtomicUsize::new(hang),
+        }),
+    });
+    let catalog = Arc::new(Catalog::from_models(vec![model(200_000)]));
+    let core = open(dir.path().to_path_buf(), llm, catalog).unwrap();
+    (core, inner, dir)
 }
 
 /// `core` without Discord, but the first `hang` requests hang (see `Hanging`).

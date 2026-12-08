@@ -385,7 +385,7 @@ mod tests {
     /// the ref goes.
     #[tokio::test(flavor = "multi_thread")]
     async fn matching_answers_release_the_branch_and_it_is_merged() {
-        let (core, _llm, _dir) = testutil::core(
+        let (core, _llm, _dir) = testutil::core_bots_apart(
             vec![
                 bash(
                     "c1",
@@ -402,7 +402,10 @@ mod tests {
                 filed("kept"),
                 ScriptedLlm::text("Reported."),
             ],
-            200_000,
+            // The owner bot's turns on the reports.
+            (0..4)
+                .map(|_| ScriptedLlm::text("Nothing to do."))
+                .collect(),
         );
         let bot = new_bot(&core);
         let (repo, t) = project_task(&core, &bot);
@@ -522,7 +525,7 @@ mod tests {
     /// answers, and its branch is merged at the end of the turn while the card is still open.
     #[tokio::test(flavor = "multi_thread")]
     async fn speculate_false_in_task_create_or_report_turns_it_off() {
-        let (core, _llm, _dir) = testutil::core(
+        let (core, _llm, _dir) = testutil::core_bots_apart(
             vec![
                 bash("c1", "echo a > a.txt && git add -A && git commit -qm a"),
                 ask("q1", None),
@@ -537,7 +540,10 @@ mod tests {
                 filed("asked"),
                 ScriptedLlm::text("Reported."),
             ],
-            200_000,
+            // The owner bot's turns on the reports.
+            (0..4)
+                .map(|_| ScriptedLlm::text("Nothing to do."))
+                .collect(),
         );
         let bot = new_bot(&core);
         let repo = crate::worktree::tests::temp_repo();

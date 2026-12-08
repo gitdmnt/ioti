@@ -2146,7 +2146,6 @@ fn report(
             .collect(),
         ..Default::default()
     };
-    let mut trouble = false;
     let (merge, filed) = match merge {
         Merge::OutOfScope(line, files) => {
             let mut body = filed.unwrap_or_else(fallback);
@@ -2158,10 +2157,7 @@ fn report(
             reports::hold_for_merge(core, &mut body);
             (Some(line), Some(body))
         }
-        Merge::Trouble(line) => {
-            trouble = true;
-            (Some(line), filed)
-        }
+        Merge::Trouble(line) => (Some(line), filed),
         Merge::Done(line) => (line, filed),
         Merge::Back(_) => unreachable!("a turn goes on after a Merge::Back"),
     };
@@ -2190,12 +2186,14 @@ fn report(
                 body.outcome = format!("{}\n(harness) {line}", body.outcome);
             }
             let e = reports::submit(core, reports::Author::Task(id), "report", &body, &result)?;
-            if decides || (status == "done" && !trouble && dependents.is_none()) {
+            // A card waiting for an answer wakes no turn: the answer does.
+            if decides {
                 return Ok(());
             }
             text.push_str(&format!(
                 ". Its report is shown to the user as report card #{} in your chat, as the task wrote it: do \
-                 not summarize, restate or translate it. Only do the follow-up below.",
+                 not summarize, restate or translate it. Only do the follow-up below; if there is none, end \
+                 the turn without saying anything.",
                 e.id
             ));
             if status != "done" {
@@ -2203,7 +2201,7 @@ fn report(
                     "\nThe turn failed: task_get {{\"id\": {id}}} shows why."
                 ));
             }
-            if trouble && let Some(m) = merge {
+            if let Some(m) = merge {
                 text.push_str(&format!("\n{m}"));
             }
             if let Some(d) = dependents {
@@ -2494,7 +2492,7 @@ pub(super) mod tests {
     /// design-skills 6.2 and 6.3: a turn's report feeds `skill_feedback`, and every ended turn is judged.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_report_feeds_the_skill_judgement() {
-        let (core, llm, dir) = testutil::core(
+        let (core, llm, dir) = testutil::core_bots_apart(
             vec![
                 ScriptedLlm::tool_call("r1", "skill", json!({"name": "greet"})),
                 ScriptedLlm::text("Greeted."),
@@ -2512,7 +2510,10 @@ pub(super) mod tests {
                 filed("ok"),
                 ScriptedLlm::text("Reported."),
             ],
-            200_000,
+            // The owner bot's turns on the reports.
+            (0..4)
+                .map(|_| ScriptedLlm::text("Nothing to do."))
+                .collect(),
         );
         let bot = new_bot(&core);
         let d = crate::skills::shared_dir(dir.path()).join("greet");
@@ -2560,7 +2561,7 @@ pub(super) mod tests {
             feedback,
             vec![("greet".into(), "wrong:says hello".into(), Some(t.id))]
         );
-        // The report wakes no bot turn: 4 task requests and the review.
+        // The report wakes the owner bot, whose turns are scripted apart: 4 task requests and the review.
         eventually(|| llm.seen.lock().unwrap().len() == 5).await;
 
         // A direct message from the user makes the task hard, and it had read a skill; but it went to review
@@ -2857,7 +2858,7 @@ done"#;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn sub_agent_runs_and_reports_to_owner() {
-        let (core, llm, _dir) = testutil::core(
+        let (core, llm, _dir) = testutil::core_bots_apart(
             vec![
                 ScriptedLlm::tool_call(
                     "c1",
@@ -2873,7 +2874,8 @@ done"#;
                 ),
                 ScriptedLlm::text("Reported."),
             ],
-            200_000,
+            // The owner bot's turn on the report.
+            vec![ScriptedLlm::text("Nothing to do.")],
         );
         let bot = new_bot(&core);
         let mut events = core.events.subscribe();
@@ -2891,8 +2893,8 @@ done"#;
         assert_eq!(list(&core, Some(bot.id), false).unwrap().len(), 0);
         assert_eq!(list(&core, Some(bot.id), true).unwrap().len(), 1);
 
-        // The report goes to the user as a card without a form; the bot reads it and no turn of it starts.
-        eventually(|| bot_inputs(&core, &bot).len() == 1).await;
+        // The report goes to the user as a card without a form; the bot reads it and gets a turn for the follow-up.
+        eventually(|| bot_inputs(&core, &bot).len() == 2).await;
         let report = &bot_inputs(&core, &bot)[0];
         assert!(
             report.contains(&format!("Report card #1 from task #{} \"Write\"", t.id))
@@ -2908,8 +2910,14 @@ done"#;
             ("resolved", None, "Wrote it")
         );
         assert!(reports::list(&core, Some(bot.id), 0).unwrap().is_empty());
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert_eq!(llm.seen.lock().unwrap().len(), 4);
+        let wake = &bot_inputs(&core, &bot)[1];
+        assert!(
+            wake.contains("report card #1")
+                && wake.contains("do not summarize, restate or translate it")
+                && wake.contains("end the turn without saying anything"),
+            "{wake}"
+        );
+        eventually(|| llm.seen.lock().unwrap().len() == 4).await;
 
         let seen = llm.seen.lock().unwrap();
         let system: String = seen[0].system.iter().map(|b| b.text.as_str()).collect();
@@ -2951,7 +2959,7 @@ done"#;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn send_interrupts_and_reopens_finished_task() {
-        let (core, llm, _dir) = testutil::core_hanging(
+        let (core, llm, _dir) = testutil::core_hanging_bots_apart(
             vec![
                 ScriptedLlm::text("second answer"),
                 filed("second report"),
@@ -2961,6 +2969,10 @@ done"#;
                 ScriptedLlm::text("Reported."),
             ],
             1,
+            // The owner bot's turns on the reports.
+            (0..4)
+                .map(|_| ScriptedLlm::text("Nothing to do."))
+                .collect(),
         );
         let bot = new_bot(&core);
         let t = new_task(&core, &bot, "Fix");
@@ -2983,18 +2995,18 @@ done"#;
         assert!(texts[3].starts_with(REPORT_STEP), "{}", texts[3]);
         assert_eq!((texts.len(), texts[6].as_str()), (7, "Reported."));
         eventually(|| llm.seen.lock().unwrap().len() == 3).await;
-        eventually(|| !bot_inputs(&core, &bot).is_empty()).await;
-        assert!(bot_inputs(&core, &bot)[0].contains("direct instruction from the human"));
+        eventually(|| bot_inputs(&core, &bot).len() == 2).await;
+        assert!(bot_inputs(&core, &bot)[1].contains("direct instruction from the human"));
 
         // The orchestrator reopens the finished task.
         send_as(&core, t.id, "third".into(), false).unwrap();
-        eventually(|| bot_inputs(&core, &bot).len() == 2).await;
+        eventually(|| bot_inputs(&core, &bot).len() == 4).await;
         let t = get(&core, t.id).unwrap();
         assert_eq!(
             (t.status.as_str(), t.result.as_deref()),
             ("done", Some("third answer"))
         );
-        let report = &bot_inputs(&core, &bot)[1];
+        let report = &bot_inputs(&core, &bot)[2];
         assert!(
             report.contains("outcome: third report") && !report.contains("human"),
             "{report}"
@@ -3350,7 +3362,7 @@ done"#;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn conflict_sends_the_task_back_and_then_merges() {
-        let (core, llm, _dir) = testutil::core(
+        let (core, llm, _dir) = testutil::core_bots_apart(
             vec![
                 // Commits, then waits until the test has moved `main` under it.
                 bash(
@@ -3369,7 +3381,10 @@ done"#;
                 filed("resolved the conflict"),
                 ScriptedLlm::text("Reported."),
             ],
-            200_000,
+            // The owner bot's turns on the reports.
+            (0..4)
+                .map(|_| ScriptedLlm::text("Nothing to do."))
+                .collect(),
         );
         let bot = new_bot(&core);
         let (repo, t) = project_task(&core, &bot);
@@ -3487,7 +3502,7 @@ done"#;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn reopened_task_works_in_a_worktree_made_again_after_the_clean_up() {
-        let (core, llm, _dir) = testutil::core(
+        let (core, llm, _dir) = testutil::core_bots_apart(
             vec![
                 bash("c1", "echo one > a.txt && git add -A && git commit -qm one"),
                 ScriptedLlm::text("Edited"),
@@ -3499,12 +3514,15 @@ done"#;
                 filed("edited b.txt"),
                 ScriptedLlm::text("Reported."),
             ],
-            200_000,
+            // The owner bot's turns on the reports.
+            (0..4)
+                .map(|_| ScriptedLlm::text("Nothing to do."))
+                .collect(),
         );
         let bot = new_bot(&core);
         let (repo, t) = project_task(&core, &bot);
         let main = repo.path();
-        eventually(|| bot_inputs(&core, &bot).len() == 1).await;
+        eventually(|| bot_inputs(&core, &bot).len() == 2).await;
         // Merged and cleaned up: no directory is left at the worktree's path, and task_get says so.
         eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
         let tree = worktree::path_for(&core, t.project_id.unwrap(), t.id);
@@ -3519,8 +3537,8 @@ done"#;
         // `main` moves on, then the orchestrator reopens the task.
         crate::worktree::tests::sh(main, "echo m > m.txt && git add -A && git commit -qm main");
         send_as(&core, t.id, "also add b.txt".into(), false).unwrap();
-        eventually(|| bot_inputs(&core, &bot).len() == 2).await;
-        let report = &bot_inputs(&core, &bot)[1];
+        eventually(|| bot_inputs(&core, &bot).len() == 4).await;
+        let report = &bot_inputs(&core, &bot)[2];
         assert!(
             report.contains("outcome: edited b.txt") && report.contains("Merged into `main`: "),
             "{report}"
@@ -3540,7 +3558,7 @@ done"#;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_message_keeps_the_worktree_when_the_queue_entry_closes_at_once() {
-        let (core, llm, _dir) = testutil::core(
+        let (core, llm, _dir) = testutil::core_bots_apart(
             vec![
                 bash("c1", "echo one > a.txt && git add -A && git commit -qm one"),
                 ScriptedLlm::text("Need a decision"),
@@ -3560,7 +3578,10 @@ done"#;
                 filed("edited b.txt"),
                 ScriptedLlm::text("Reported."),
             ],
-            200_000,
+            // The owner bot's turns on the reports.
+            (0..4)
+                .map(|_| ScriptedLlm::text("Nothing to do."))
+                .collect(),
         );
         let bot = new_bot(&core);
         let (repo, t) = project_task(&core, &bot);
@@ -3736,7 +3757,7 @@ done"#;
                 json!({"outcome": "wrote a", "decisions": [], "hold_merge": hold}),
             )
         };
-        let (core, _llm, _dir) = testutil::core(
+        let (core, _llm, _dir) = testutil::core_bots_apart(
             vec![
                 bash("c1", "echo x > a.txt && git add -A && git commit -qm a"),
                 ScriptedLlm::text("Done"),
@@ -3755,7 +3776,10 @@ done"#;
                 held("r4", true),
                 ScriptedLlm::text("Reported."),
             ],
-            200_000,
+            // The owner bot's turns on the reports.
+            (0..4)
+                .map(|_| ScriptedLlm::text("Nothing to do."))
+                .collect(),
         );
         core.db.set_setting(crate::i18n::LANG_KEY, &"ja").unwrap();
         let bot = new_bot(&core);
@@ -3810,13 +3834,19 @@ done"#;
         eventually(|| status_is(&core, t.id, "done")).await;
         assert_eq!(get(&core, t.id).unwrap().merge_state, "merged");
         assert_eq!(git(main, &["log", "--format=%s", "main"]), "a\ninit");
-        // No turn of the bot: its thread holds the cards and the notes of the answers only.
+        // The bot's turns: one for each report without a decision (the card with the merge question waits for
+        // its answer instead), and none for a card that waits.
+        let wakes = || -> Vec<String> {
+            bot_inputs(&core, &bot)
+                .into_iter()
+                .filter(|i| i.starts_with("<system-input>"))
+                .collect()
+        };
+        eventually(|| wakes().len() == 2).await;
+        let wakes = wakes();
         assert!(
-            bot_inputs(&core, &bot)
-                .iter()
-                .all(|i| i.starts_with("<harness-note")),
-            "{:?}",
-            bot_inputs(&core, &bot)
+            wakes.len() == 2 && wakes.iter().all(|w| w.contains("report card #")),
+            "{wakes:?}"
         );
     }
 

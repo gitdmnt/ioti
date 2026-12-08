@@ -685,7 +685,7 @@ mod tests {
     /// the task reaches the members as a post.
     #[tokio::test(flavor = "multi_thread")]
     async fn handovers_stop_at_the_letter_cap() {
-        let (core, _llm, _dir) = testutil::core(
+        let (core, _llm, _dir) = testutil::core_bots_apart(
             vec![
                 say("s1", &["Alice"], "Argue it out."),
                 ScriptedLlm::text("I say yes. @Bob"),
@@ -698,7 +698,10 @@ mod tests {
                 filed("again"),
                 ScriptedLlm::text("Reported."),
             ],
-            200_000,
+            // The owner bot's turns on the reports.
+            (0..4)
+                .map(|_| ScriptedLlm::text("Nothing to do."))
+                .collect(),
         );
         core.db.set_setting(letters::MAX_KEY, &1).unwrap();
         let bot = new_bot(&core);
@@ -708,7 +711,8 @@ mod tests {
             &input("Argue", &[("Alice", "for"), ("Bob", "against")]),
         )
         .unwrap();
-        eventually(|| bot_inputs(&core, &bot).len() == 1).await;
+        // The report card's note and the system input that wakes the owner bot.
+        eventually(|| bot_inputs(&core, &bot).len() == 2).await;
         let out = said(&core, &t);
         assert_eq!(
             out,
@@ -720,7 +724,7 @@ mod tests {
 
         // A message from the user reaches the members as a post, for when they next speak.
         send(&core, t.id, "Ask Bob once more.".into()).unwrap();
-        eventually(|| bot_inputs(&core, &bot).len() == 2).await;
+        eventually(|| bot_inputs(&core, &bot).len() == 4).await;
         for m in &t.members {
             assert_eq!(
                 texts(&core, m.thread_id).last().unwrap(),

@@ -260,7 +260,7 @@ async fn a_warm_review_forks_the_task_and_writes_a_skill_file() {
 /// one does not count as the task's review (6.2), so the next turn is reviewed and the one after is not.
 #[tokio::test(flavor = "multi_thread")]
 async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
-    let (core, llm, _dir) = testutil::core(
+    let (core, llm, _dir) = testutil::core_bots_apart(
         vec![
             // Turn 1 at 10 % left: no review.
             ScriptedLlm::text("Rotated."),
@@ -277,7 +277,10 @@ async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
             learned(),
             ScriptedLlm::text("Reported."),
         ],
-        200_000,
+        // The owner bot's turns on the reports.
+        (0..4)
+            .map(|_| ScriptedLlm::text("Nothing to do."))
+            .collect(),
     );
     let bot = new_bot(&core);
     quota(&core, 0.90);
