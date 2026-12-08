@@ -532,6 +532,7 @@ export const api = {
   statsBreakdownSeries: (filter: StatsFilter, by: BreakdownBy, bucketMs: number) =>
     invoke<BreakdownPoint[]>("stats_breakdown_series", { filter, by, bucketMs }),
   statsTools: (filter: StatsFilter) => invoke<ToolStats[]>("stats_tools", { filter }),
+  statsLoad: (from: number | null, bucketMs: number) => invoke<Load>("stats_load", { from, bucketMs }),
   statsLeaderboard: (filter: StatsFilter) => invoke<LeaderboardRow[]>("stats_leaderboard", { filter }),
   statsProjects: (filter: StatsFilter) => invoke<ProjectCompareRow[]>("stats_projects", { filter }),
   statsCache: (filter: StatsFilter) => invoke<CacheDiagnostics>("stats_cache", { filter }),
@@ -581,6 +582,21 @@ export type BreakdownPoint = Totals & { ts: number; key: string };
 export interface ToolStats {
   tool: string; calls: number; errors: number; error_rate: number; p50_ms: number | null; p95_ms: number | null;
   avg_args_chars: number; avg_result_chars: number; max_result_chars: number; truncation_rate: number;
+}
+/** One bucket of the load tab: the largest values it saw (`waits`: the sum, ms by command). `null` = no sample. */
+export interface LoadPoint {
+  ts: number; rss_bytes: number | null; history_bytes: number | null;
+  /** Agent loops running at the bucket's busiest sample, by thread kind. */
+  agents: Record<string, number>; tools: number; waits: Record<string, number>;
+}
+/** Time and peak resident memory of one tool's calls; the peaks are `null` when none was measured. */
+export interface ToolSummary {
+  tool: string; calls: number; total_ms: number; max_ms: number; measured: number;
+  max_peak_rss_bytes: number | null; avg_peak_rss_bytes: number | null;
+}
+export interface WaitSummary { command: string; runs: number; waited: number; total_ms: number; max_ms: number }
+export interface Load {
+  points: LoadPoint[]; rss_latest: number | null; agents_avg: number | null; tools: ToolSummary[]; waits: WaitSummary[];
 }
 /** Finished tasks of one model and effort. `null` = nothing reported (never 0). The usage averages are over `measured` tasks. */
 /** `project`: recorded with a project; `unassigned`: task threads without one; `bot`: the bots' own work. */

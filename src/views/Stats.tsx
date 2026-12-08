@@ -1,25 +1,26 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { api, type Bot, type BreakdownBy, type BreakdownRow, type Project, type ProjectCompareRow, type RequestRow, type SeriesPoint, type StatsFilter, type Totals } from "../api";
+import { api, type Bot, type BreakdownBy, type BreakdownRow, type Load, type Project, type ProjectCompareRow, type RequestRow, type SeriesPoint, type StatsFilter, type Totals } from "../api";
 import {
   Bars, Chart, Icon, LimitRow, Meter, OTHER_SHADE, PALETTE, QuotaRow, SHADES, ShareBar, Sparkline, Table, TimeChart,
   bucketAxis, densify, providerLabel, useUi, useUsageLimits, type ChartSeries,
 } from "../components";
 import { Calendar, type OpenTarget } from "./Calendar";
 import { locale, t } from "../i18n";
-import { attempt, fmtDate, fmtInt, fmtMs, fmtNum, fmtPct, fmtTime, fmtUsd, formatAggregateCost, formatCostSum, useAsync, useNow } from "../util";
+import { attempt, fmtBytes, fmtDate, fmtInt, fmtMs, fmtNum, fmtPct, fmtTime, fmtUsd, formatAggregateCost, formatCostSum, useAsync, useNow } from "../util";
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
-/** Range presets and the chart bucket of each (about 24 to 90 bars). */
-const RANGES: { label: string; ms: number | null; bucket: number }[] = [
-  { label: "24h", ms: DAY, bucket: HOUR },
-  { label: "7d", ms: 7 * DAY, bucket: 6 * HOUR },
-  { label: "30d", ms: 30 * DAY, bucket: DAY },
-  { label: "90d", ms: 90 * DAY, bucket: DAY },
-  { label: "all", ms: null, bucket: DAY },
+/** Range presets and the chart bucket of each (about 24 to 90 bars). `load`: the load tab's, finer (up to 168), as
+ *  its samples come every 30 s and a peak of many agents at once lasts minutes. */
+const RANGES: { label: string; ms: number | null; bucket: number; load: number }[] = [
+  { label: "24h", ms: DAY, bucket: HOUR, load: 10 * 60_000 },
+  { label: "7d", ms: 7 * DAY, bucket: 6 * HOUR, load: HOUR },
+  { label: "30d", ms: 30 * DAY, bucket: DAY, load: 6 * HOUR },
+  { label: "90d", ms: 90 * DAY, bucket: DAY, load: DAY },
+  { label: "all", ms: null, bucket: DAY, load: DAY },
 ];
-const TABS = ["overview", "projects", "models", "providers", "cache", "tools", "memory", "requests", "calendar"] as const;
+const TABS = ["overview", "projects", "models", "providers", "cache", "tools", "memory", "requests", "calendar", "load"] as const;
 type Tab = (typeof TABS)[number];
 export type StatsTab = Tab;
 const TAB_ICON: Record<Tab, string> = {
@@ -32,6 +33,7 @@ const TAB_ICON: Record<Tab, string> = {
   memory: "brain",
   requests: "list",
   calendar: "calendar",
+  load: "tachometer-fast",
 };
 const KINDS = ["bot", "forget", "compaction", "memory", "image", "skill"];
 const DIMS: BreakdownBy[] = ["model", "provider", "project", "bot", "thread_kind"];
@@ -64,15 +66,18 @@ export function StatsView({ bots, projects, onOpen, initialTab }: { bots: Bot[];
         {tab !== "calendar" && <div className="tabs" role="tablist">
           {RANGES.map((r, i) => <button key={r.label} role="tab" aria-selected={range === i} onClick={() => setRange(i)}>{t.stats.ranges[r.label] ?? r.label}</button>)}
         </div>}
-        <select value={f.project_id ?? ""} onChange={(e) => set({ project_id: e.target.value ? +e.target.value : null })}>
-          <option value="">{t.stats.allProjects}</option>
-          {projects.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </select>
-        <select value={f.bot_id ?? ""} onChange={(e) => set({ bot_id: e.target.value ? +e.target.value : null })}>
-          <option value="">{t.stats.allBots}</option>
-          {bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select>
-        {tab !== "calendar" && <>
+        {tab === "load" && <span className="muted small">{t.stats.load.scope}</span>}
+        {tab !== "load" && <>
+          <select value={f.project_id ?? ""} onChange={(e) => set({ project_id: e.target.value ? +e.target.value : null })}>
+            <option value="">{t.stats.allProjects}</option>
+            {projects.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+          <select value={f.bot_id ?? ""} onChange={(e) => set({ bot_id: e.target.value ? +e.target.value : null })}>
+            <option value="">{t.stats.allBots}</option>
+            {bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </>}
+        {tab !== "calendar" && tab !== "load" && <>
           <select value={f.thread_kind ?? ""} onChange={(e) => set({ thread_kind: e.target.value || null })}>
             <option value="">{t.stats.allKinds}</option>
             {KINDS.map((k) => <option key={k} value={k}>{t.stats.threadKind[k]}</option>)}
@@ -97,6 +102,7 @@ export function StatsView({ bots, projects, onOpen, initialTab }: { bots: Bot[];
         {tab === "memory" && <MemoryStatsView {...p} />}
         {tab === "requests" && <Requests {...p} />}
         {tab === "calendar" && <Calendar f={f} onOpen={onOpen} />}
+        {tab === "load" && <LoadView from={from} bucket={RANGES[range].load} />}
       </div>
     </div>
   );
@@ -832,6 +838,103 @@ function Requests({ filter, fkey, bots, projects }: P) {
         </div>,
         document.body,
       )}
+    </>
+  );
+}
+
+// ---------- load ----------
+/** What holds many agents back: the app's memory and the agents running (samples every 30 s), the tool calls
+ *  running at once and their memory, and the waits of the commands held to so many runs. All of the app. */
+function LoadView({ from, bucket }: { from: number | null; bucket: number }) {
+  const r = useAsync(() => api.statsLoad(from, bucket), [from, bucket]);
+  const s = t.stats.load;
+  const d: Load = r.data ?? { points: [], rss_latest: null, agents_avg: null, tools: [], waits: [] };
+  const pts = d.points;
+  const buckets = useMemo(() => bucketAxis(from, bucket, pts.map((p) => p.ts)), [from, bucket, pts]);
+  const at = useMemo(() => new Map(pts.map((p) => [p.ts, p])), [pts]);
+  const every = s.every(bucket / 60_000);
+  const none = <span className="muted">{s.noData}</span>;
+  const noChart = (height: number) => <div className="muted chart-empty" style={{ height }}>{s.noData}</div>;
+  const sum = (o: Record<string, number>) => Object.values(o).reduce((a, v) => a + v, 0);
+  const keysBySum = (f: (p: (typeof pts)[number]) => Record<string, number>) => {
+    const total = new Map<string, number>();
+    for (const p of pts) for (const [k, v] of Object.entries(f(p))) total.set(k, (total.get(k) ?? 0) + v);
+    return [...total.keys()].sort((a, b) => total.get(b)! - total.get(a)! || a.localeCompare(b));
+  };
+  const series = (f: (p: (typeof pts)[number]) => number | null) => buckets.map((b) => { const p = at.get(b); return p ? f(p) : null; });
+  const sampled = pts.some((p) => p.rss_bytes != null);
+  const kinds = keysBySum((p) => p.agents);
+  const commands = keysBySum((p) => p.waits);
+  const rssMax = sampled ? Math.max(...pts.map((p) => p.rss_bytes ?? 0)) : null;
+  const agentsMax = sampled ? Math.max(...pts.map((p) => sum(p.agents))) : null;
+  const toolsMax = pts.some((p) => p.tools > 0) ? Math.max(...pts.map((p) => p.tools)) : null;
+  const heaviest = d.tools.filter((x) => x.max_peak_rss_bytes != null).sort((a, b) => b.max_peak_rss_bytes! - a.max_peak_rss_bytes!)[0];
+  const runs = d.waits.reduce((a, w) => a + w.runs, 0);
+  const waited = d.waits.reduce((a, w) => a + w.waited, 0);
+  const waitMs = d.waits.reduce((a, w) => a + w.total_ms, 0);
+  const waitMax = Math.max(0, ...d.waits.map((w) => w.max_ms));
+  const toolMs = d.tools.reduce((a, x) => a + x.total_ms, 0);
+  const kindName = (k: string) => s.kinds[k] ?? t.stats.threadKind[k] ?? k;
+  return (
+    <>
+      <Err e={r.error} />
+      <div className="stat-grid">
+        <Stat label={s.rssMax} v={rssMax == null ? none : fmtBytes(rssMax)} sub={d.rss_latest == null ? undefined : s.latest(fmtBytes(d.rss_latest))} />
+        <Stat label={s.agentsMax} v={agentsMax == null ? none : fmtInt(agentsMax)} sub={d.agents_avg == null ? undefined : s.avg(fmtNum(Math.round(d.agents_avg * 10) / 10))} />
+        <Stat label={s.toolsMax} v={toolsMax == null ? none : fmtInt(toolsMax)} />
+        <Stat label={s.toolPeakMax} v={heaviest ? fmtBytes(heaviest.max_peak_rss_bytes) : none} sub={heaviest ? <span className="mono">{heaviest.tool}</span> : undefined} />
+        <Stat label={d.waits.length === 1 ? s.waitTotal(d.waits[0].command) : s.waitTotalAll} v={runs ? fmtMs(waitMs) : none}
+          sub={runs === 0 ? undefined : s.waitedOf(fmtInt(runs), fmtInt(waited), fmtMs(waitMax))} />
+      </div>
+      <div className="card">
+        <Head title={s.memory(every)} />
+        {sampled ? (
+          <TimeChart buckets={buckets} bucketMs={bucket} fmt={fmtBytes} total={false} height={180} series={[
+            { key: "history", name: s.history, color: SHADES[2], values: series((p) => p.history_bytes ?? 0) },
+            { key: "rss", name: s.rss, color: SHADES[0], values: series((p) => p.rss_bytes), kind: "line" },
+          ]} />
+        ) : noChart(180)}
+      </div>
+      <div className="card">
+        <Head title={s.running(every)} />
+        {sampled || toolsMax != null ? (
+          <TimeChart buckets={buckets} bucketMs={bucket} fmt={fmtInt} total={false} height={160} series={[
+            ...kinds.map((k, i) => ({ key: `kind:${k}`, name: kindName(k), color: PALETTE[i % PALETTE.length], values: series((p) => p.agents[k] ?? 0) })),
+            { key: "tools", name: s.toolCalls, color: SHADES[0], values: series((p) => p.tools), kind: "line" as const },
+          ]} />
+        ) : noChart(160)}
+      </div>
+      <div className="card">
+        <Head title={s.waits(every)} />
+        {runs > 0 ? (
+          <TimeChart buckets={buckets} bucketMs={bucket} fmt={fmtMs} height={130} series={
+            commands.map((c, i) => ({ key: c, name: c, color: SHADES[i % SHADES.length], values: series((p) => p.waits[c] ?? 0) }))
+          } />
+        ) : noChart(130)}
+      </div>
+      <div className="card">
+        <Head title={s.toolsTitle} />
+        <Table rows={d.tools} empty={none} cols={[
+          { h: s.colTool, mono: true, f: (x) => x.tool },
+          { h: s.colCalls, f: (x) => fmtInt(x.calls), num: true },
+          { h: s.colTotal, f: (x) => <CellBar fraction={toolMs ? x.total_ms / toolMs : 0}>{fmtMs(x.total_ms)}</CellBar>, num: true },
+          { h: s.colMax, f: (x) => fmtMs(x.max_ms), num: true },
+          { h: s.colPeakMax, f: (x) => (x.max_peak_rss_bytes == null ? none : fmtBytes(x.max_peak_rss_bytes)), num: true },
+          { h: s.colPeakAvg, f: (x) => (x.avg_peak_rss_bytes == null ? none : fmtBytes(x.avg_peak_rss_bytes)), num: true },
+          { h: s.colMeasured, f: (x) => fmtInt(x.measured), num: true },
+        ]} />
+      </div>
+      <div className="card">
+        <Head title={s.waitsTitle} />
+        <Table rows={d.waits} empty={none} cols={[
+          { h: s.colCommand, mono: true, f: (w) => w.command },
+          { h: s.colRuns, f: (w) => fmtInt(w.runs), num: true },
+          { h: s.colWaited, f: (w) => fmtInt(w.waited), num: true },
+          { h: s.colWaitTotal, f: (w) => fmtMs(w.total_ms), num: true },
+          { h: s.colWaitAvg, f: (w) => fmtMs(w.total_ms / w.runs), num: true },
+          { h: s.colWaitMax, f: (w) => fmtMs(w.max_ms), num: true },
+        ]} />
+      </div>
     </>
   );
 }
