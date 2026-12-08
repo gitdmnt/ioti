@@ -6,12 +6,16 @@
 //! onto its base and fast-forwards the default branch when the turn ends, `settle` removes it once nothing is
 //! left to do, and `sweep` cleans up at app start.
 //!
-//! Two locks per repository: the repo lock (short changes to git's bookkeeping: worktree add and remove,
-//! fast-forward) and the merge lock (one integration at a time, held over the hooks).
+//! Three locks per repository: the repo lock (short changes to git's bookkeeping: worktree add and remove,
+//! fast-forward), the merge lock (one integration at a time, held over the hooks) and the fetch lock (one
+//! fetch of the default branch's upstream at a time, outside the other two: it waits on the network).
 
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 use rusqlite::{OptionalExtension, params};
@@ -114,8 +118,8 @@ impl Row {
         branch_name(self.task_id)
     }
 
-    /// The branch this task is rebased onto.
-    /// ponytail: `pr` tasks use the local default branch too until GH1 fetches `<remote>/<default_branch>`.
+    /// The branch this task is rebased onto. `pr` tasks use the local default branch too: it follows its
+    /// upstream before a worktree is made and before the rebase of an integration (`fetch`, `advance`).
     fn base(&self) -> &str {
         self.base_ref
             .as_deref()
@@ -340,6 +344,139 @@ fn rebase(tree: &Path, row: &Row) -> anyhow::Result<Rebased> {
     Ok(Rebased::Conflict(files))
 }
 
+/// How long the fetch of the default branch's upstream may take before it is killed.
+const FETCH_WAIT: Duration = Duration::from_secs(30);
+/// One fetch per repository at a time: two would race for the remote-tracking ref.
+static FETCH_LOCKS: Locks<Mutex<()>> = LazyLock::new(Mutex::default);
+
+/// Fetches the upstream of `default` (`origin/main` for `main`) into its remote-tracking ref, outside the repo
+/// lock. Some = that ref, fetched now. None: `default` has no upstream on a remote, or the fetch failed
+/// (offline, no credentials, no answer within `FETCH_WAIT`; logged): the task goes on from the local branch.
+fn fetch(repo: &Path, default: &str) -> Option<String> {
+    let up = git(
+        repo,
+        &[
+            "rev-parse",
+            "--symbolic-full-name",
+            &format!("{default}@{{upstream}}"),
+        ],
+    )
+    .ok()
+    .filter(|up| up.starts_with("refs/remotes/"))?;
+    let remote = git(repo, &["config", &format!("branch.{default}.remote")]).ok()?;
+    let merge = git(repo, &["config", &format!("branch.{default}.merge")]).ok()?;
+    let lock = lock_of(&FETCH_LOCKS, repo);
+    let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let refspec = format!("+{merge}:{up}");
+    let args = [
+        "fetch",
+        "--quiet",
+        "--no-write-fetch-head",
+        &remote,
+        &refspec,
+    ];
+    match git_within(repo, &args, FETCH_WAIT) {
+        Ok(()) => Some(up),
+        Err(e) => {
+            tracing::warn!(
+                "{}: {e:#}; going on from the local `{default}`",
+                repo.display()
+            );
+            None
+        }
+    }
+}
+
+/// `git -C dir args`, killed after `wait`, never asking for credentials. Errors carry stderr.
+fn git_within(dir: &Path, args: &[&str], wait: Duration) -> anyhow::Result<()> {
+    let mut child = ioti_platform::process::command("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let mut stderr = child.stderr.take();
+    let read = std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(e) = stderr.as_mut() {
+            let _ = e.read_to_string(&mut s);
+        }
+        s
+    });
+    let until = Instant::now() + wait;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= until {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!(
+                "git {}: no answer within {}s",
+                args.join(" "),
+                wait.as_secs()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    if !status.success() {
+        let err = read.join().unwrap_or_default();
+        bail!("git {}: {}", args.join(" "), err.trim());
+    }
+    Ok(())
+}
+
+/// Moves the local `default` up to `up` (its remote-tracking ref) when it is only behind it, under the repo
+/// lock: with `git merge --ff-only` when the main checkout has it checked out (git refuses to overwrite
+/// uncommitted changes), by moving the ref when no worktree has it checked out. Left as it is when it has
+/// commits `up` lacks (ahead or diverged: nothing local is lost and nothing is pushed) or when it cannot move
+/// safely; logged. The caller holds the merge lock, so no integration is between its rebase and fast-forward.
+fn advance(repo: &Path, default: &str, up: &str) {
+    let r = with_repo(repo, || {
+        let local = git(repo, &["rev-parse", &format!("refs/heads/{default}")])?;
+        let tip = git(repo, &["rev-parse", up])?;
+        if is_ancestor(repo, &tip, &local) {
+            return Ok(());
+        }
+        if !is_ancestor(repo, &local, &tip) {
+            bail!("`{default}` and `{up}` have diverged; going on from the local `{default}`");
+        }
+        let head = git(repo, &["symbolic-ref", "-q", "HEAD"]).unwrap_or_default();
+        let checked_out = format!("branch refs/heads/{default}");
+        if head == format!("refs/heads/{default}") {
+            git(repo, &["merge", "--ff-only", "--quiet", &tip])?;
+        } else if git(repo, &["worktree", "list", "--porcelain"])?
+            .lines()
+            .any(|l| l == checked_out)
+        {
+            bail!("`{default}` is checked out in another worktree; going on from it as it is");
+        } else {
+            git(
+                repo,
+                &["update-ref", &format!("refs/heads/{default}"), &tip, &local],
+            )?;
+        }
+        anyhow::Ok(())
+    });
+    if let Err(e) = r {
+        tracing::warn!("{}: following `{up}`: {e:#}", repo.display());
+    }
+}
+
+/// `fetch`, then `advance` when no integration runs in the repository now (that one advances it itself).
+fn follow(repo: &Path, default: &str) {
+    let Some(up) = fetch(repo, default) else {
+        return;
+    };
+    let lock = lock_of(&MERGE_LOCKS, repo);
+    if let Ok(_merging) = lock.try_lock() {
+        advance(repo, default, &up);
+    }
+}
+
 /// The worktree a turn runs in.
 #[derive(Debug)]
 pub struct Ready {
@@ -356,8 +493,9 @@ pub struct Ready {
 /// Start of a turn: makes the task's worktree, or reuses it and lets it catch up with its base when it is
 /// clean. A worktree that is gone or unusable (an empty directory, pruned bookkeeping) is deleted and made
 /// again, from the branch when it is left and else from the base (`Ready::replaced`): only what is committed
-/// survives. None: the task has no project or reads the main checkout (`isolation = none`). Err: it
-/// could not be made; the turn must not start.
+/// survives. A worktree made here starts from the default branch after it followed its upstream (`follow`).
+/// None: the task has no project or reads the main checkout (`isolation = none`). Err: it could not be made;
+/// the turn must not start.
 pub fn ensure(core: &Core, task_id: i64) -> anyhow::Result<Option<Ready>> {
     let Some(row) = load(core, task_id)? else {
         return Ok(None);
@@ -374,6 +512,9 @@ pub fn ensure(core: &Core, task_id: i64) -> anyhow::Result<Option<Ready>> {
             repo.display()
         )
     };
+    if row.live_tree().is_none() {
+        follow(repo, &row.project.default_branch);
+    }
     // Order (design 5.7, V0): add without a checkout, clone, then check out. The sources end up newer than
     // every cloned artifact, so cargo rebuilds the workspace's crates and never takes the main checkout's.
     let made = with_repo(repo, || -> anyhow::Result<Result<PathBuf, (bool, bool)>> {
@@ -599,11 +740,22 @@ async fn run(
         return Ok(Outcome::Speculating);
     }
     set_state(core, row, "pending")?;
+    // The fetch waits on the network outside the merge lock; the default branch moves under it.
+    let up = {
+        let (repo, default) = (row.repo().to_path_buf(), row.project.default_branch.clone());
+        blocking(move || Ok(fetch(&repo, &default))).await?
+    };
     let lock = lock_of(&MERGE_LOCKS, row.repo());
     let _merging = lock.lock().await;
     let rebased = {
         let (row, tree) = (row.clone(), tree.to_path_buf());
-        blocking(move || rebase(&tree, &row)).await?
+        blocking(move || {
+            if let Some(up) = up {
+                advance(row.repo(), &row.project.default_branch, &up);
+            }
+            rebase(&tree, &row)
+        })
+        .await?
     };
     match rebased {
         Rebased::Conflict(files) => return Ok(Outcome::Conflict { files }),
@@ -1838,5 +1990,157 @@ pub(crate) mod tests {
         std::fs::rename(&away, f.main()).unwrap();
         assert!(removed.unwrap() && !tree.exists() && f.row(a).worktree.is_none());
         assert_eq!(f.log(&format!("main..{}", branch_name(a))).len(), 1);
+    }
+
+    /// A bare remote `origin` of the main checkout, `main` tracking `origin/main`, and someone else's clone of
+    /// it that pushes to it.
+    fn remote(f: &Fix) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let bare = dir.path().join("remote.git");
+        sh(
+            f.main(),
+            &format!(
+                "git clone -q --bare . '{0}' && git remote add origin '{0}' && git fetch -q origin && git branch -q -u origin/main main",
+                bare.display()
+            ),
+        );
+        sh(
+            dir.path(),
+            &format!(
+                "git clone -q '{}' other && cd other && git config user.name o && git config user.email o@o && git config core.autocrlf false",
+                bare.display()
+            ),
+        );
+        let other = dir.path().join("other");
+        (dir, other)
+    }
+
+    fn push(other: &Path, file: &str, content: &str) {
+        commit(other, file, content);
+        sh(other, "git push -q origin main");
+    }
+
+    fn rev(dir: &Path, r: &str) -> String {
+        git(dir, &["rev-parse", r]).unwrap()
+    }
+
+    /// The remote's `main`.
+    fn remote_main(f: &Fix) -> String {
+        let out = git(f.main(), &["ls-remote", "origin", "refs/heads/main"]).unwrap();
+        out.split_whitespace().next().unwrap().to_owned()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_new_worktree_and_the_rebase_start_from_the_remote_s_latest() {
+        let f = Fix::new();
+        let (_remote, other) = remote(&f);
+        push(&other, "r1.txt", "R1");
+        sh(f.main(), "echo mine > loose.txt");
+        let (a, tree) = f.task("done");
+        assert_eq!(read(&tree, "r1.txt"), "R1");
+        // The main checkout was fast-forwarded with it; its uncommitted file stays.
+        assert_eq!(rev(f.main(), "main"), rev(f.main(), "origin/main"));
+        assert_eq!(
+            (read(f.main(), "r1.txt"), read(f.main(), "loose.txt")),
+            ("R1".into(), "mine".into())
+        );
+        // Pushed during the turn: the integration rebases onto it. Nothing is pushed.
+        push(&other, "r2.txt", "R2");
+        commit(&tree, "a.txt", "A");
+        assert!(merged(&f.integrate(a).await));
+        assert_eq!(f.log("main"), ["a.txt A", "r2.txt R2", "r1.txt R1", "init"]);
+        assert_eq!(read(f.main(), "r2.txt"), "R2");
+        assert_eq!(remote_main(&f), rev(&other, "main"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_default_branch_checked_out_nowhere_moves_by_its_ref() {
+        let f = Fix::new();
+        let (_remote, other) = remote(&f);
+        sh(f.main(), "git switch -q -c side");
+        push(&other, "r1.txt", "R1");
+        let (_a, tree) = f.task("done");
+        assert_eq!(read(&tree, "r1.txt"), "R1");
+        assert_eq!(rev(f.main(), "main"), rev(f.main(), "origin/main"));
+        // The main checkout stays on its branch, untouched.
+        assert_eq!(rev(f.main(), "HEAD"), rev(f.main(), "side"));
+        assert!(!f.main().join("r1.txt").exists());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn uncommitted_changes_the_remote_s_commits_would_overwrite_keep_the_local_branch() {
+        let f = Fix::new();
+        let (_remote, other) = remote(&f);
+        let init = rev(f.main(), "main");
+        push(&other, "README.md", "theirs");
+        sh(f.main(), "echo wip > README.md");
+        let (a, tree) = f.task("done");
+        assert_eq!(read(&tree, "README.md"), "hi");
+        assert_eq!(rev(f.main(), "main"), init);
+        assert_eq!(read(f.main(), "README.md"), "wip");
+        commit(&tree, "a.txt", "A");
+        assert!(merged(&f.integrate(a).await));
+        assert_eq!(read(f.main(), "README.md"), "wip");
+        assert_eq!(f.log("main"), ["a.txt A", "init"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn local_commits_ahead_of_the_remote_stay_and_are_not_pushed() {
+        let f = Fix::new();
+        let (_remote, other) = remote(&f);
+        commit(f.main(), "l.txt", "L");
+        let (a, tree) = f.task("done");
+        assert_eq!(read(&tree, "l.txt"), "L");
+        commit(&tree, "a.txt", "A");
+        assert!(merged(&f.integrate(a).await));
+        assert_eq!(f.log("main"), ["a.txt A", "l.txt L", "init"]);
+        assert_eq!(remote_main(&f), rev(&other, "main"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_diverged_default_branch_keeps_its_commits_and_goes_on_from_them() {
+        let f = Fix::new();
+        let (_remote, other) = remote(&f);
+        commit(f.main(), "l.txt", "L");
+        push(&other, "r1.txt", "R1");
+        let (a, tree) = f.task("done");
+        assert_eq!(read(&tree, "l.txt"), "L");
+        assert!(!tree.join("r1.txt").exists());
+        // Fetched, not merged.
+        assert_eq!(rev(f.main(), "origin/main"), rev(&other, "main"));
+        commit(&tree, "a.txt", "A");
+        assert!(merged(&f.integrate(a).await));
+        assert_eq!(f.log("main"), ["a.txt A", "l.txt L", "init"]);
+        assert_eq!(remote_main(&f), rev(&other, "main"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_fetch_goes_on_from_the_local_branch() {
+        let f = Fix::new();
+        let (remote_dir, other) = remote(&f);
+        push(&other, "r1.txt", "R1");
+        let gone = remote_dir.path().join("gone.git");
+        git(f.main(), &["remote", "set-url", "origin", &text(&gone)]).unwrap();
+        commit(f.main(), "l.txt", "L");
+        let (a, tree) = f.task("done");
+        assert_eq!(read(&tree, "l.txt"), "L");
+        assert!(!tree.join("r1.txt").exists());
+        commit(&tree, "a.txt", "A");
+        assert!(merged(&f.integrate(a).await));
+        assert_eq!(f.log("main"), ["a.txt A", "l.txt L", "init"]);
+    }
+
+    #[test]
+    fn a_fetch_with_no_answer_is_killed() {
+        let repo = temp_repo();
+        let started = Instant::now();
+        let err = git_within(
+            repo.path(),
+            &["-c", "alias.wait=!sleep 5", "wait"],
+            Duration::from_millis(300),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("no answer"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(4));
     }
 }
