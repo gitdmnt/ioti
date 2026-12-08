@@ -3162,18 +3162,18 @@ done"#;
             (Some(e.id), Some(t.id), "db")
         );
 
-        // The user answers in the card: the task gets the answer and reopens, the entry is resolved and a
-        // note records it; still no bot turn.
+        // The user answers in the card with the recommendation: the task gets the answer and reopens, the
+        // entry is resolved and a note records it; still no bot turn.
         let answer = crate::forms::Answer {
             id: "db".into(),
-            selected: vec!["pg".into()],
-            other: "but keep it small".into(),
+            selected: vec!["sqlite".into()],
+            other: String::new(),
         };
         crate::forms::answer(&core, form, &[answer]).unwrap();
         let closed = reports::get(&core, e.id).unwrap();
         assert_eq!(
             (closed.status.as_str(), closed.note.as_str()),
-            ("resolved", "db: pg (but keep it small)")
+            ("resolved", "db: sqlite")
         );
         eventually(|| reports::queued_counts(&core).unwrap().get(&bot.id) == Some(&1)).await;
         let texts: Vec<String> = thread::load_live(&core, t.thread_id)
@@ -3185,7 +3185,7 @@ done"#;
             .collect();
         assert!(
             texts.iter().any(|x| x.contains(&format!(
-                "The user answered the decisions of your report (report card #{}):\n- [db] Which DB?\n  answer: pg\n  other: but keep it small",
+                "The user answered the decisions of your report (report card #{}):\n- [db] Which DB?\n  answer: sqlite",
                 e.id
             ))),
             "{texts:?}"

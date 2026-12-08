@@ -454,10 +454,11 @@ mod tests {
     }
 
     /// An answer that differs: the next turn starts with the worktree back at the fork point (the uncommitted
-    /// file back, the later commit and file gone), and what the task does from there is merged.
+    /// file back, the later commit and file gone), and what the task does from there is merged. The answer is
+    /// off the recommendation, so the owner bot gets a turn of its own beside the task's (`BotsApart`).
     #[tokio::test(flavor = "multi_thread")]
     async fn a_differing_answer_puts_the_worktree_back_at_the_fork_point() {
-        let (core, _llm, _dir) = testutil::core(
+        let (core, _llm, _dir) = testutil::core_bots_apart(
             vec![
                 bash(
                     "c1",
@@ -479,7 +480,7 @@ mod tests {
                 filed("redone with pg"),
                 ScriptedLlm::text("Reported."),
             ],
-            200_000,
+            (0..4).map(|_| ScriptedLlm::text(r#"{"ops":[]}"#)).collect(),
         );
         let bot = new_bot(&core);
         let (repo, t) = project_task(&core, &bot);

@@ -18,7 +18,9 @@
 //!
 //! `queued` (open) → `resolved` (answered, superseded, or settled by the bot) | `dismissed` (closed without an
 //! answer). The answer to a task's card goes to the task as a message (a finished task reopens) and a note in
-//! the bot's thread records it: no bot turn. The answer to a bot's own card reaches the bot as system input.
+//! the bot's thread records it: no bot turn, unless an answer departs from the recommendation (another option
+//! or the user's own words, `forms::preference_check`): then the bot gets a turn to judge whether it shows a
+//! lasting preference. The answer to a bot's own card reaches the bot as system input.
 //!
 //! The harness adds decisions of its own. `hold_for_scope` (id `SCOPE_ID`): the task's branch changes files
 //! outside its scope and was not merged. 「取り込む」 widens the scope by those files, so the turn the answer
@@ -882,6 +884,8 @@ fn notify_new(core: &Arc<Core>, e: &Entry) {
 /// bot added decisions to the report (`by_bot`): then the answers also reach the bot as system input, its
 /// own marked, so it acts on them. The bot's own report: the answers reach the bot as system input, which
 /// starts its turn. So does an answer the task could not take, for the bot to pass on with `task_message`.
+/// Answers that depart from the recommendation add `forms::preference_check` to what the bot gets, and start
+/// a turn for it when the bot would get nothing else.
 pub(crate) fn answered(core: &Arc<Core>, entry_id: i64, f: &forms::Form) -> anyhow::Result<()> {
     let e = get(core, entry_id)?;
     let via = if f.via.as_deref() == Some("discord") {
@@ -946,6 +950,19 @@ pub(crate) fn answered(core: &Arc<Core>, entry_id: i64, f: &forms::Form) -> anyh
         None => Err((None, anyhow::anyhow!("your own report"))),
     };
     close(core, None, e.id, "resolved", &forms::answer_summary(f))?;
+    // Answers that depart from the recommendation make the bot judge whether they show a lasting preference.
+    let from = match e.task_id {
+        Some(_) => format!("report #{} ({})", e.id, origin(&e)),
+        None => format!("your report #{}", e.id),
+    };
+    let project = e
+        .task_id
+        .and_then(|t| tasks::get(core, t).ok()?.project_id)
+        .and_then(|p| crate::projects::get(core, p).ok())
+        .map(|p| (p.id, p.name));
+    let check = forms::preference_check(f, &from, project.as_ref().map(|(i, n)| (*i, n.as_str())))
+        .map(|c| format!("\n\n{c}"))
+        .unwrap_or_default();
     match passed {
         Ok(()) if bot_added => {
             bots::enqueue_system_input(
@@ -954,7 +971,7 @@ pub(crate) fn answered(core: &Arc<Core>, entry_id: i64, f: &forms::Form) -> anyh
                 format!(
                     "The user answered report #{} ({}){via}; the harness passed all the answers to the task \
                      and resolved the report. You added {added}: act on those answers now (the task has them \
-                     too, do not pass them again).\n{answers}",
+                     too, do not pass them again).\n{answers}{check}",
                     e.id,
                     origin(&e)
                 ),
@@ -972,6 +989,17 @@ pub(crate) fn answered(core: &Arc<Core>, entry_id: i64, f: &forms::Form) -> anyh
                     origin(&e)
                 ),
             )?;
+            // The note starts no turn; only answers that depart from the recommendation do.
+            if !check.is_empty() {
+                bots::enqueue_system_input(
+                    core,
+                    e.bot_id,
+                    format!(
+                        "The harness passed the user's answers to {from} to the task (above); do not pass \
+                         them again.{check}"
+                    ),
+                )?;
+            }
         }
         Err((task, err)) => {
             let todo = match task {
@@ -985,11 +1013,7 @@ pub(crate) fn answered(core: &Arc<Core>, entry_id: i64, f: &forms::Form) -> anyh
                 core,
                 e.bot_id,
                 format!(
-                    "The user answered {}{via}{}:\n{answers}\n{todo}",
-                    match e.task_id {
-                        Some(_) => format!("report #{} ({})", e.id, origin(&e)),
-                        None => format!("your report #{}", e.id),
-                    },
+                    "The user answered {from}{via}{}:\n{answers}\n{todo}{check}",
                     if via.is_empty() {
                         ""
                     } else {
@@ -1651,6 +1675,152 @@ mod tests {
                 .any(|m| {
                     thread::visible_text(m).contains("You added [q]: act on those answers now")
                 })
+        })
+        .await;
+    }
+
+    /// A task's card answered as recommended, its merge decision answered either way, starts no bot turn; an
+    /// answer off the recommendation does, with the preference check. The bot's own report and a quick form
+    /// carry the check only for such answers.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn answers_off_the_recommendation_ask_the_bot_about_a_preference() {
+        let (core, _llm, _dir) =
+            testutil::core((0..40).map(|_| ScriptedLlm::text(NOOP)).collect(), 200_000);
+        let input = BotInput {
+            name: "Ann".into(),
+            model: "test/m".into(),
+            ..Default::default()
+        };
+        let bot = bots::create(&core, &input).unwrap();
+        let new_task = |title: &str| {
+            let t = tasks::create(&core, bot.id, &TaskInput::brief(title, "go")).unwrap();
+            t.id
+        };
+        let (a, b) = (new_task("A"), new_task("B"));
+        eventually(|| {
+            tasks::get(&core, a).unwrap().status == "done"
+                && tasks::get(&core, b).unwrap().status == "done"
+        })
+        .await;
+        let card = |task: i64| {
+            let mut body = Body {
+                explanation: "e".into(),
+                decisions: vec![serde_json::from_value(decision("x")).unwrap()],
+                ..Default::default()
+            };
+            hold_for_merge(&core, &mut body);
+            submit(&core, Author::Task(task), "report", &body, "").unwrap()
+        };
+        let answer = |e: &Entry, x: &str, other: &str| {
+            let keep = e.body.decisions[1].options[1].clone();
+            let a = |id: &str, selected: &str, other: &str| crate::forms::Answer {
+                id: id.into(),
+                selected: vec![selected.into()],
+                other: other.into(),
+            };
+            crate::forms::answer(
+                &core,
+                e.form_id.unwrap(),
+                &[a("x", x, other), a(HOLD_ID, &keep, "not yet")],
+            )
+            .unwrap();
+        };
+        let checks = || -> Vec<String> {
+            thread::load_live(&core, bot.thread_id)
+                .unwrap()
+                .1
+                .iter()
+                .map(thread::visible_text)
+                .filter(|t| t.contains("[preference check]"))
+                .collect()
+        };
+
+        // As recommended (the merge decision does not count): only the answer note, no bot turn.
+        let first = card(a);
+        assert_eq!(first.body.decisions[1].id, HOLD_ID);
+        answer(&first, "a", "");
+        eventually(|| {
+            notes(&core, &bot)
+                .iter()
+                .any(|n| n.contains(&format!("The user answered report #{}", first.id)))
+        })
+        .await;
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(checks().is_empty(), "{:?}", checks());
+
+        // Another option with the user's own words: the bot gets a turn to judge it.
+        let second = card(b);
+        answer(&second, "b", "smaller");
+        eventually(|| !checks().is_empty()).await;
+        let text = checks().remove(0);
+        assert!(
+            text.contains(&format!(
+                "The harness passed the user's answers to report #{} (task #{b} \"B\") to the task",
+                second.id
+            )) && text.contains(&format!(
+                "[preference check] In report #{} (task #{b} \"B\")",
+                second.id
+            )) && text.contains(
+                "- [x] x?\n  options: a | b\n  recommended: a\n  user's answer: b\n  user's own words: smaller"
+            ) && !text.contains("[hold_merge]"),
+            "{text}"
+        );
+
+        // The bot's own report: the check rides on the answer it gets anyway, only when an answer departs.
+        let own = |n: &str| {
+            let body = Body {
+                explanation: n.into(),
+                decisions: vec![serde_json::from_value(decision(n)).unwrap()],
+                ..Default::default()
+            };
+            let author = Author::Bot {
+                bot_id: bot.id,
+                into: None,
+            };
+            submit(&core, author, "report", &body, "").unwrap()
+        };
+        let answered = |id: i64| {
+            let lead = format!("The user answered your report #{id}:");
+            thread::load_live(&core, bot.thread_id)
+                .unwrap()
+                .1
+                .iter()
+                .map(thread::visible_text)
+                .find(|t| t.contains(&lead))
+        };
+        let mine = own("m");
+        let pick = |id: &str, selected: &str| crate::forms::Answer {
+            id: id.into(),
+            selected: vec![selected.into()],
+            other: String::new(),
+        };
+        crate::forms::answer(&core, mine.form_id.unwrap(), &[pick("m", "a")]).unwrap();
+        eventually(|| answered(mine.id).is_some()).await;
+        assert!(!answered(mine.id).unwrap().contains("[preference check]"));
+        let other = own("n");
+        crate::forms::answer(&core, other.form_id.unwrap(), &[pick("n", "b")]).unwrap();
+        eventually(|| answered(other.id).is_some()).await;
+        let text = answered(other.id).unwrap();
+        assert!(
+            text.contains(&format!(
+                "Act on them now; the report is resolved.\n\n[preference check] In your report #{}",
+                other.id
+            )) && text.contains("user's answer: b"),
+            "{text}"
+        );
+
+        // A quick form, likewise.
+        let questions: Vec<crate::forms::Question> =
+            vec![serde_json::from_value(decision("q")).unwrap()];
+        let quick = crate::forms::create(&core, bot.id, "Lunch", &questions).unwrap();
+        crate::forms::answer(&core, quick.id, &[pick("q", "b")]).unwrap();
+        eventually(|| {
+            checks().iter().any(|t| {
+                t.contains(&format!(
+                    "[preference check] In your form #{} \"Lunch\"",
+                    quick.id
+                ))
+            })
         })
         .await;
     }

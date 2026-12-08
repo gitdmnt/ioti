@@ -63,6 +63,46 @@ pub fn core(
     (core, llm, dir)
 }
 
+/// `ScriptedLlm` for every request but those of the bots' own conversations and their memory upkeep (both
+/// prompts name the "persistent assistant"), which `bots` answers: a bot turn that runs beside a task's does
+/// not take the task's script.
+pub struct BotsApart {
+    pub bots: Arc<ScriptedLlm>,
+    pub rest: Arc<ScriptedLlm>,
+}
+
+impl Llm for BotsApart {
+    fn stream(
+        &self,
+        model: &ioti_router::Model,
+        ctx: &ioti_router::Context,
+        opts: &ioti_router::StreamOptions,
+    ) -> ioti_router::EventStream {
+        let bot = ctx
+            .system
+            .iter()
+            .any(|b| b.text.contains("persistent assistant"));
+        if bot { &self.bots } else { &self.rest }.stream(model, ctx, opts)
+    }
+}
+
+/// `core` whose bots' own conversations get `bot_turns` (see `BotsApart`); returns the script of the rest.
+pub fn core_bots_apart(
+    turns: Vec<Vec<Content>>,
+    bot_turns: Vec<Vec<Content>>,
+) -> (Arc<Core>, Arc<ScriptedLlm>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let rest = Arc::new(ScriptedLlm::new(turns));
+    let llm = Arc::new(BotsApart {
+        bots: Arc::new(ScriptedLlm::new(bot_turns)),
+        rest: rest.clone(),
+    });
+    let catalog = Arc::new(Catalog::from_models(vec![model(200_000)]));
+    let core = open_with(dir.path().to_path_buf(), llm, catalog, &[&SPEAKERS]).unwrap();
+    core.scopes.register(Arc::new(SpeakerTable)).unwrap();
+    (core, rest, dir)
+}
+
 /// All the registered tools of the default conversation of bot `bot_id` (thread 0 for no bot).
 pub fn tools(core: &Arc<Core>, bot_id: i64) -> Vec<Arc<dyn ioti_core::agent::Tool>> {
     thread_tools(

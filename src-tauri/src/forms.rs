@@ -308,6 +308,74 @@ pub fn answer_summary(f: &Form) -> String {
         .join("; ")
 }
 
+/// Whether the user's answer to `q` departs from what the bot expected: another option than the
+/// recommendation, or anything in the free-text field. The harness's own merge decisions (`reports::HOLD_ID`,
+/// `reports::SCOPE_ID`) never count.
+fn departs(q: &Question, a: &Answer) -> bool {
+    if [reports::HOLD_ID, reports::SCOPE_ID].contains(&q.id.as_str()) {
+        return false;
+    }
+    !a.other.is_empty()
+        || q.recommended
+            .as_ref()
+            .is_some_and(|r| a.selected.as_slice() != std::slice::from_ref(r))
+}
+
+/// When some answers of `f` depart from the recommendation (`departs`), the request that the bot judge whether
+/// each is a one-off call or a lasting preference, and write a lasting one down as one general sentence.
+/// `from` names where the questions came from (`report #5 (task #2 "Title")`). None when every answer took the
+/// recommendation.
+pub fn preference_check(f: &Form, from: &str, project: Option<(i64, &str)>) -> Option<String> {
+    let mut items = String::new();
+    for q in &f.questions {
+        let Some(a) = f.answers.iter().find(|a| a.id == q.id) else {
+            continue;
+        };
+        if !departs(q, a) {
+            continue;
+        }
+        items.push_str(&format!("- [{}] {}\n", q.id, q.question));
+        if !q.options.is_empty() {
+            items.push_str(&format!("  options: {}\n", q.options.join(" | ")));
+        }
+        match (&q.recommended, q.reason.as_str()) {
+            (Some(r), "") => items.push_str(&format!("  recommended: {r}\n")),
+            (Some(r), why) => items.push_str(&format!("  recommended: {r} (reason: {why})\n")),
+            (None, "") => items.push_str("  recommended: (none)\n"),
+            (None, why) => items.push_str(&format!("  recommended: (none; reason: {why})\n")),
+        }
+        if !a.selected.is_empty() {
+            items.push_str(&format!("  user's answer: {}\n", a.selected.join(" | ")));
+        }
+        if !a.other.is_empty() {
+            items.push_str(&format!("  user's own words: {}\n", a.other));
+        }
+    }
+    if items.is_empty() {
+        return None;
+    }
+    let project = match project {
+        Some((id, name)) => format!(
+            "project {name} (#{id}), the one these questions came from: memory_add with scope \
+             {{\"kind\": \"project\", \"id\": {id}}}, or memory_update on its existing entry"
+        ),
+        None => {
+            "the project it belongs to (memory_add with that project's scope, or memory_update)"
+                .into()
+        }
+    };
+    Some(format!(
+        "[preference check] In {from}, the user answered these questions otherwise than recommended or in their \
+         own words. For each, judge whether it was a one-off call for that case or a preference that will come \
+         up again, so that your next recommendations follow the user. A one-off: do nothing. A lasting \
+         preference: write it as one general sentence (not this case's details), about the user and how they \
+         want things done in USER.md, about one project's own rules in the memory of {project}. When a sentence \
+         there already covers it, correct that sentence instead of adding another. Say something in the chat \
+         only when you changed something, in one line.\n{}",
+        items.trim_end()
+    ))
+}
+
 /// The task the form's report comes from, e.g. ` (task #5 "Title")`; empty for the bot's own report.
 fn origin(f: &Form) -> String {
     match (f.task_id, &f.task_title) {
@@ -448,24 +516,27 @@ fn answer_via(
     changed(core, f.id, f.bot_id, &f.status);
     match f.entry_id {
         Some(e) => reports::answered(core, e, &f)?,
-        None => bots::enqueue_system_input(
-            core,
-            f.bot_id,
-            format!(
-                "The user answered your form #{}{}{}:\n{}\nAct on them now.",
+        None => {
+            let title = match f.title.as_str() {
+                "" => String::new(),
+                t => format!(" \"{t}\""),
+            };
+            let mut text = format!(
+                "The user answered your form #{}{title}{}:\n{}\nAct on them now.",
                 f.id,
-                match f.title.as_str() {
-                    "" => String::new(),
-                    t => format!(" \"{t}\""),
-                },
                 if via.is_some() {
                     " in Discord (you recorded their reply with ask_user answer)"
                 } else {
                     ""
                 },
                 render_answer_lines(&f)
-            ),
-        )?,
+            );
+            if let Some(check) = preference_check(&f, &format!("your form #{}{title}", f.id), None)
+            {
+                text.push_str(&format!("\n\n{check}"));
+            }
+            bots::enqueue_system_input(core, f.bot_id, text)?
+        }
     }
     Ok(f)
 }
@@ -910,6 +981,92 @@ mod tests {
         let err = format!("{:#}", answer(&core, g.id, &full).unwrap_err());
         assert!(err.contains("was withdrawn"), "{err}");
         assert!(list(&core, None).unwrap().is_empty());
+    }
+
+    /// Only answers off the recommendation (another option, the user's own words) ask the bot about a
+    /// preference, with the question, options, recommendation, reason, answer and where it came from; the
+    /// harness's merge decisions never do.
+    #[test]
+    fn preference_check_lists_only_answers_off_the_recommendation() {
+        let q = |id: &str, recommended: Option<&str>, multi: bool| Question {
+            id: id.into(),
+            question: format!("{id}?"),
+            options: vec!["a".into(), "b".into()],
+            recommended: recommended.map(String::from),
+            reason: if recommended.is_some() {
+                "cheaper".into()
+            } else {
+                String::new()
+            },
+            multi,
+        };
+        let a = |id: &str, selected: &[&str], other: &str| Answer {
+            id: id.into(),
+            selected: selected.iter().map(|s| s.to_string()).collect(),
+            other: other.into(),
+        };
+        let mut f = Form {
+            id: 3,
+            bot_id: 1,
+            entry_id: Some(5),
+            task_id: Some(2),
+            task_title: Some("Store".into()),
+            status: "answered".into(),
+            title: String::new(),
+            questions: vec![
+                q("same", Some("a"), false),
+                q("free", None, false),
+                q(reports::HOLD_ID, Some("a"), false),
+                q(reports::SCOPE_ID, Some("a"), false),
+            ],
+            answers: vec![
+                a("same", &["a"], ""),
+                a("free", &["b"], ""),
+                a(reports::HOLD_ID, &["b"], "not yet"),
+                a(reports::SCOPE_ID, &["b"], ""),
+            ],
+            created_at: 0,
+            closed_at: None,
+            via: None,
+        };
+        let from = "report #5 (task #2 \"Store\")";
+        assert_eq!(
+            preference_check(&f, from, None),
+            None,
+            "the recommendation, an option without one and the merge decisions"
+        );
+
+        f.questions.extend([
+            q("other", Some("a"), false),
+            q("words", Some("a"), false),
+            q("both", Some("a"), true),
+        ]);
+        f.answers.extend([
+            a("other", &["b"], ""),
+            a("words", &["a"], "but smaller"),
+            a("both", &["a", "b"], ""),
+        ]);
+        let text = preference_check(&f, from, Some((4, "harness"))).unwrap();
+        assert!(
+            text.starts_with(
+                "[preference check] In report #5 (task #2 \"Store\"), the user answered these questions"
+            ) && text.contains("in USER.md")
+                && text.contains(
+                    "the memory of project harness (#4), the one these questions came from: memory_add with \
+                     scope {\"kind\": \"project\", \"id\": 4}"
+                )
+                && text.contains("A one-off: do nothing."),
+            "{text}"
+        );
+        assert!(
+            text.ends_with(
+                "\n- [other] other?\n  options: a | b\n  recommended: a (reason: cheaper)\n  user's answer: b\n\
+                 - [words] words?\n  options: a | b\n  recommended: a (reason: cheaper)\n  user's answer: a\n  \
+                 user's own words: but smaller\n\
+                 - [both] both?\n  options: a | b\n  recommended: a (reason: cheaper)\n  user's answer: a | b"
+            ),
+            "{text}"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
