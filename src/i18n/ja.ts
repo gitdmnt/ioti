@@ -630,15 +630,15 @@ export const ja: Messages = {
     event: "出来事",
     action: "動作",
     addTrigger: "トリガーを追加",
-    consolidated: "記憶を統合しました",
+    consolidated: "記憶を整理しました",
     consolidatedBody: (merged, rewritten, retitled, demoted, promoted, userMd, logId) =>
       `統合 ${merged}、書き換え ${rewritten}、改題 ${retitled}、降格 ${demoted}、昇格 ${promoted}${userMd ? "、USER.md を更新" : ""}。ログ #${logId}`,
     bodies: "本文",
     usage: "記憶の使用量",
     noData: "データなし",
     consolidateTitle: "全文の記憶を小さく保つため、いま統合、書き換え、降格を行います (削除はしません)",
-    consolidating: "統合中…",
-    consolidateNow: "今すぐ統合",
+    consolidating: "整理中…",
+    consolidateNow: "整理",
   },
   forget: {
     allBots: "すべてのボット",
