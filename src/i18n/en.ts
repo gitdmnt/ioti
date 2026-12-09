@@ -640,20 +640,12 @@ export const en = {
     consolidated: "Memory consolidated",
     consolidatedBody: (merged: number, rewritten: number, retitled: number, demoted: number, promoted: number, userMd: boolean, logId: number) =>
       `merged ${merged}, rewritten ${rewritten}, retitled ${retitled}, demoted ${demoted}, promoted ${promoted}${userMd ? ", USER.md updated" : ""}; log #${logId}`,
-    meter: {
-      pinned: ["pinned", "Pinned bodies; the overflow (lowest priority first) becomes index lines"],
-      bodies: ["bodies", "Indexed bodies relevant to the latest message (shown here for an empty query: newest first)"],
-      index: ["index", "Index lines (id and title) of the other indexed memories"],
-      workerPinned: ["pinned", "Pinned bodies in the task prompt"],
-      workerIndex: ["index", "Index lines in the task prompt"],
-      leadBot: ["lead bot", "This project's share of the lead bot's project budget (if shown in full)"],
-    } as Record<string, [string, string]>,
-    promptBudget: "Prompt budget",
+    bodies: "bodies",
+    usage: "Memory use",
     noData: "No data",
     consolidateTitle: "Merge, rewrite and demote memories now to keep pinned memory small (never deletes)",
     consolidating: "Consolidating…",
     consolidateNow: "Consolidate now",
-    hidden: (n: number) => `${n} memories have no line in the prompt (found by memory_search)`,
   },
   forget: {
     allBots: "all bots",

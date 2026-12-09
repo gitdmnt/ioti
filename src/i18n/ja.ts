@@ -633,20 +633,12 @@ export const ja: Messages = {
     consolidated: "記憶を統合しました",
     consolidatedBody: (merged, rewritten, retitled, demoted, promoted, userMd, logId) =>
       `統合 ${merged}、書き換え ${rewritten}、改題 ${retitled}、降格 ${demoted}、昇格 ${promoted}${userMd ? "、USER.md を更新" : ""}。ログ #${logId}`,
-    meter: {
-      pinned: ["全文", "全文の記憶の本文。予算からあふれた分 (優先度の低い順) はタイトルのみの行になります"],
-      bodies: ["本文", "最新のメッセージに関係するタイトルのみの記憶の本文 (ここでは空の検索として新しい順に表示)"],
-      index: ["タイトルのみ", "ほかのタイトルのみの記憶の行 (ID とタイトル)"],
-      workerPinned: ["全文", "タスクのプロンプトに入る全文の本文"],
-      workerIndex: ["タイトルのみ", "タスクのプロンプトに入るタイトルのみの行"],
-      leadBot: ["主担当", "主担当のボットのプロジェクト予算のうち、このプロジェクトの分 (全文で表示する場合)"],
-    },
-    promptBudget: "プロンプトの予算",
+    bodies: "本文",
+    usage: "記憶の使用量",
     noData: "データなし",
     consolidateTitle: "全文の記憶を小さく保つため、いま統合、書き換え、降格を行います (削除はしません)",
     consolidating: "統合中…",
     consolidateNow: "今すぐ統合",
-    hidden: (n) => `${n} 件の記憶はプロンプトに行がありません (memory_search で見つかります)`,
   },
   forget: {
     allBots: "すべてのボット",

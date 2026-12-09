@@ -207,23 +207,13 @@ function TriggerEditor({ memoryId, triggers, onChange }: { memoryId: number; tri
 }
 
 /** One part of the prompt's memory as a slot of the bar: filled to what it uses; over = memories it could not fit. */
-function Slot({ label, hint, m }: { label: string; hint: string; m: MemoryMeter }) {
+function Slot({ label, m }: { label: string; m: MemoryMeter }) {
   const over = m.wanted > m.used;
   return (
-    <div className={`budget-slot ${over ? "over" : ""}`} title={hint}>
+    <div className={`budget-slot ${over ? "over" : ""}`}>
       <span className="budget-track"><span style={{ width: `${m.budget > 0 ? Math.min(100, (m.used / m.budget) * 100) : 0}%` }} /></span>
       <span>{over && <><Icon name="exclamation" /> </>}{label}</span>
       <span className="num">{m.used.toLocaleString(locale)} / {m.budget.toLocaleString(locale)}</span>
-    </div>
-  );
-}
-
-/** Slots side by side on one token scale; a `scale` above their budgets leaves the rest of the width blank. */
-function SlotBar({ parts, scale }: { parts: [string, MemoryMeter][]; scale?: number }) {
-  const rest = Math.max(0, (scale ?? 0) - parts.reduce((n, [, m]) => n + m.budget, 0));
-  return (
-    <div className="budget-bar" style={{ gridTemplateColumns: [...parts.map(([, m]) => `${m.budget}fr`), ...(rest > 0 ? [`${rest}fr`] : [])].join(" ") }}>
-      {parts.map(([k, m]) => <Slot key={k} label={t.memory.meter[k][0]} hint={t.memory.meter[k][1]} m={m} />)}
     </div>
   );
 }
@@ -243,14 +233,16 @@ function BudgetCard({ scope, usage, onDone }: { scope: Scope; usage: MemoryUsage
     }, ui.error);
     setBusy(false);
   };
-  const parts: [string, MemoryMeter][] = bot
-    ? [["pinned", usage.pinned], ["bodies", usage.ranked], ["index", usage.index]]
-    : [["workerPinned", usage.pinned], ["workerIndex", usage.index]];
+  const parts: [string, MemoryMeter][] = [
+    [t.memory.visibility.pinned, usage.pinned],
+    ...(bot ? [[t.memory.bodies, usage.ranked] as [string, MemoryMeter]] : []),
+    [t.memory.visibility.indexed, usage.index],
+  ];
   const empty = usage.total.used === 0 && usage.total.wanted === 0;
   return (
     <div className="card form memory-budget">
       <div className="row">
-        <b><Icon name="tachometer-fast" /> {t.memory.promptBudget}</b>
+        <b><Icon name="tachometer-fast" /> {t.memory.usage}</b>
         {empty ? <span className="muted">{t.memory.noData}</span> : <b className="num">{usage.total.used.toLocaleString(locale)} / {usage.total.budget.toLocaleString(locale)}</b>}
         <div className="spacer" />
         {bot && (
@@ -259,10 +251,11 @@ function BudgetCard({ scope, usage, onDone }: { scope: Scope; usage: MemoryUsage
           </button>
         )}
       </div>
-      <SlotBar parts={parts} />
-      {!bot && <SlotBar parts={[["leadBot", usage.project]]} scale={usage.pinned.budget + usage.index.budget} />}
+      {/* Slot widths follow the parts' budgets: one token scale. */}
+      <div className="budget-bar" style={{ gridTemplateColumns: parts.map(([, m]) => `${m.budget}fr`).join(" ") }}>
+        {parts.map(([label, m]) => <Slot key={label} label={label} m={m} />)}
+      </div>
       {result && <div className="muted small pre">{t.memory.consolidated}: {result}</div>}
-      {usage.hidden > 0 && <div className="muted small">{t.memory.hidden(usage.hidden)}</div>}
     </div>
   );
 }
