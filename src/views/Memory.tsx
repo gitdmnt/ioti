@@ -2,7 +2,7 @@ import { useState } from "react";
 import {
   api, TRIGGER_EVENTS, type Memory, type MemoryMeter, type MemoryTrigger, type MemoryUsage, type MemoryVisibility, type Scope,
 } from "../api";
-import { Icon, Meter, useUi } from "../components";
+import { Icon, useUi } from "../components";
 import { locale, t } from "../i18n";
 import { attempt, fmtTime, useAsync } from "../util";
 
@@ -206,16 +206,24 @@ function TriggerEditor({ memoryId, triggers, onChange }: { memoryId: number; tri
   );
 }
 
-function MeterRow({ label, hint, m }: { label: string; hint: string; m: MemoryMeter }) {
+/** One part of the prompt's memory as a slot of the bar: filled to what it uses; over = memories it could not fit. */
+function Slot({ label, hint, m }: { label: string; hint: string; m: MemoryMeter }) {
   const over = m.wanted > m.used;
   return (
-    <div className="bar-row" title={hint}>
-      <span className="bar-label">{label}</span>
-      <Meter fraction={m.budget > 0 ? m.wanted / m.budget : 0} />
-      <span className="bar-val">
-        {m.used.toLocaleString(locale)} / {m.budget.toLocaleString(locale)}
-        {over && <span className="muted">{t.memory.wants(m.wanted.toLocaleString(locale))}</span>}
-      </span>
+    <div className={`budget-slot ${over ? "over" : ""}`} title={hint}>
+      <span className="budget-track"><span style={{ width: `${m.budget > 0 ? Math.min(100, (m.used / m.budget) * 100) : 0}%` }} /></span>
+      <span>{over && <><Icon name="exclamation" /> </>}{label}</span>
+      <span className="num">{m.used.toLocaleString(locale)} / {m.budget.toLocaleString(locale)}</span>
+    </div>
+  );
+}
+
+/** Slots side by side on one token scale; a `scale` above their budgets leaves the rest of the width blank. */
+function SlotBar({ parts, scale }: { parts: [string, MemoryMeter][]; scale?: number }) {
+  const rest = Math.max(0, (scale ?? 0) - parts.reduce((n, [, m]) => n + m.budget, 0));
+  return (
+    <div className="budget-bar" style={{ gridTemplateColumns: [...parts.map(([, m]) => `${m.budget}fr`), ...(rest > 0 ? [`${rest}fr`] : [])].join(" ") }}>
+      {parts.map(([k, m]) => <Slot key={k} label={t.memory.meter[k][0]} hint={t.memory.meter[k][1]} m={m} />)}
     </div>
   );
 }
@@ -235,14 +243,15 @@ function BudgetCard({ scope, usage, onDone }: { scope: Scope; usage: MemoryUsage
     }, ui.error);
     setBusy(false);
   };
-  const rows: [string, MemoryMeter][] = bot
-    ? [["total", usage.total], ["pinned", usage.pinned], ["bodies", usage.ranked], ["index", usage.index]]
-    : [["worker", usage.total], ["workerPinned", usage.pinned], ["workerIndex", usage.index], ["leadBot", usage.project]];
+  const parts: [string, MemoryMeter][] = bot
+    ? [["pinned", usage.pinned], ["bodies", usage.ranked], ["index", usage.index]]
+    : [["workerPinned", usage.pinned], ["workerIndex", usage.index]];
+  const empty = usage.total.used === 0 && usage.total.wanted === 0;
   return (
     <div className="card form memory-budget">
       <div className="row">
         <b><Icon name="tachometer-fast" /> {t.memory.promptBudget}</b>
-        <span className="muted small">{t.memory.budgetUnit}</span>
+        {empty ? <span className="muted">{t.memory.noData}</span> : <b className="num">{usage.total.used.toLocaleString(locale)} / {usage.total.budget.toLocaleString(locale)}</b>}
         <div className="spacer" />
         {bot && (
           <button className="small" disabled={busy} title={t.memory.consolidateTitle} onClick={consolidate}>
@@ -250,9 +259,8 @@ function BudgetCard({ scope, usage, onDone }: { scope: Scope; usage: MemoryUsage
           </button>
         )}
       </div>
-      <div className="bars">
-        {rows.map(([k, m]) => <MeterRow key={k} label={t.memory.meter[k][0]} hint={t.memory.meter[k][1]} m={m} />)}
-      </div>
+      <SlotBar parts={parts} />
+      {!bot && <SlotBar parts={[["leadBot", usage.project]]} scale={usage.pinned.budget + usage.index.budget} />}
       {result && <div className="muted small pre">{t.memory.consolidated}: {result}</div>}
       {usage.hidden > 0 && <div className="muted small">{t.memory.hidden(usage.hidden)}</div>}
     </div>
