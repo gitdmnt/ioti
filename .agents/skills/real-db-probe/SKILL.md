@@ -39,6 +39,8 @@ For a function of the app itself (no ioti-core clone needed) that only needs som
 2. In a temporary `#[cfg(test)] mod probe` with an `#[ignore]` test, take `let (core, _llm, _dir) = crate::testutil::core(vec![], 200_000);` and copy the slice in with `core.db.with(|c| c.execute_batch("ATTACH '/tmp/<task>/small.db' AS s; INSERT INTO threads(id,epoch,platform,address,label,created_at) SELECT * FROM s.th; INSERT INTO events(id,thread_id,epoch,kind,body,created_at,origin,speaker_id) SELECT * FROM s.ev;"))`.
 3. Run `cargo test --workspace <module>::probe -- --ignored --nocapture` from the worktree, then do step 6 above.
 
+Memory of a bot or project (`memory::usage`, `memory::list` on a scope): slice with `CREATE TABLE m AS SELECT * FROM r.memories` (no `WHERE` needed, a few thousand rows), then in the test register the app's scope kinds, which `testutil::core` does not: `core.scopes.register(Arc::new(crate::bots::BotScope))` and `Arc::new(crate::projects::ProjectScope)`. Copy with `core.db.with(|c| c.execute_batch("PRAGMA foreign_keys=OFF; ATTACH '/tmp/<task>/small.db' AS s; INSERT INTO memories SELECT * FROM s.m;").map_err(Into::into))` (`with` wants an `anyhow::Result`). Run it with `cargo test -p my-harness --lib <module>::probe -- --ignored --nocapture`, and write the result with `serde_json` to `/tmp/<task>/` so a UI mock can return it as is.
+
 Rows that look duplicated in `events` (same role, `timestamp` and text) are usually the messages a compaction re-appends after its `summary` row at the new epoch, not a bug in the writer.
 
 ## Pitfalls
