@@ -206,14 +206,15 @@ function TriggerEditor({ memoryId, triggers, onChange }: { memoryId: number; tri
   );
 }
 
-/** One part of the prompt's memory as a slot of the bar: filled to what it uses; over = memories it could not fit. */
+/** One part of the prompt's memory as a slot of the bar: filled to what it uses; over = its memories need more than its budget. */
 function Slot({ label, m }: { label: string; m: MemoryMeter }) {
-  const over = m.wanted > m.used;
+  const over = m.wanted > m.budget;
+  const shown = over ? m.wanted : m.used;
   return (
     <div className={`budget-slot ${over ? "over" : ""}`}>
-      <span className="budget-track"><span style={{ width: `${m.budget > 0 ? Math.min(100, (m.used / m.budget) * 100) : 0}%` }} /></span>
+      <span className="budget-track"><span style={{ width: `${m.budget > 0 ? Math.min(100, (shown / m.budget) * 100) : 0}%` }} /></span>
       <span>{over && <><Icon name="exclamation" /> </>}{label}</span>
-      <span className="num">{m.used.toLocaleString(locale)} / {m.budget.toLocaleString(locale)}</span>
+      <span className="num">{shown.toLocaleString(locale)} / {m.budget.toLocaleString(locale)}</span>
     </div>
   );
 }
