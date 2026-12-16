@@ -636,7 +636,7 @@ fn catch_up(core: &Core, tree: &Path, row: &Row) {
 pub enum Outcome {
     /// Nothing to integrate.
     None,
-    /// The sub-agent asked to hold the merge.
+    /// Decisions of the task wait for the user's answers (`tasks.rs`). The state is `held`.
     Held,
     /// The branch changes these files outside the task's scope (`scope.rs`) and the scope check is on
     /// (`scope::CHECK_KEY`). The state is `held`: the user decides on a report card.
@@ -676,7 +676,7 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// End of a turn (5.4): rebases the task's branch onto its base and fast-forwards the default branch to it.
-/// `hold` = the report's `hold_merge`. None: the task has no worktree.
+/// `hold`: decisions of the task wait for answers, so the branch is held. None: the task has no worktree.
 pub async fn integrate(
     core: &Arc<Core>,
     task_id: i64,
@@ -717,10 +717,6 @@ async fn run(
     hold: bool,
     unchecked: &mut Vec<Change>,
 ) -> anyhow::Result<Outcome> {
-    if hold {
-        set_state(core, row, "held")?;
-        return Ok(Outcome::Held);
-    }
     let count = {
         let (row, tree) = (row.clone(), tree.to_path_buf());
         move || ahead(&tree, row.base(), &row.branch())
@@ -738,6 +734,10 @@ async fn run(
     if crate::tasks::speculate::pending(core, row.task_id)? {
         set_state(core, row, "held")?;
         return Ok(Outcome::Speculating);
+    }
+    if hold {
+        set_state(core, row, "held")?;
+        return Ok(Outcome::Held);
     }
     set_state(core, row, "pending")?;
     // The fetch waits on the network outside the merge lock; the default branch moves under it.
@@ -1606,7 +1606,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn hold_merge_keeps_the_commits_on_the_branch() {
+    async fn a_hold_keeps_the_commits_on_the_branch() {
         let f = Fix::new();
         let (a, tree) = f.task("done");
         commit(&tree, "a.txt", "A");

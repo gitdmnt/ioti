@@ -65,9 +65,11 @@ const BOT_ONE_WAY: &str = "Anything the user must answer or act on (a choice, a 
      settles: decide it and say why.";
 
 /// The rule every task report tool states.
-const ONE_WAY: &str = "Anything the user must answer or act on (a choice, a confirmation, a go-ahead, a merge, \
-     an opinion on samples or drafts) MUST be a decision in a report: NEVER ask it, or invite it, in prose \
-     (the explanation, a chat reply, a final message). No decisions = no question to the user at all. The \
+const ONE_WAY: &str = "Anything the user must answer or act on (a choice, a confirmation, a go-ahead, an \
+     opinion on samples or drafts) MUST be a decision in a report: NEVER ask it, or invite it, in prose (the \
+     explanation, a chat reply, a final message). No decisions = no question to the user at all. NEVER ask \
+     whether to merge your branch: the harness merges it at the end of a turn whose report leaves no decision \
+     open, and a decision that asks it is refused. The \
      explanation and the decisions MUST be in the user's language as USER.md gives it, NEVER English when \
      USER.md names another language. Do not ask what USER.md or ordinary judgement already settles: decide it \
      and say why.";
@@ -92,7 +94,6 @@ fn task_report_schema() -> Value {
             "checks": strings("Checks run and their results, e.g. `cargo test --workspace: 412 passed`. Name the ones you skipped."),
             "risks": strings("Risks, unverified points, known gaps."),
             "decisions": decisions_schema("Every decision only the user can make that is still open, including ones you reported earlier and got no answer to (this report replaces your open one). Every question, choice or confirmation for the user MUST be a decision here (it becomes the answer form); NEVER ask anything in `explanation`, `outcome` or your final message instead. Not what USER.md or ordinary judgement settles: decide that yourself and say why in the outcome. Empty when there is none, and then you ask the user nothing at all."),
-            "hold_merge": { "type": "boolean", "description": "Only for a task in a git worktree: true keeps the harness from integrating this turn's commits into the default branch (say why in `outcome`). Default false." },
             "learned": strings("0 to 3 short lines: steps or pitfalls a later agent doing this kind of work would want to know and could not get from reading the repository. Empty when there are none."),
             "skill_feedback": {
                 "type": "array",
@@ -139,7 +140,9 @@ impl Tool for TaskReport {
                 Ok(b) => b,
                 Err(e) => return e,
             };
-            let body = match reports::validate(&body) {
+            let body = match reports::validate(&body)
+                .and_then(|b| reports::refuse_merge_questions(&b.decisions).map(|()| b))
+            {
                 Ok(b) => b,
                 Err(e) => return ToolOutput::error(format!("{TASK_REPORT} failed: {e:#}")),
             };
@@ -217,7 +220,9 @@ impl Tool for TaskMidReport {
                 ..Default::default()
             };
             let fail = |e: anyhow::Error| ToolOutput::error(format!("{REPORT} failed: {e:#}"));
-            let body = match reports::validate(&body) {
+            let body = match reports::validate(&body)
+                .and_then(|b| reports::refuse_merge_questions(&b.decisions).map(|()| b))
+            {
                 Ok(b) => b,
                 Err(e) => return fail(e),
             };

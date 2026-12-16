@@ -220,8 +220,8 @@ impl Orchestrate {
                  interrupted and goes on in the new place; a finished task works there when it reopens."
             }
             "task_merge" => {
-                "Merge a finished task's branch into its project's default branch again: after the sub-agent \
-                 held it (`hold_merge`), it ended in conflict or with a failed pre_merge hook, the main checkout \
+                "Merge a finished task's branch into its project's default branch again: after it was held \
+                 for decisions waiting for the user's answers, it ended in conflict or with a failed pre_merge hook, the main checkout \
                  blocked it, or a turn failed with commits. A conflict is not resolved here: send the task a \
                  task_message to resolve it, and the end of its turn merges again. With the scope check on in the \
                  settings, a branch that changes files outside the task's `scope` is not merged here either: the \

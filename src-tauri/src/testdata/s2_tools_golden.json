@@ -43,7 +43,7 @@
         "web_search",
         "write"
       ],
-      "hash": "cdf3990cab245111"
+      "hash": "0ea11d2a66577109"
     },
     "channel_listed": {
       "names": [
@@ -101,7 +101,7 @@
         "web_search",
         "write"
       ],
-      "hash": "62f9cbee339aec69"
+      "hash": "2edce54512effa51"
     },
     "channel_narrowed": {
       "names": [
@@ -157,7 +157,7 @@
         "task_move",
         "task_start"
       ],
-      "hash": "ac746dd9cdf0c4c3"
+      "hash": "2a5f2ec51420261f"
     },
     "channel_listed": {
       "names": [
@@ -208,7 +208,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "e132a26c8a046429"
+      "hash": "55e88f1943fa1eb1"
     },
     "channel_narrowed": {
       "names": [
@@ -264,7 +264,7 @@
         "task_start",
         "web_fetch"
       ],
-      "hash": "9d1a40a559becf95"
+      "hash": "3d18b9e00a2dcd15"
     },
     "channel_listed": {
       "names": [
@@ -317,7 +317,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "41aeab10ade4e40a"
+      "hash": "d881766f879fdc9a"
     },
     "channel_narrowed": {
       "names": [
@@ -374,7 +374,7 @@
         "task_move",
         "task_start"
       ],
-      "hash": "451c4153544d474b"
+      "hash": "3938f1dd24d3dc97"
     },
     "channel_listed": {
       "names": [
@@ -426,7 +426,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "d09d320826f18571"
+      "hash": "da95f5b20ffdb5c9"
     },
     "channel_narrowed": {
       "names": [
@@ -479,7 +479,7 @@
         "task_move",
         "task_start"
       ],
-      "hash": "ac746dd9cdf0c4c3"
+      "hash": "2a5f2ec51420261f"
     },
     "channel_listed": {
       "names": [
@@ -530,7 +530,7 @@
         "web_fetch",
         "web_search"
       ],
-      "hash": "e132a26c8a046429"
+      "hash": "55e88f1943fa1eb1"
     },
     "channel_narrowed": {
       "names": [

@@ -342,7 +342,7 @@ mod tests {
         ScriptedLlm::tool_call(call, "report", args)
     }
 
-    /// Answers every question of the bot's open card: `db` with `db`, the merge decision with its first option.
+    /// Answers every question of the bot's open card: `db` with `db`, any other with its first option.
     fn answer(core: &Arc<Core>, bot_id: i64, db: &str) -> reports::Entry {
         let e = reports::list(core, Some(bot_id), 0).unwrap().remove(0);
         let f = crate::forms::get(core, e.form_id.unwrap()).unwrap();
@@ -521,8 +521,8 @@ mod tests {
         assert!(rows(&core, t.id).unwrap().is_empty());
     }
 
-    /// `speculate: false` in `task_create` and in `report`: no fork point, the task is told not to assume the
-    /// answers, and its branch is merged at the end of the turn while the card is still open.
+    /// `speculate: false` in `task_create` and in `report`: no fork point and the task is told not to assume the
+    /// answers. Its branch still waits for them: the end of the turn holds it while the card is open.
     #[tokio::test(flavor = "multi_thread")]
     async fn speculate_false_in_task_create_or_report_turns_it_off() {
         let (core, _llm, _dir) = testutil::core_bots_apart(
@@ -564,7 +564,7 @@ mod tests {
         let (b_repo, b) = project_task(&core, &bot);
         eventually(|| status_is(&core, b.id, "done")).await;
 
-        for (t, main, log) in [(a, repo.path(), "a\ninit"), (b, b_repo.path(), "b\ninit")] {
+        for (t, main) in [(a, repo.path()), (b, b_repo.path())] {
             let told = texts(&core, &t);
             assert!(
                 told.contains("Do not assume the answer to [db]") && !told.contains("Fork point"),
@@ -572,67 +572,10 @@ mod tests {
             );
             assert!(rows(&core, t.id).unwrap().is_empty());
             assert!(refs(main).is_empty());
-            assert_eq!(get(&core, t.id).unwrap().merge_state, "merged");
-            assert_eq!(git(main, &["log", "--format=%s", "main"]), log);
+            assert_eq!(get(&core, t.id).unwrap().merge_state, "held");
+            assert_eq!(git(main, &["log", "--format=%s", "main"]), "init");
         }
         // Both cards are still open.
         assert_eq!(reports::list(&core, Some(bot.id), 0).unwrap().len(), 2);
-    }
-
-    /// With `hold_merge` the card asks about the merge and keeps the decision the task went on with, though
-    /// its end-of-turn report does not list it. Matching answers and 「取り込む」 merge the branch.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_held_merge_and_the_assumed_decision_share_the_card() {
-        let held = |id: &str| {
-            ScriptedLlm::tool_call(
-                id,
-                "task_report",
-                json!({"outcome": "wrote a", "decisions": [], "hold_merge": true}),
-            )
-        };
-        let (core, _llm, _dir) = testutil::core(
-            vec![
-                ask("q1", None),
-                ScriptedLlm::text(PASS),
-                bash("c1", "echo a > a.txt && git add -A && git commit -qm a"),
-                ScriptedLlm::text("Done"),
-                held("r1"),
-                ScriptedLlm::text("Reported."),
-                ScriptedLlm::text("Go"),
-                held("r2"),
-                ScriptedLlm::text("Reported."),
-            ],
-            200_000,
-        );
-        let bot = new_bot(&core);
-        let (repo, t) = project_task(&core, &bot);
-        let main = repo.path();
-        // The end-of-turn report replaces the card the `report` made.
-        let open = || reports::list(&core, Some(bot.id), 0).unwrap();
-        eventually(|| open().first().is_some_and(|e| e.kind == "report")).await;
-        let open = open();
-        assert_eq!(open.len(), 1);
-        let ids: Vec<&str> = open[0]
-            .body
-            .decisions
-            .iter()
-            .map(|d| d.id.as_str())
-            .collect();
-        assert_eq!(ids, [reports::HOLD_ID, "db"]);
-        assert_eq!(get(&core, t.id).unwrap().merge_state, "held");
-
-        answer(&core, bot.id, "sqlite");
-        eventually(|| {
-            status_is(&core, t.id, "done") && get(&core, t.id).unwrap().merge_state == "merged"
-        })
-        .await;
-        assert_eq!(git(main, &["log", "--format=%s", "main"]), "a\ninit");
-        let told = texts(&core, &t);
-        assert!(
-            told.contains("[speculation] Every answer")
-                && told.contains("[hold_merge] The user approves"),
-            "{told}"
-        );
-        assert!(refs(main).is_empty());
     }
 }

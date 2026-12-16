@@ -22,12 +22,12 @@
 //! or the user's own words, `forms::preference_check`): then the bot gets a turn to judge whether it shows a
 //! lasting preference. The answer to a bot's own card reaches the bot as system input.
 //!
-//! The harness adds decisions of its own. `hold_for_scope` (id `SCOPE_ID`): the task's branch changes files
+//! The harness adds a decision of its own. `hold_for_scope` (id `SCOPE_ID`): the task's branch changes files
 //! outside its scope and was not merged. 「取り込む」 widens the scope by those files, so the turn the answer
 //! reopens ends in the merge; any other answer leaves the branch held and tells the task to take the changes
-//! back. `hold_for_merge` (id `HOLD_ID`): the task held the merge itself (`hold_merge`) and did not ask about
-//! it. 「取り込む」 makes the end of the turn the answer reopens merge the branch, any other answer hold it,
-//! whatever that turn's `hold_merge` says (`tasks::answer_merge`).
+//! back. Whether to merge a task's branch is never asked: the end of a turn merges it unless the task's
+//! decisions wait for answers (`open_for_task`), and a task's own decision that asks it is refused
+//! (`asks_merge`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -81,9 +81,6 @@ pub struct Body {
     pub risks: Vec<String>,
     #[serde(default)]
     pub decisions: Vec<Decision>,
-    /// `task_report` only: the harness must not integrate the turn's commits (design-projects 5.4).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub hold_merge: bool,
     /// `task_report` only: at most `LEARNED_MAX` short lines a later agent doing the same kind of work would
     /// want and could not get from the repository (design-skills 6.3). Read by the skill review, not the bot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -99,8 +96,6 @@ pub struct Body {
 
 /// Id of the harness's decision about a branch that left its task's scope.
 pub const SCOPE_ID: &str = "out_of_scope";
-/// Id of the harness's decision about a branch its task held from the merge (`hold_merge`).
-pub const HOLD_ID: &str = "hold_merge";
 /// How many `learned` lines a report keeps.
 pub const LEARNED_MAX: usize = 3;
 /// A `skill_feedback` note is cut to this many characters.
@@ -269,7 +264,6 @@ pub fn validate(b: &Body) -> anyhow::Result<Body> {
         checks: clean(&b.checks),
         risks: clean(&b.risks),
         decisions,
-        hold_merge: b.hold_merge,
         learned,
         skill_feedback,
         out_of_scope: b.out_of_scope.clone(),
@@ -347,63 +341,46 @@ fn scope_answer(core: &Core, e: &Entry, f: &forms::Form) -> anyhow::Result<Optio
     }))
 }
 
-/// Whether one of the decisions already asks about merging the task's branch.
-fn asks_merge(decisions: &[Decision]) -> bool {
-    decisions.iter().any(|d| {
-        let text = format!("{} {}", d.id, d.question).to_lowercase();
-        ["merge", "マージ", "取り込"]
-            .iter()
-            .any(|w| text.contains(w))
+/// Whether the task has a report card waiting for answers: the end of its turn does not merge its branch
+/// then (`tasks.rs`), and the turn the answers reopen does.
+pub fn open_for_task(core: &Core, task_id: i64) -> anyhow::Result<bool> {
+    core.db.with(|c| {
+        Ok(c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM task_reports WHERE task_id = ?1 AND status IN ('queued','taken'))",
+            [task_id],
+            |r| r.get(0),
+        )?)
     })
 }
 
-/// The task held the merge of its branch (`hold_merge`): unless one of its decisions asks about the merge
-/// already, adds the decision about it (`HOLD_ID`, first option = merge) and what happened to the card text,
-/// in the user's language.
-pub fn hold_for_merge(core: &Core, body: &mut Body) {
-    if asks_merge(&body.decisions) {
-        return;
-    }
-    let lang = i18n::lang(core);
-    let held = Msg::MergeHeld.text(lang);
-    body.explanation = match body.card_text().trim() {
-        "" => held,
-        text => format!("{text}\n\n{held}"),
-    };
-    let accept = Msg::ScopeAccept.text(lang);
-    body.decisions.push(Decision {
-        id: HOLD_ID.into(),
-        question: Msg::MergeQuestion.text(lang),
-        options: vec![accept.clone(), Msg::MergeKeep.text(lang)],
-        recommended: Some(accept),
-        reason: Msg::MergeReason.text(lang),
-        ..Default::default()
-    });
+/// Whether a decision asks whether to merge a branch: its id or question names a merge and a branch (or
+/// `main`). A task may not ask it (`refuse_merge_questions`).
+fn asks_merge(d: &Decision) -> bool {
+    let text = format!("{} {}", d.id, d.question).to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
+    let main = text
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|w| w == "main");
+    has(&["merge", "マージ", "取り込"]) && (main || has(&["branch", "ブランチ"]))
 }
 
-/// The user's answer to the decision `HOLD_ID` of a task's card, as the line the task gets after the answers.
-/// The first option (merge) makes the end of the turn the answer reopens merge the branch; any other holds it.
-fn merge_answer(core: &Core, e: &Entry, f: &forms::Form) -> Option<String> {
-    let (Some(task_id), Some(q)) = (e.task_id, f.questions.iter().find(|q| q.id == HOLD_ID)) else {
-        return None;
-    };
-    let accepted = f
-        .answers
+/// A task's report may not ask whether to merge its branch: the harness merges it at the end of a turn whose
+/// report leaves no decision open.
+pub fn refuse_merge_questions(decisions: &[Decision]) -> anyhow::Result<()> {
+    let asked: Vec<&str> = decisions
         .iter()
-        .find(|a| a.id == HOLD_ID)
-        .is_some_and(|a| a.selected.len() == 1 && q.options.first() == a.selected.first());
-    tasks::answer_merge(core, task_id, accepted);
-    Some(if accepted {
-        format!(
-            "(harness) [{HOLD_ID}] The user approves merging your branch: the end of this turn merges it, \
-             whatever `hold_merge` says. Change nothing for this decision."
-        )
-    } else {
-        format!(
-            "(harness) [{HOLD_ID}] The user keeps your branch unmerged: the end of this turn holds it, whatever \
-             `hold_merge` says. Unless the user's answer says otherwise, change nothing for this decision."
-        )
-    })
+        .filter(|d| asks_merge(d))
+        .map(|d| d.id.as_str())
+        .collect();
+    anyhow::ensure!(
+        asked.is_empty(),
+        "[{}] asks whether to merge your branch, which the user is never asked: the harness merges it at the \
+         end of a turn whose report leaves no decision open, and holds it while a decision waits for an \
+         answer. Drop that decision and file again. If it is about something else, word it without asking \
+         about merging the branch.",
+        asked.join("], [")
+    );
+    Ok(())
 }
 
 /// The body as plain `key: value` text for the bot. Empty fields are left out.
@@ -925,25 +902,10 @@ pub(crate) fn answered(core: &Arc<Core>, entry_id: i64, f: &forms::Form) -> anyh
             if let Some(note) = scope_answer(core, &e, f)? {
                 text.push_str(&format!("\n{note}"));
             }
-            let speculated = tasks::speculate::answered(core, t, f).unwrap_or_else(|err| {
-                tracing::warn!("task {t} fork points: {err:#}");
-                None
-            });
-            let rewinds = speculated.as_ref().is_some_and(|s| s.1);
-            if let Some((note, _)) = &speculated {
-                text.push_str(&format!("\n{note}"));
-            }
-            // Going back to a fork point leaves nothing the merge answer was about: the next report decides.
-            if rewinds {
-                tasks::forget_merge_answer(core, t);
-                if f.questions.iter().any(|q| q.id == HOLD_ID) {
-                    text.push_str(&format!(
-                        "\n(harness) [{HOLD_ID}] Your branch goes back to the fork point, so this answer no \
-                         longer applies: the `hold_merge` of your next report decides."
-                    ));
-                }
-            } else if let Some(note) = merge_answer(core, &e, f) {
-                text.push_str(&format!("\n{note}"));
+            match tasks::speculate::answered(core, t, f) {
+                Ok(Some((note, _))) => text.push_str(&format!("\n{note}")),
+                Ok(None) => {}
+                Err(err) => tracing::warn!("task {t} fork points: {err:#}"),
             }
             tasks::send(core, t, text).map_err(|err| (Some(t), err))
         }
@@ -1257,6 +1219,38 @@ mod tests {
             .filter(|m| thread::is_note(m))
             .map(thread::visible_text)
             .collect()
+    }
+
+    /// A decision that asks whether to merge a branch is refused; one about a merge of something else, or a
+    /// branch without a merge, is not.
+    #[test]
+    fn a_task_may_not_ask_whether_to_merge_its_branch() {
+        let d = |id: &str, question: &str| Decision {
+            id: id.into(),
+            question: question.into(),
+            ..Default::default()
+        };
+        for asked in [
+            d(
+                "merge",
+                "このタスクのブランチを既定のブランチに取り込みますか。",
+            ),
+            d("m", "main にマージしてよいですか"),
+            d("go", "Merge branch harness/task-1?"),
+        ] {
+            let err = refuse_merge_questions(&[d("ok", "色は?"), asked.clone()]).unwrap_err();
+            assert!(
+                err.to_string()
+                    .starts_with(&format!("[{}] asks whether to merge", asked.id))
+            );
+        }
+        for kept in [
+            d("csv", "CSV の取り込みで重複行をどう扱いますか"),
+            d("names", "ブランチ名の付け方をどうしますか"),
+            d("domain", "Merge the duplicate domain records?"),
+        ] {
+            refuse_merge_questions(&[kept]).unwrap();
+        }
     }
 
     #[test]
@@ -1679,8 +1673,7 @@ mod tests {
         .await;
     }
 
-    /// A task's card answered as recommended, its merge decision answered either way, starts no bot turn; an
-    /// answer off the recommendation does, with the preference check. The bot's own report and a quick form
+    /// A task's card answered as recommended starts no bot turn; an answer off the recommendation does, with the preference check. The bot's own report and a quick form
     /// carry the check only for such answers.
     #[tokio::test(flavor = "multi_thread")]
     async fn answers_off_the_recommendation_ask_the_bot_about_a_preference() {
@@ -1703,27 +1696,20 @@ mod tests {
         })
         .await;
         let card = |task: i64| {
-            let mut body = Body {
+            let body = Body {
                 explanation: "e".into(),
                 decisions: vec![serde_json::from_value(decision("x")).unwrap()],
                 ..Default::default()
             };
-            hold_for_merge(&core, &mut body);
             submit(&core, Author::Task(task), "report", &body, "").unwrap()
         };
         let answer = |e: &Entry, x: &str, other: &str| {
-            let keep = e.body.decisions[1].options[1].clone();
-            let a = |id: &str, selected: &str, other: &str| crate::forms::Answer {
-                id: id.into(),
-                selected: vec![selected.into()],
+            let a = crate::forms::Answer {
+                id: "x".into(),
+                selected: vec![x.into()],
                 other: other.into(),
             };
-            crate::forms::answer(
-                &core,
-                e.form_id.unwrap(),
-                &[a("x", x, other), a(HOLD_ID, &keep, "not yet")],
-            )
-            .unwrap();
+            crate::forms::answer(&core, e.form_id.unwrap(), &[a]).unwrap();
         };
         let checks = || -> Vec<String> {
             thread::load_live(&core, bot.thread_id)
@@ -1735,9 +1721,8 @@ mod tests {
                 .collect()
         };
 
-        // As recommended (the merge decision does not count): only the answer note, no bot turn.
+        // As recommended: only the answer note, no bot turn.
         let first = card(a);
-        assert_eq!(first.body.decisions[1].id, HOLD_ID);
         answer(&first, "a", "");
         eventually(|| {
             notes(&core, &bot)
@@ -1762,7 +1747,7 @@ mod tests {
                 second.id
             )) && text.contains(
                 "- [x] x?\n  options: a | b\n  recommended: a\n  user's answer: b\n  user's own words: smaller"
-            ) && !text.contains("[hold_merge]"),
+            ),
             "{text}"
         );
 

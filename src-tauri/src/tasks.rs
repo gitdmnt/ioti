@@ -969,7 +969,7 @@ pub(crate) async fn merge(
     }
     let line = match worktree::integrate(core, id, false).await? {
         Some(r) => match describe(core, id, r, None) {
-            Merge::Done(Some(line)) | Merge::Held(line) | Merge::Trouble(line) => line,
+            Merge::Done(Some(line)) | Merge::Trouble(line) => line,
             Merge::Done(None) => {
                 format!("Nothing to merge: the branch of task #{id} has no new commits.")
             }
@@ -1343,9 +1343,6 @@ async fn run_turn(
         Err(e) => Err(e.context("the turn did not start: the task's worktree could not be made")),
     };
     let mut merge = Merge::Done(None);
-    // The user's answer to the harness's merge decision (`reports::HOLD_ID`), taken by this turn's first
-    // integration: true merges whatever `hold_merge` says, false holds the branch without asking again.
-    let mut merge_answer = None;
     // The difficulty judgement of a turn that ends done (design-skills 6.2, 6.3) and whether its integration
     // stumbled; both go into `task_turns` at the end.
     let mut judged = None;
@@ -1366,7 +1363,7 @@ async fn run_turn(
             }
             params.slot = Some(slot.clone());
             // ponytail: a turn that had already ended when the app restarted (`!needs_model`) is not
-            // integrated (its `hold_merge` is gone with the filed report); the next turn's end does it.
+            // integrated; the next turn's end does it.
             let result = if needs_model {
                 set_turn_status(core, h, &cancel, "thinking", None)?;
                 let watcher = watch_status(core, h, &task, &cancel);
@@ -1410,13 +1407,13 @@ async fn run_turn(
                             }
                         }
                     }
-                    if sent_back == 0 {
-                        merge_answer = take_merge_answer(core, id);
-                    }
-                    let hold = match merge_answer {
-                        Some(approved) => !approved,
-                        None => filed.as_ref().is_some_and(|b| b.hold_merge),
-                    };
+                    // Decisions waiting for answers, in this report or an open card, hold the branch: the
+                    // turn the answers reopen merges it.
+                    let hold = filed.as_ref().is_some_and(|b| !b.decisions.is_empty())
+                        || reports::open_for_task(core, id).unwrap_or_else(|e| {
+                            tracing::warn!("task {id} open reports: {e:#}");
+                            true
+                        });
                     let integrated = integrate_turn(core, id, hold, sent_back).await;
                     merge_trouble |= matches!(integrated, Merge::Back(_))
                         || get(core, id).is_ok_and(|t| {
@@ -1432,10 +1429,6 @@ async fn run_turn(
                                 break Err(e);
                             }
                             ctx.messages.push(msg);
-                        }
-                        Merge::Held(line) if merge_answer == Some(false) => {
-                            merge = Merge::Done(Some(line));
-                            break r;
                         }
                         done => {
                             merge = done;
@@ -1624,8 +1617,9 @@ fn project_rules(core: &Core, task: &Task, p: &projects::Project) -> String {
          - Commit your work to this branch. Do not switch branches and do not push.\n\
          - Do not touch the main checkout {main}: other tasks and the user work there. Use relative paths; \
          `bash` refuses commands that name it.\n\
-         - When your turn ends, the harness rebases this branch onto `{default}` and {how}. To keep a turn's \
-         commits from being integrated, set `hold_merge` to true in `task_report` and say why in the outcome.\n\
+         - When your turn ends, the harness rebases this branch onto `{default}` and {how}, unless decisions \
+         of your report wait for the user's answers: then the end of the turn after the answers does. Never \
+         ask the user whether to merge.\n\
          - Before it integrates, the harness checks the files your branch changes against the scope of your \
          instruction. When the work needs a file outside it, change it and say so in the outcome; you do not \
          ask the user about it."
@@ -1952,37 +1946,9 @@ enum Merge {
     /// Not merged: the branch changes these files outside the task's scope, which the user decides on a
     /// report card. The line goes into the handover.
     OutOfScope(String, Vec<Change>),
-    /// Not merged: the sub-agent held the merge (`hold_merge`). The report card asks the user whether to merge
-    /// (`reports::hold_for_merge`). The line goes into the handover.
-    Held(String),
     /// Not merged for a reason the owner bot has to see to (a conflict or a failed hook it gave up on, a
     /// blocked or failed integration). The line goes into the handover.
     Trouble(String),
-}
-
-/// The answers to the harness's merge decision (`reports::HOLD_ID`) that the next turn of their task has not
-/// taken yet: task id → merge approved, in `Core::state`. In memory: after a restart the turn's end asks again.
-#[derive(Default)]
-struct MergeAnswers(Mutex<HashMap<i64, bool>>);
-
-/// The user answered the merge decision of the task's card: the end of the task's next turn merges its
-/// branch (`approved`) or holds it, whatever its `hold_merge` says.
-pub(crate) fn answer_merge(core: &Core, id: i64, approved: bool) {
-    core.state::<MergeAnswers>()
-        .0
-        .lock()
-        .unwrap()
-        .insert(id, approved);
-}
-
-/// The answer to the merge decision no longer applies: the task's branch goes back to a fork point
-/// (`speculate::answered`), so its next report decides again.
-pub(crate) fn forget_merge_answer(core: &Core, id: i64) {
-    take_merge_answer(core, id);
-}
-
-fn take_merge_answer(core: &Core, id: i64) -> Option<bool> {
-    core.state::<MergeAnswers>().0.lock().unwrap().remove(&id)
 }
 
 /// Integrates the turn's commits (`worktree::integrate`) and words the result. `sent_back` = how often this
@@ -2019,7 +1985,6 @@ fn describe(core: &Core, id: i64, r: worktree::Integration, sent_back: Option<us
         Outcome::OutOfScope { files } => Some(files.clone()),
         _ => None,
     };
-    let held = matches!(r.outcome, Outcome::Held);
     // A conflict or a failed hook that sends the task back returns early: what reaches the end is given up.
     let trouble = matches!(
         r.outcome,
@@ -2044,7 +2009,8 @@ fn describe(core: &Core, id: i64, r: worktree::Integration, sent_back: Option<us
             listed(&files)
         ),
         Outcome::Held => format!(
-            "Not merged: the sub-agent held the merge (`hold_merge`). Branch `{branch}` has the commits."
+            "Not merged yet: decisions on the task's report card wait for the user's answers. Branch \
+             `{branch}` is merged at the end of the task's turn after the answers."
         ),
         Outcome::Merged { range, note } => {
             let mut s = format!("Merged into `{default}`: {range}.");
@@ -2113,7 +2079,6 @@ fn describe(core: &Core, id: i64, r: worktree::Integration, sent_back: Option<us
     }
     match out_of_scope {
         Some(files) => Merge::OutOfScope(line, files),
-        None if held => Merge::Held(line),
         None if trouble => Merge::Trouble(line),
         None => Merge::Done((!line.is_empty()).then_some(line)),
     }
@@ -2127,8 +2092,7 @@ fn describe(core: &Core, id: i64, r: worktree::Integration, sent_back: Option<us
 /// When no report was filed, the bot gets that line plus the truncated final message as system input.
 /// `merge` is the integration of the turn's commits; its line goes into the report. `status` is what the turn
 /// ended with: a message may have queued the task again since. A branch held for its scope
-/// (`reports::hold_for_scope`) or by the task (`reports::hold_for_merge`) always becomes a card, with the
-/// decision about it.
+/// (`reports::hold_for_scope`) always becomes a card, with the decision about it.
 fn report(
     core: &Arc<Core>,
     id: i64,
@@ -2150,11 +2114,6 @@ fn report(
         Merge::OutOfScope(line, files) => {
             let mut body = filed.unwrap_or_else(fallback);
             reports::hold_for_scope(core, &mut body, files);
-            (Some(line), Some(body))
-        }
-        Merge::Held(line) => {
-            let mut body = filed.unwrap_or_else(fallback);
-            reports::hold_for_merge(core, &mut body);
             (Some(line), Some(body))
         }
         Merge::Trouble(line) => (Some(line), filed),
@@ -3651,7 +3610,7 @@ done"#;
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn hold_merge_and_the_main_checkout_guard() {
+    async fn a_decision_holds_the_merge_and_the_main_checkout_guard() {
         let repo = crate::worktree::tests::temp_repo();
         let main = ioti_platform::fs::canonicalize(repo.path()).unwrap();
         let (core, llm, _dir) = testutil::core(
@@ -3665,8 +3624,9 @@ done"#;
                 ScriptedLlm::tool_call(
                     "report",
                     "task_report",
-                    json!({"outcome": "experiment, do not merge", "decisions": [], "hold_merge": true}),
+                    json!({"outcome": "experiment", "decisions": [{"id": "d", "question": "d?"}]}),
                 ),
+                ScriptedLlm::text(PASS),
                 ScriptedLlm::text("Reported."),
             ],
             200_000,
@@ -3680,20 +3640,21 @@ done"#;
             ..TaskInput::brief("Try", "try it")
         };
         let t = create(&core, bot.id, &input).unwrap();
-        // The report becomes a card that asks the user about the merge; no bot turn starts.
+        // The report becomes a card with its decision; no bot turn starts and the branch waits for the answer.
         eventually(|| bot_inputs(&core, &bot).len() == 1).await;
         eventually(|| status_is(&core, t.id, "done")).await;
         let branch = worktree::branch_name(t.id);
         let e = reports::list(&core, Some(bot.id), 0).unwrap().remove(0);
         assert!(
             e.body.outcome.contains(&format!(
-                "Not merged: the sub-agent held the merge (`hold_merge`). Branch `{branch}` has the commits."
-            )) && e.body.explanation.starts_with("experiment, do not merge\n\n"),
+                "Not merged yet: decisions on the task's report card wait for the user's answers. Branch \
+                 `{branch}` is merged at the end of the task's turn after the answers."
+            )),
             "{e:?}"
         );
         assert_eq!(
             (e.body.decisions.len(), e.body.decisions[0].id.as_str()),
-            (1, reports::HOLD_ID)
+            (1, "d")
         );
         assert!(bot_inputs(&core, &bot)[0].starts_with("<harness-note kind=\"report\""));
         let t = get(&core, t.id).unwrap();
@@ -3726,7 +3687,7 @@ done"#;
                     main.display()
                 ))
                 && system.contains("fast-forwards `main` to it")
-                && system.contains("`hold_merge`"),
+                && system.contains("Never ask the user whether to merge."),
             "{system}"
         );
         // `bash` ran in the worktree and refused the command that names the main checkout.
@@ -3745,109 +3706,99 @@ done"#;
         );
     }
 
-    /// `hold_merge` without a decision about the merge: the harness asks it on the card. 「まだ取り込まずブランチを残す」
-    /// holds the branch at the end of the turn the answer reopens, 「取り込む」 merges it, whatever that turn's
-    /// `hold_merge` says.
+    /// A turn whose report leaves a decision open is not merged, with or without speculation: a decision in
+    /// the end-of-turn report, or one of a mid-turn `report` with `speculate: false` while the end-of-turn
+    /// report has none. The turn the answer reopens merges when its report decides nothing.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_held_merge_is_asked_on_the_card_and_the_answer_decides_it() {
-        let held = |id: &str, hold: bool| {
-            ScriptedLlm::tool_call(
-                id,
-                "task_report",
-                json!({"outcome": "wrote a", "decisions": [], "hold_merge": hold}),
-            )
-        };
+    async fn open_decisions_hold_the_branch_until_the_answers() {
+        let decision =
+            json!({"id": "d", "question": "d?", "options": ["x", "y"], "recommended": "x"});
         let (core, _llm, _dir) = testutil::core_bots_apart(
             vec![
                 bash("c1", "echo x > a.txt && git add -A && git commit -qm a"),
                 ScriptedLlm::text("Done"),
-                held("r1", true),
+                ScriptedLlm::tool_call(
+                    "r1",
+                    "task_report",
+                    json!({"outcome": "wrote a", "decisions": [decision]}),
+                ),
                 ScriptedLlm::text("Reported."),
-                // Reopened by 「残す」: says it may merge, and is held all the same.
-                ScriptedLlm::text("Kept"),
-                held("r2", false),
+                // Reopened by the answer: decides nothing, so the end of the turn merges.
+                ScriptedLlm::text("Answered"),
+                filed("took the answer"),
                 ScriptedLlm::text("Reported."),
-                // Reopened by the bot: holds again, and the card asks again.
-                ScriptedLlm::text("Again"),
-                held("r3", true),
+                // Asked mid-turn without speculation, then ends with a report that decides nothing.
+                bash("c2", "echo y > b.txt && git add -A && git commit -qm b"),
+                ScriptedLlm::tool_call(
+                    "m1",
+                    "report",
+                    json!({"explanation": "e", "decisions": [decision], "speculate": false}),
+                ),
+                ScriptedLlm::text("Asked"),
+                filed("wrote b"),
                 ScriptedLlm::text("Reported."),
-                // Reopened by 「取り込む」: holds, and is merged all the same.
-                ScriptedLlm::text("Approved"),
-                held("r4", true),
+                // Reopened by the answer.
+                ScriptedLlm::text("Answered"),
+                filed("took the answer"),
                 ScriptedLlm::text("Reported."),
             ],
-            // The owner bot's turns on the reports.
-            (0..4)
+            (0..6)
                 .map(|_| ScriptedLlm::text("Nothing to do."))
                 .collect(),
         );
-        core.db.set_setting(crate::i18n::LANG_KEY, &"ja").unwrap();
         let bot = new_bot(&core);
         let (repo, t) = project_task(&core, &bot);
         let main = repo.path();
-        let open = || reports::list(&core, Some(bot.id), 0).unwrap();
-        let answer = |option: usize| {
-            let e = open().remove(0);
-            let f = crate::forms::get(&core, e.form_id.unwrap()).unwrap();
-            let q = &f.questions[0];
-            assert_eq!(q.id, reports::HOLD_ID);
+        let log = || git(main, &["log", "--format=%s", "main"]);
+        let answer = |e: &reports::Entry| {
             let a = crate::forms::Answer {
-                id: q.id.clone(),
-                selected: vec![q.options[option].clone()],
+                id: "d".into(),
+                selected: vec!["x".into()],
                 other: String::new(),
             };
-            crate::forms::answer(&core, f.id, &[a]).unwrap();
+            crate::forms::answer(&core, e.form_id.unwrap(), &[a]).unwrap();
         };
-        let completions = || {
-            bot_inputs(&core, &bot)
-                .iter()
-                .filter(|i| i.contains("its end-of-turn report"))
-                .count()
+        let turns = |n: usize| {
+            let core = core.clone();
+            async move {
+                eventually(|| {
+                    let ended: i64 = core
+                        .db
+                        .with(|c| {
+                            Ok(c.query_row(
+                                "SELECT COUNT(*) FROM task_reports WHERE task_id = ?1 AND kind = 'report'",
+                                [t.id],
+                                |r| r.get(0),
+                            )?)
+                        })
+                        .unwrap();
+                    ended as usize == n && status_is(&core, t.id, "done")
+                })
+                .await;
+            }
         };
 
+        // A decision in the end-of-turn report holds the branch.
         let e = open_cards(&core, &bot, 1).await.remove(0);
-        assert!(
-            e.body
-                .explanation
-                .starts_with("wrote a\n\nこのタスクは取り込みを止めて")
-                && e.body.decisions[0].options == ["取り込む", "まだ取り込まずブランチを残す"],
-            "{e:?}"
-        );
-        answer(1);
-        eventually(|| completions() == 1).await;
-        eventually(|| status_is(&core, t.id, "done")).await;
-        assert!(open().is_empty());
+        turns(1).await;
         assert_eq!(get(&core, t.id).unwrap().merge_state, "held");
-        assert_eq!(git(main, &["log", "--format=%s", "main"]), "init");
-        let told = thread::load_live(&core, t.thread_id)
-            .unwrap()
-            .1
-            .iter()
-            .map(thread::visible_text)
-            .any(|m| m.contains("[hold_merge] The user keeps your branch unmerged"));
-        assert!(told);
-
-        send_as(&core, t.id, "once more".into(), false).unwrap();
-        open_cards(&core, &bot, 1).await;
-        answer(0);
-        eventually(|| completions() == 2).await;
-        eventually(|| status_is(&core, t.id, "done")).await;
+        assert_eq!(log(), "init");
+        answer(&e);
+        turns(2).await;
         assert_eq!(get(&core, t.id).unwrap().merge_state, "merged");
-        assert_eq!(git(main, &["log", "--format=%s", "main"]), "a\ninit");
-        // The bot's turns: one for each report without a decision (the card with the merge question waits for
-        // its answer instead), and none for a card that waits.
-        let wakes = || -> Vec<String> {
-            bot_inputs(&core, &bot)
-                .into_iter()
-                .filter(|i| i.starts_with("<system-input>"))
-                .collect()
-        };
-        eventually(|| wakes().len() == 2).await;
-        let wakes = wakes();
-        assert!(
-            wakes.len() == 2 && wakes.iter().all(|w| w.contains("report card #")),
-            "{wakes:?}"
-        );
+        assert_eq!(log(), "a\ninit");
+
+        // A mid-turn decision without speculation holds it too, though the end-of-turn report decides nothing.
+        send_as(&core, t.id, "once more".into(), false).unwrap();
+        turns(3).await;
+        let e = open_cards(&core, &bot, 1).await.remove(0);
+        assert_eq!(e.kind, "ask");
+        assert_eq!(get(&core, t.id).unwrap().merge_state, "held");
+        assert_eq!(log(), "a\ninit");
+        answer(&e);
+        turns(4).await;
+        assert_eq!(get(&core, t.id).unwrap().merge_state, "merged");
+        assert_eq!(log(), "b\na\ninit");
     }
 
     /// A finished task whose row names a worktree that is gone (deleted by hand, 2026-12): `task_get`, the
@@ -3861,8 +3812,9 @@ done"#;
                 ScriptedLlm::tool_call(
                     "report",
                     "task_report",
-                    json!({"outcome": "held", "decisions": [], "hold_merge": true}),
+                    json!({"outcome": "held", "decisions": [{"id": "d", "question": "d?"}]}),
                 ),
+                ScriptedLlm::text(PASS),
                 ScriptedLlm::text("Reported."),
                 // Reopened: works in the worktree made again from the branch.
                 bash("c2", "echo two > b.txt && git add -A && git commit -qm two"),
@@ -3887,15 +3839,15 @@ done"#;
                 })
                 .unwrap();
         };
-        // Held: the card asks about the merge; once the user discards it, the worktree goes and the branch
-        // keeps the commit.
+        // Held for the card's decision; once the user discards it, the worktree goes and the branch keeps the
+        // commit.
         eventually(|| reports::queued_counts(&core).unwrap().get(&bot.id) == Some(&1)).await;
         eventually(|| status_is(&core, t.id, "done")).await;
         let held = reports::list(&core, Some(bot.id), 0).unwrap().remove(0);
-        assert_eq!(held.body.decisions[0].id, reports::HOLD_ID);
+        assert_eq!(held.body.decisions[0].id, "d");
         reports::dismiss(&core, None, held.id).unwrap();
         eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
-        eventually(|| llm.seen.lock().unwrap().len() == 4).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 5).await;
         assert!(!tree.exists());
         gone(&core);
 
@@ -3930,7 +3882,7 @@ done"#;
 
         gone(&core);
         send_as(&core, t.id, "also add b.txt".into(), false).unwrap();
-        eventually(|| llm.seen.lock().unwrap().len() == 8).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 9).await;
         eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
         assert_eq!(git(main, &["log", "--format=%s", "main"]), "two\none\ninit");
         assert!(!tree.exists());
@@ -4165,8 +4117,9 @@ done"#;
                 ScriptedLlm::tool_call(
                     "report",
                     "task_report",
-                    json!({"outcome": "try, do not merge yet", "decisions": [], "hold_merge": true}),
+                    json!({"outcome": "try", "decisions": [{"id": "d", "question": "d?"}]}),
                 ),
+                ScriptedLlm::text(PASS),
                 ScriptedLlm::text("Reported."),
                 // Reopened after the move.
                 ScriptedLlm::text("In beta"),
@@ -4188,9 +4141,9 @@ done"#;
         .await;
         assert!(!err, "{out}");
         eventually(|| bot_inputs(&core, &bot).len() == 1).await;
-        eventually(|| llm.seen.lock().unwrap().len() == 4).await;
-        // Held: the card asks about the merge. Once the user discards it, the worktree goes, and `task_get`
-        // reads the branch.
+        eventually(|| llm.seen.lock().unwrap().len() == 5).await;
+        // Held for the card's decision. Once the user discards it, the worktree goes, and `task_get` reads the
+        // branch.
         let held = reports::list(&core, Some(bot.id), 0).unwrap().remove(0);
         reports::dismiss(&core, None, held.id).unwrap();
         eventually(|| get(&core, 1).unwrap().worktree.is_none()).await;
@@ -4295,7 +4248,7 @@ done"#;
         // The held card, its discarding, then the completion report.
         eventually(|| bot_inputs(&core, &bot).len() == 3).await;
         let seen = llm.seen.lock().unwrap();
-        let system: String = seen[4].system.iter().map(|b| b.text.clone()).collect();
+        let system: String = seen[5].system.iter().map(|b| b.text.clone()).collect();
         assert!(
             system.contains(&format!(
                 "Your working directory is {}.",
@@ -4303,7 +4256,7 @@ done"#;
             )) && system.contains("a git worktree of project beta"),
             "{system}"
         );
-        let texts: Vec<String> = seen[4].messages.iter().map(thread::visible_text).collect();
+        let texts: Vec<String> = seen[5].messages.iter().map(thread::visible_text).collect();
         let moved = texts
             .iter()
             .find(|t| t.contains("[task_move]"))
@@ -4596,8 +4549,9 @@ done"#;
                 ScriptedLlm::tool_call(
                     "report",
                     "task_report",
-                    json!({"outcome": "not yet", "decisions": [], "hold_merge": true}),
+                    json!({"outcome": "not yet", "decisions": [{"id": "d", "question": "d?"}]}),
                 ),
+                ScriptedLlm::text(PASS),
                 ScriptedLlm::text("Reported."),
             ],
             200_000,
@@ -4610,7 +4564,7 @@ done"#;
         assert!(!err);
         let (_, err) = create_after(&core, &bot, "Both", json!([1, 2]), Some(alpha.id)).await;
         assert!(!err);
-        // Held: a card asks the user about the merge; what waits for the task is in its report.
+        // Held for the card's decision; what waits for the task is in its report.
         eventually(|| reports::queued_counts(&core).unwrap().get(&bot.id) == Some(&1)).await;
         let report = reports::list(&core, Some(bot.id), 0)
             .unwrap()

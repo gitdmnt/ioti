@@ -309,10 +309,10 @@ pub fn answer_summary(f: &Form) -> String {
 }
 
 /// Whether the user's answer to `q` departs from what the bot expected: another option than the
-/// recommendation, or anything in the free-text field. The harness's own merge decisions (`reports::HOLD_ID`,
-/// `reports::SCOPE_ID`) never count.
+/// recommendation, or anything in the free-text field. The harness's own decision about the scope
+/// (`reports::SCOPE_ID`) never counts.
 fn departs(q: &Question, a: &Answer) -> bool {
-    if [reports::HOLD_ID, reports::SCOPE_ID].contains(&q.id.as_str()) {
+    if q.id == reports::SCOPE_ID {
         return false;
     }
     !a.other.is_empty()
@@ -985,7 +985,7 @@ mod tests {
 
     /// Only answers off the recommendation (another option, the user's own words) ask the bot about a
     /// preference, with the question, options, recommendation, reason, answer and where it came from; the
-    /// harness's merge decisions never do.
+    /// harness's scope decision never does.
     #[test]
     fn preference_check_lists_only_answers_off_the_recommendation() {
         let q = |id: &str, recommended: Option<&str>, multi: bool| Question {
@@ -1016,13 +1016,11 @@ mod tests {
             questions: vec![
                 q("same", Some("a"), false),
                 q("free", None, false),
-                q(reports::HOLD_ID, Some("a"), false),
                 q(reports::SCOPE_ID, Some("a"), false),
             ],
             answers: vec![
                 a("same", &["a"], ""),
                 a("free", &["b"], ""),
-                a(reports::HOLD_ID, &["b"], "not yet"),
                 a(reports::SCOPE_ID, &["b"], ""),
             ],
             created_at: 0,
@@ -1033,7 +1031,7 @@ mod tests {
         assert_eq!(
             preference_check(&f, from, None),
             None,
-            "the recommendation, an option without one and the merge decisions"
+            "the recommendation, an option without one and the scope decision"
         );
 
         f.questions.extend([
