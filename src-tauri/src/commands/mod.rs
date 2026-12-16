@@ -98,6 +98,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             discord::discord_reconnect,
             tasks::tasks_list,
             tasks::task_get,
+            tasks::task_team,
             tasks::task_send,
             tasks::task_cancel,
             reports::reports_list,

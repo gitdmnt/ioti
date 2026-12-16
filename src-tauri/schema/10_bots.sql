@@ -76,18 +76,22 @@ CREATE TABLE IF NOT EXISTS task_deps (
   PRIMARY KEY (task_id, depends_on)
 );
 
--- The members of an arena (a task with members, `tasks/arena.rs`): throwaway participants beside the task's sub-agent,
--- each with its own conversation thread. Set at creation only; listed in rowid order.
-CREATE TABLE IF NOT EXISTS task_members (
+-- The team of a task (`tasks/team.rs`): members its sub-agent called with `team_message`, each with its own conversation
+-- thread. start: fork (from a copy of the sub-agent's conversation) | fresh. first_event: the first event of the member's
+-- own conversation (after the copy of a fork). Listed in rowid order.
+CREATE TABLE IF NOT EXISTS task_team (
   task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
-  view TEXT NOT NULL,                   -- the view the creating bot gave it
+  start TEXT NOT NULL CHECK (start IN ('fork','fresh')),
   role TEXT NOT NULL,                   -- model role (roles.rs)
   model TEXT NOT NULL,                  -- provider/id
   effort TEXT,
   thread_id INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  first_event INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
   PRIMARY KEY (task_id, name)
 );
+CREATE INDEX IF NOT EXISTS idx_task_team_thread ON task_team(thread_id);
 
 -- The report queue (reports.rs): reports of sub-agent tasks that carry decisions for the user, each shown as a report
 -- card with its answer form in the bot's main thread. kind: report (end of a turn, `task_report`) | ask (while

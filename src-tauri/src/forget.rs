@@ -28,11 +28,12 @@ mod skills;
 /// ?1 = bot id (NULL = all): the bot's own thread and the threads of its tasks.
 const THREAD_SCOPE: &str = "t.id NOT IN (SELECT thread_id FROM forget_jobs WHERE thread_id IS NOT NULL) \
      AND (?1 IS NULL OR t.bot_id = ?1)";
-/// What a thread `t` is, as the forget agent reads it: bot (a default conversation), channel, task, skill (a
-/// skill review's), or thread.
+/// What a thread `t` is, as the forget agent reads it: bot (a default conversation), channel, task, member (of a
+/// task's team, `tasks/team.rs`), skill (a skill review's), or thread.
 const THREAD_KIND: &str = "CASE WHEN EXISTS (SELECT 1 FROM bots WHERE thread_id = t.id) THEN 'bot' \
      WHEN t.platform IS NOT NULL THEN 'channel' \
      WHEN EXISTS (SELECT 1 FROM tasks WHERE thread_id = t.id) THEN 'task' \
+     WHEN EXISTS (SELECT 1 FROM task_team WHERE thread_id = t.id) THEN 'member' \
      WHEN EXISTS (SELECT 1 FROM skill_reviews WHERE thread_id = t.id) THEN 'skill' ELSE 'thread' END";
 /// Memories the bot sees: its own, those of the projects it leads, and the shared and the speakers' ones (every
 /// bot's, design-crate-split 5.3).
@@ -1119,7 +1120,8 @@ fn apply_tx(
                 let mut st = tx.prepare(
                     "SELECT id FROM threads WHERE id NOT IN (SELECT thread_id FROM forget_jobs WHERE thread_id IS NOT NULL) \
                      AND (?3 OR bot_id = ?1 OR (?2 IS NOT NULL AND \
-                     (id IN (SELECT thread_id FROM tasks WHERE project_id = ?2) \
+                     (id IN (SELECT thread_id FROM tasks WHERE project_id = ?2 UNION ALL \
+                      SELECT m.thread_id FROM task_team m JOIN tasks k ON k.id = m.task_id WHERE k.project_id = ?2) \
                       OR bot_id = (SELECT bot_id FROM projects WHERE id = ?2))))",
                 )?;
                 for t in st.query_map(params![mem_bot, mem_project, anywhere], |r| {
@@ -1155,9 +1157,11 @@ fn apply_tx(
                 id, field, text, ..
             } => {
                 let col = hook_column(field)?;
-                // Hooks are listed in the prompt of the project's tasks.
+                // Hooks are listed in the prompt of the project's tasks and of their members.
                 let mut st = tx.prepare(
-                    "SELECT thread_id FROM tasks WHERE project_id = (SELECT project_id FROM project_hooks WHERE id = ?1)",
+                    "SELECT k.thread_id FROM tasks k WHERE k.project_id = (SELECT project_id FROM project_hooks WHERE id = ?1) \
+                     UNION ALL SELECT m.thread_id FROM task_team m JOIN tasks k ON k.id = m.task_id \
+                     WHERE k.project_id = (SELECT project_id FROM project_hooks WHERE id = ?1)",
                 )?;
                 for t in st.query_map([id], |r| r.get::<_, i64>(0))? {
                     threads.insert(t?);
@@ -1176,13 +1180,14 @@ fn apply_tx(
                     &format!("UPDATE tasks SET {col} = ?2, updated_at = ?3 WHERE id = ?1"),
                     params![id, text, now],
                 )? as i64;
-                // ponytail: only the task's own thread is reset; the orchestrator sees titles via events, cleaned separately.
-                let thread: Option<i64> = tx
-                    .query_row("SELECT thread_id FROM tasks WHERE id = ?1", [id], |r| {
-                        r.get(0)
-                    })
-                    .optional()?;
-                threads.extend(thread);
+                // ponytail: only the task's own thread and its members' are reset; the orchestrator sees titles via
+                // events, cleaned separately.
+                let mut st = tx.prepare(
+                    "SELECT thread_id FROM tasks WHERE id = ?1 UNION ALL SELECT thread_id FROM task_team WHERE task_id = ?1",
+                )?;
+                for t in st.query_map([id], |r| r.get::<_, i64>(0))? {
+                    threads.insert(t?);
+                }
             }
             PlanItem::RewriteSpeakerName { id, text, .. } => {
                 // A name is in no prefix (speaker cards and marks are events, cleaned separately).
@@ -2637,6 +2642,12 @@ mod tests {
                      (2, ?2, 'Zebra other bot', 'test/m', 'zebra', 0, 0)",
                     params![t1, t2],
                 )?;
+                // A member of task 1's team: its prompt names the task too.
+                c.execute("INSERT INTO threads(bot_id, created_at) VALUES (1, 0)", [])?;
+                c.execute(
+                    "INSERT INTO task_team(task_id, name, start, role, model, thread_id, created_at) VALUES (1, 'm', 'fresh', 'default', 'test/m', ?1, 0)",
+                    [c.last_insert_rowid()],
+                )?;
                 Ok((t1, t2))
             })
             .unwrap();
@@ -2692,6 +2703,13 @@ mod tests {
         assert_eq!(
             count(&core, &format!("SELECT epoch FROM threads WHERE id = {t2}")),
             0
+        );
+        assert_eq!(
+            count(
+                &core,
+                "SELECT epoch FROM threads WHERE id = (SELECT thread_id FROM task_team)"
+            ),
+            1
         );
         assert_eq!(get(&core, job).unwrap().state, "done");
     }

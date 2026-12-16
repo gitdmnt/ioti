@@ -27,6 +27,24 @@ fn the_reviews_in_turn_column_is_dropped() {
     .unwrap();
 }
 
+/// The arenas' table goes; the team table is there instead.
+#[test]
+fn the_arena_members_table_is_dropped() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE task_members (task_id INTEGER NOT NULL, name TEXT NOT NULL, view TEXT NOT NULL, role TEXT NOT NULL,
+           model TEXT NOT NULL, effort TEXT, thread_id INTEGER NOT NULL, PRIMARY KEY (task_id, name));",
+    )
+    .unwrap();
+    let db = crate::testutil::db_init(conn).unwrap();
+    db.with(|c| {
+        assert!(!db::has_table(c, "task_members")?);
+        assert!(db::has_table(c, "task_team")?);
+        Ok(())
+    })
+    .unwrap();
+}
+
 /// A database as the app before M16 left it, with rows in every table the migration touches.
 fn m15_db() -> Connection {
     let conn = Connection::open_in_memory().unwrap();

@@ -145,6 +145,7 @@ fn tasks(c: &rusqlite::Connection, from: i64, to: i64, now: i64) -> anyhow::Resu
                 COALESCE(SUM(CASE WHEN r.id IS NOT NULL AND r.cost_known & 16 = 0 THEN 1 ELSE 0 END), 0)
          FROM tasks t JOIN bots b ON b.id = t.bot_id LEFT JOIN projects p ON p.id = t.project_id
            LEFT JOIN requests r ON r.thread_id = t.thread_id
+             OR r.thread_id IN (SELECT thread_id FROM task_team WHERE task_id = t.id)
          WHERE t.created_at < ?1 AND (t.finished_at IS NULL OR t.finished_at >= ?2)
          GROUP BY t.id",
     )?;

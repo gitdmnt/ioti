@@ -42,9 +42,8 @@ use ioti_core::agent::{self, Attribution, LoopParams, Tool, ToolCx};
 use ioti_core::slots::{Slots, TurnSlot};
 use ioti_core::{Core, CoreEvent, compaction, now_ms, prefix, thread};
 
-mod arena;
-pub use arena::MemberInput;
 pub(crate) mod speculate;
+pub mod team;
 
 const MAX_STEPS: usize = 200;
 const DEFAULT_CONCURRENCY: usize = 4;
@@ -104,9 +103,6 @@ pub struct Task {
     pub created_at: i64,
     pub updated_at: i64,
     pub finished_at: Option<i64>,
-    /// The arena's members (`arena.rs`); empty for a task without them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub members: Vec<arena::Member>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -136,9 +132,6 @@ pub struct TaskInput {
     /// Ids of the bot's tasks this one waits for (`task_start` begins it once they are done and merged).
     #[serde(default)]
     pub after: Vec<i64>,
-    /// Members that make the task an arena (`arena.rs`). Empty: an ordinary task.
-    #[serde(default)]
-    pub members: Vec<arena::MemberInput>,
     /// After a mid-work `report` with recommendations, the task goes on as if the user chose them
     /// (`speculate.rs`). Default true.
     #[serde(default)]
@@ -259,7 +252,6 @@ fn row(r: &Row) -> rusqlite::Result<Task> {
         created_at: r.get(9)?,
         updated_at: r.get(10)?,
         finished_at: r.get(11)?,
-        members: Vec::new(),
     })
 }
 
@@ -317,12 +309,11 @@ fn hydrate(core: &Core, c: &Connection, mut t: Task) -> anyhow::Result<Task> {
     if t.status == "working" {
         t.activity = lookup(core, t.id).and_then(|h| h.activity.lock().unwrap().clone());
     }
-    t.members = arena::members_in(c, t.id)?;
     // A turn whose wait has passed and that queues for a slot shows as queued, not as waiting for the limit.
     if is_active(&t.status) && t.status != "queued" {
         t.limit_wait = ioti_core::limits::get_in(c, t.thread_id)?;
-        // An arena's member speaks with the lead's slot: its wait is the task's.
-        for m in &t.members {
+        // A member works inside the lead's turn: its wait is the task's.
+        for m in &team::members_in(c, t.id)? {
             if t.limit_wait.is_none() {
                 t.limit_wait = ioti_core::limits::get_in(c, m.thread_id)?;
             }
@@ -347,10 +338,6 @@ pub fn create(core: &Arc<Core>, bot_id: i64, input: &TaskInput) -> anyhow::Resul
     let model = input.model.clone().unwrap_or(resolved.model);
     let effort = resolved.effort.map(roles::effort_name);
     check_chat_model(core, &model)?;
-    let members = arena::resolve(&bot, role, &input.members)?;
-    for m in &members {
-        check_chat_model(core, &m.model)?;
-    }
     if let Some(pid) = input.project_id {
         projects::get(core, pid)?;
     }
@@ -404,15 +391,10 @@ pub fn create(core: &Arc<Core>, bot_id: i64, input: &TaskInput) -> anyhow::Resul
                 params![id, a],
             )?;
         }
-        arena::insert(&tx, bot_id, id, &members, now)?;
         tx.commit()?;
         Ok((id, thread_id))
     })?;
     thread::append_input(core, thread_id, &user(instruction.clone()), "bot")?;
-    // Each member starts from the same instruction as the lead.
-    for m in arena::members(core, id)? {
-        thread::append_input(core, m.thread_id, &user(instruction.clone()), "bot")?;
-    }
     if waiting {
         // No turn, slot or worktree until `task_start`.
         emit(core, id, bot_id, "waiting");
@@ -1124,7 +1106,7 @@ struct Handle {
     human: AtomicBool,
     /// What `task_report` filed in the running turn (memory only: a restart makes the report step ask again).
     filed: Mutex<Option<reports::Body>>,
-    /// The running turn's slot, which an arena's members speak with (`arena.rs`). Weak: the turn owns it.
+    /// The running turn's slot, which its team's members work with (`team.rs`). Weak: the turn owns it.
     slot: Mutex<Weak<TurnSlot>>,
 }
 
@@ -1252,16 +1234,7 @@ async fn run_turn(
     for input in batch {
         match input {
             Input::Message { text, origin } => {
-                thread::append_input(core, thread_id, &user(text.clone()), origin)?;
-                // The members read it too, the next time they speak.
-                if !task.members.is_empty() {
-                    let from = if origin == "human" {
-                        arena::USER.to_owned()
-                    } else {
-                        bots::get(core, task.bot_id)?.name
-                    };
-                    arena::post(core, &task.members, &from, &text, None)?;
-                }
+                thread::append_input(core, thread_id, &user(text), origin)?;
                 h.human.store(origin == "human", Ordering::SeqCst);
                 messages = true;
             }
@@ -1350,16 +1323,7 @@ async fn run_turn(
     let (result, ran) = match prepared {
         Ok((mut ctx, mut params, needs_model)) => {
             if needs_model {
-                let (extra, vault) = tokio::select! {
-                    _ = cancel.cancelled() => (Vec::new(), None),
-                    extra = ioti_core::mcp_config::configured(core, task.bot_id, task.project_id) => extra,
-                };
-                if let Some(text) = vault {
-                    ctx.system
-                        .push(ioti_router::SystemBlock { text, cache: None });
-                }
-                ctx.tools.extend(agent::tool_defs(&extra));
-                params.tools.extend(extra);
+                with_mcp(core, &task, &cancel, &mut ctx, &mut params).await;
             }
             params.slot = Some(slot.clone());
             // ponytail: a turn that had already ended when the app restarted (`!needs_model`) is not
@@ -1513,20 +1477,21 @@ async fn run_turn(
 
 /// Sub-agent prefix: whom it works for and how to report, USER.md (the report card is written for the user),
 /// the owner's role, and the epoch's summary. No SOUL.md: that is the bot's own. With `member`, the prefix of
-/// that member of the arena (`arena::member_intro`), in its thread and without the owner's role.
+/// that member of the task's team (`team::member_intro`), in its thread and without the owner's role; a fork's
+/// first epoch has the copy of the lead's instead (`team::join`).
 fn task_prefix(
     core: &Core,
     bot: &bots::Bot,
     task: &Task,
     cwd: &std::path::Path,
-    member: Option<&arena::Member>,
+    member: Option<&team::Member>,
 ) -> anyhow::Result<prefix::Prefix> {
     let thread_id = member.map_or(task.thread_id, |m| m.thread_id);
     prefix::frozen(core, thread_id, || {
         let (summary, _) = thread::load_live(core, thread_id)?;
         let name = &bot.name;
         let mut s = match member {
-            Some(m) => arena::member_intro(bot, task, m, cwd),
+            Some(m) => team::member_intro(bot, task, m, cwd),
             None => format!(
                 "You are a sub-agent of {name}, working on task #{} \"{}\". {name} delegated this task to you; \
              work only on it. Your working directory is {}.\n\
@@ -1554,10 +1519,6 @@ fn task_prefix(
                 cwd.display()
             ),
         };
-        if member.is_none() && !task.members.is_empty() {
-            s.push_str("\n\n");
-            s.push_str(&arena::lead_section(bot, task));
-        }
         if let Some(pid) = task.project_id {
             s.push_str("\n\n");
             s.push_str(&project_rules(core, task, &projects::get(core, pid)?));
@@ -1645,14 +1606,16 @@ fn project_rules(core: &Core, task: &Task, p: &projects::Project) -> String {
     s
 }
 
-/// Context, loop params and whether the history needs a model turn. With `member`, those of that member of
-/// the arena (`arena::speak`): its thread, model and prefix, the same tools but the report ones; the lead of
-/// an arena gets `arena_say`.
+/// Context, loop params and whether the history needs a model turn. With `member`, those of that member of the
+/// task's team (`team::speak`): its thread, model and prefix, and the lead's tool definitions, but the report tools
+/// and `team_message` refuse to run (`team::Refused`). A fork shares the lead's session id, which some providers
+/// route their prompt cache by (OpenAI's `prompt_cache_key`), but on the Antigravity CLI, where it names a
+/// running process with its own transcript.
 fn prepare(
     core: &Arc<Core>,
     task: &Task,
     cancel: &CancellationToken,
-    member: Option<&arena::Member>,
+    member: Option<&team::Member>,
 ) -> anyhow::Result<(Context, LoopParams, bool)> {
     let bot = bots::get(core, task.bot_id)?;
     let (thread_id, model_id, effort) = match member {
@@ -1694,14 +1657,18 @@ fn prepare(
     let prefix = task_prefix(core, &bot, task, &cwd, member)?;
     let (_, mut messages) = thread::load_live(core, thread_id)?;
     let mut tools = task_tools(core, &bot, thread_id, task.id, task.project_id);
+    tools.push(Arc::new(team::TeamMessage {
+        core: core.clone(),
+        task_id: task.id,
+    }));
     if member.is_some() {
-        // Only the lead reports.
-        tools.retain(|t| !arena::LEAD_ONLY.contains(&t.def().name.as_str()));
-    } else if !task.members.is_empty() {
-        tools.push(Arc::new(arena::Say {
-            core: core.clone(),
-            task_id: task.id,
-        }));
+        // Only the lead reports and calls members.
+        for t in tools.iter_mut() {
+            let def = t.def();
+            if team::LEAD_ONLY.contains(&def.name.as_str()) {
+                *t = Arc::new(team::Refused(def));
+            }
+        }
     }
     if let (Some(p), Some(_)) = (&project, &task.worktree) {
         // The task's `bash` refuses commands that name the main checkout (design 5.3).
@@ -1719,6 +1686,10 @@ fn prepare(
     if needs_model {
         ioti_core::turns::tell_skills(core, thread_id, skill_view(task), &mut messages);
     }
+    let session = match member {
+        Some(m) if m.start == "fork" && model.provider != "antigravity-cli" => task.thread_id,
+        _ => thread_id,
+    };
     let ctx = Context {
         system: prefix.blocks,
         messages,
@@ -1729,7 +1700,7 @@ fn prepare(
         model,
         tools,
         opts: StreamOptions {
-            session_id: Some(format!("thread-{thread_id}")),
+            session_id: Some(format!("thread-{session}")),
             message_cache: Some(ioti_router::CacheTtl::Short),
             reasoning: effort.as_deref().and_then(roles::parse_effort),
             ..Default::default()
@@ -1743,7 +1714,7 @@ fn prepare(
             model: None,
         },
         attribution: Attribution {
-            thread_kind: if member.is_some() { "arena" } else { "task" }.into(),
+            thread_kind: if member.is_some() { "member" } else { "task" }.into(),
             scope: Some(
                 task.project_id
                     .map_or(crate::bots::scope(task.bot_id), crate::projects::scope),
@@ -1752,6 +1723,27 @@ fn prepare(
         slot: None,
     };
     Ok((ctx, params, needs_model))
+}
+
+/// Adds the MCP servers' tools configured for the task's bot and project, and the vault's text to the system
+/// prompt. The lead and its members add the same, so a fork's requests start like the lead's.
+async fn with_mcp(
+    core: &Arc<Core>,
+    task: &Task,
+    cancel: &CancellationToken,
+    ctx: &mut Context,
+    params: &mut LoopParams,
+) {
+    let (extra, vault) = tokio::select! {
+        _ = cancel.cancelled() => (Vec::new(), None),
+        extra = ioti_core::mcp_config::configured(core, task.bot_id, task.project_id) => extra,
+    };
+    if let Some(text) = vault {
+        ctx.system
+            .push(ioti_router::SystemBlock { text, cache: None });
+    }
+    ctx.tools.extend(agent::tool_defs(&extra));
+    params.tools.extend(extra);
 }
 
 /// Coding tools from the tool registry (filtered by `bot.tools` when non-empty), `memory_search`, `memory_get`,
@@ -1807,7 +1799,7 @@ fn set_turn_status(
 }
 
 /// Mirrors the turn's stream into the status: `thinking` per request, `working` (+ activity) while tools run.
-/// The usage limit waits of an arena's members are the task's too.
+/// The usage limit waits of the team's members are the task's too.
 fn watch_status(
     core: &Arc<Core>,
     h: &Arc<Handle>,
@@ -1815,7 +1807,7 @@ fn watch_status(
     cancel: &CancellationToken,
 ) -> tokio::task::JoinHandle<()> {
     let thread = task.thread_id;
-    let members: Vec<i64> = task.members.iter().map(|m| m.thread_id).collect();
+    let task_id = task.id;
     let mut rx = core.events.subscribe();
     let (core, h, cancel) = (core.clone(), h.clone(), cancel.clone());
     core.clone().spawn(async move {
@@ -1824,7 +1816,9 @@ fn watch_status(
                 Ok(CoreEvent::Stream { thread_id, event }) if thread_id == thread => event,
                 // The task screen and tray re-read the task for its `limit_wait`.
                 Ok(CoreEvent::LimitWait { thread_id, .. })
-                    if thread_id == thread || members.contains(&thread_id) =>
+                    if thread_id == thread
+                        || team::members(&core, task_id)
+                            .is_ok_and(|t| t.iter().any(|m| m.thread_id == thread_id)) =>
                 {
                     if !cancel.is_cancelled() {
                         let status = status(&core, h.id).unwrap_or_default();
@@ -2901,6 +2895,7 @@ done"#;
                 "skill",
                 "task_progress",
                 "task_report",
+                "team_message",
                 "web_fetch",
                 "web_search",
                 "write"

@@ -93,6 +93,9 @@ fn before(conn: &Connection) -> anyhow::Result<()> {
 fn migrate(conn: &Connection) -> anyhow::Result<()> {
     m16_copy(conn)?;
     drop_draft_reports(conn)?;
+    // Arenas (tasks with members set at creation) were removed for the team a task calls (`tasks/team.rs`); none
+    // was ever made.
+    conn.execute_batch("DROP TABLE IF EXISTS task_members")?;
     // The first SK-P1 marked reviews that might write a task's worktree; nothing writes one now.
     if has_column(conn, "skill_reviews", "in_turn")? {
         conn.execute_batch("ALTER TABLE skill_reviews DROP COLUMN in_turn")?;

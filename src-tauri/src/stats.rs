@@ -344,13 +344,14 @@ pub fn breakdown_series(
 }
 
 /// Which comparison row a request belongs to over requests alias `r` and threads alias `th`: `project`
-/// (recorded with a project), `unassigned` (a task thread or an arena member's without one) or `bot` (the bots' own work:
+/// (recorded with a project), `unassigned` (a task thread or a team member's without one) or `bot` (the bots' own work:
 /// conversation, memory passes, compaction of a bot thread, images outside a task, forget).
 const PROJECT_GROUP_SQL: &str = concat!(
     "CASE WHEN ",
     req_project!(),
     " IS NOT NULL THEN 'project'
-    WHEN r.thread_kind IN ('task', 'arena') OR th.id IN (SELECT thread_id FROM tasks) THEN 'unassigned' ELSE 'bot' END"
+    WHEN r.thread_kind IN ('task', 'member') OR th.id IN (SELECT thread_id FROM tasks UNION ALL SELECT thread_id FROM task_team)
+    THEN 'unassigned' ELSE 'bot' END"
 );
 
 /// Whether a request ran on a task thread (its turns and compactions).
@@ -513,7 +514,8 @@ pub struct LeaderboardRow {
 }
 
 /// Outcomes of finished tasks per model and effort, most tasks first. The time range applies to when the task
-/// finished; `thread_kind` does not apply. Usage is everything the task's thread ever requested, joined by thread.
+/// finished; `thread_kind` does not apply. Usage is everything the task's thread and its team members' threads ever
+/// requested.
 // ponytail: deleted tasks drop out (the row is the only place that holds the outcome). Keeping them needs an
 // outcome table in stats written at each finish.
 pub fn leaderboard(core: &Core, f: &Filter) -> anyhow::Result<Vec<LeaderboardRow>> {
@@ -546,17 +548,18 @@ pub fn leaderboard(core: &Core, f: &Filter) -> anyhow::Result<Vec<LeaderboardRow
         );
     }
     let sql = format!(
-        "WITH u AS (SELECT thread_id, COUNT(*) AS n,
+        "WITH tt AS (SELECT thread_id, id AS task_id FROM tasks UNION ALL SELECT thread_id, task_id FROM task_team),
+              u AS (SELECT tt.task_id, COUNT(*) AS n,
                            SUM(input_tokens + cache_read_tokens + cache_write_tokens) AS i,
                            SUM(output_tokens) AS o, SUM(CASE WHEN cost_known & 16 != 0 THEN cost_total END) AS c,
                            COUNT(*) != SUM((cost_known & 16) != 0) AS unk
-                    FROM requests WHERE thread_id IS NOT NULL GROUP BY thread_id)
+                    FROM requests r JOIN tt ON tt.thread_id = r.thread_id GROUP BY tt.task_id)
          SELECT t.model, t.effort, COUNT(*), SUM(t.status = 'done'), SUM(t.status = 'failed'),
                 SUM(t.status = 'cancelled'),
                 AVG(CASE WHEN t.started_at IS NOT NULL AND t.finished_at IS NOT NULL
                          THEN t.finished_at - t.started_at END),
-                COUNT(u.thread_id), AVG(u.n), AVG(u.i), AVG(u.o), AVG(u.c), COALESCE(SUM(u.unk), 0)
-         FROM tasks t LEFT JOIN u ON u.thread_id = t.thread_id
+                COUNT(u.task_id), AVG(u.n), AVG(u.i), AVG(u.o), AVG(u.c), COALESCE(SUM(u.unk), 0)
+         FROM tasks t LEFT JOIN u ON u.task_id = t.id
          WHERE {w} GROUP BY t.model, t.effort ORDER BY COUNT(*) DESC, t.model, t.effort"
     );
     query(core, &sql, p, |r| {
@@ -1586,14 +1589,16 @@ mod tests {
                 c.execute_batch(
                     "INSERT INTO bots(id, name, model, created_at) VALUES (1, 'b', 'anthropic/claude', 0);
                      INSERT INTO threads(id, bot_id, created_at) VALUES
-                       (11, 1, 0), (12, 1, 0), (13, 1, 0), (14, 1, 0), (15, 1, 0);
+                       (11, 1, 0), (12, 1, 0), (13, 1, 0), (14, 1, 0), (15, 1, 0), (16, 1, 0);
                      INSERT INTO tasks(id, bot_id, thread_id, title, model, role, effort, status, created_at,
                                        updated_at, started_at, finished_at) VALUES
                        (1, 1, 11, 't', 'anthropic/claude', 'smol', 'high', 'done', 0, 0, 1000, 4000),
                        (2, 1, 12, 't', 'anthropic/claude', 'default', 'high', 'failed', 0, 0, NULL, 5000),
                        (3, 1, 13, 't', 'anthropic/claude', NULL, NULL, 'cancelled', 0, 0, NULL, 6000),
                        (4, 1, 14, 't', 'anthropic/claude', NULL, 'high', 'working', 0, 0, 1000, NULL),
-                       (5, 1, 15, 't', 'openai/gpt', NULL, 'low', 'done', 0, 0, 1000, 1100);",
+                       (5, 1, 15, 't', 'openai/gpt', NULL, 'low', 'done', 0, 0, 1000, 1100);
+                     INSERT INTO task_team(task_id, name, start, role, model, thread_id, created_at) VALUES
+                       (1, 'm', 'fresh', 'default', 'anthropic/claude', 16, 0);",
                 )?;
                 Ok(())
             })
@@ -1607,9 +1612,10 @@ mod tests {
             &m,
             &h,
         );
+        // A request of a member of task 1's team is the task's.
         record(
             &core,
-            Some(11),
+            Some(16),
             &assistant(200, 30, 0, 0, StopReason::Stop),
             &m,
             &h,

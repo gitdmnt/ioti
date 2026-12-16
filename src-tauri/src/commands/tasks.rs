@@ -20,6 +20,12 @@ pub fn task_get(state: State<'_, AppState>, id: i64) -> Res<Task> {
     Ok(tasks::get(&state.core, id)?)
 }
 
+/// The members the task's sub-agent called, with what it wrote to each and the replies.
+#[tauri::command]
+pub fn task_team(state: State<'_, AppState>, id: i64) -> Res<Vec<tasks::team::MemberView>> {
+    Ok(tasks::team::team(&state.core, id)?)
+}
+
 /// Async so `tasks::send` runs inside the tokio runtime (it may spawn the task's runner).
 #[tauri::command]
 pub async fn task_send(state: State<'_, AppState>, id: i64, text: String) -> Res<()> {
