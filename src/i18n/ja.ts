@@ -514,9 +514,17 @@ export const ja: Messages = {
     limitRetry: (at) => `制限待ち（${at} に再試行）`,
     limitWaitTitle: (what, left) => `${what} の上限に到達。${left}後に自動で再開します`,
   },
-  arena: {
+  team: {
+    tab: "チーム",
+    work: "作業",
     lead: "まとめ役",
-    speaking: "メンバーが発言中…",
+    fork: "会話を引き継ぎ",
+    fresh: "白紙から",
+    startTitle: "始め方",
+    exchanges: (n) => `${n} 往復`,
+    working: "作業中",
+    noReply: "返事なし",
+    files: "読むファイル:",
   },
   queue: {
     waiting: "判断待ち",

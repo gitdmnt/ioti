@@ -7,6 +7,7 @@ import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
 import { DevServerPanel, useDevServers } from "./DevServers";
 import { FormPanel, lastFormDone, useOpenFormRequest, useOpenForms } from "./Forms";
 import { QueueRows, useOpenEntries } from "./Queue";
+import { TeamList } from "./Team";
 import { Composer, ThreadLog } from "./Transcript";
 
 const STATUS_ICON: Record<TaskStatus, string> = {
@@ -190,12 +191,14 @@ export function BotTasks({ bot, onOpen }: { bot: Bot; onOpen: (taskId: number) =
 /** One sub-agent task: its instruction, live work thread, and a composer to instruct it directly. */
 export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number; bots: Bot[]; projects: Project[]; onOpenBot: (botId: number) => void }) {
   const task = useAsync(() => api.taskGet(taskId), [taskId]);
-  // An arena: the thread shown, the lead's (null) or a member's.
-  const [seat, setSeat] = useState<number | null>(null);
+  const team = useAsync(() => api.taskTeam(taskId), [taskId]);
+  const [tab, setTab] = useState<"work" | "team">("work");
   const ui = useUi();
   const now = useNow();
   useCoreEvent((e) => {
     if (e.type === "task_changed" && e.task_id === taskId) task.reload();
+    if (e.type === "task_changed" && e.task_id === taskId) team.reload();
+    if (e.type === "thread_changed" && (e.thread_id === task.data?.thread_id || team.data?.some((m) => m.thread_id === e.thread_id))) team.reload();
   });
 
   if (task.error) return <div className="page error">{task.error}</div>;
@@ -204,8 +207,7 @@ export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number
   const bot = bots.find((b) => b.id === tk.bot_id);
   const project = projects.find((p) => p.id === tk.project_id);
   const active = isTaskActive(tk.status);
-  const members = tk.members ?? [];
-  const member = members.find((m) => m.thread_id === seat);
+  const members = team.data ?? [];
 
   return (
     <div className="task-view">
@@ -239,32 +241,25 @@ export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number
         <div className="pre">{tk.instruction}</div>
       </details>
       {members.length > 0 && (
-        <div className="tabs pad-x arena-seats" role="tablist">
-          <button role="tab" aria-selected={!member} onClick={() => setSeat(null)}><Avatar avatar="" name={t.arena.lead} size={18} /> {t.arena.lead}</button>
-          {members.map((m) => (
-            <button key={m.thread_id} role="tab" aria-selected={member === m} onClick={() => setSeat(m.thread_id)} title={m.view}>
-              <Avatar avatar="" name={m.name} size={18} /> {m.name}
-            </button>
-          ))}
-          {member && (
-            <>
-              <span className="tag" title={t.task.modelRole}><Icon name="user-gear" /> {member.role}</span>
-              <span className="tag" title={t.task.model}>{member.model}</span>
-              <span className="muted small ellipsis" title={member.view}>{member.view}</span>
-            </>
-          )}
+        <div className="tabs pad-x team-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === "work"} onClick={() => setTab("work")}>{t.team.work}</button>
+          <button role="tab" aria-selected={tab === "team"} onClick={() => setTab("team")}>{t.team.tab} <span className="muted">{members.length}</span></button>
         </div>
       )}
-      <div className="chat">
-        <ThreadLog threadId={member?.thread_id ?? tk.thread_id} />
-        <Composer
-          key={tk.id}
-          draft={{ task: tk.id }}
-          placeholder={active ? t.task.instructActive : t.task.instructDone}
-          onSend={(text) => attempt(() => api.taskSend(tk.id, text), ui.error)}
-          slash={() => api.slashCommands(tk.bot_id, tk.id)}
-        />
-      </div>
+      {tab === "team" && members.length > 0 ? (
+        <div className="chat-log doc team-log"><TeamList team={members} /></div>
+      ) : (
+        <div className="chat">
+          <ThreadLog threadId={tk.thread_id} />
+          <Composer
+            key={tk.id}
+            draft={{ task: tk.id }}
+            placeholder={active ? t.task.instructActive : t.task.instructDone}
+            onSend={(text) => attempt(() => api.taskSend(tk.id, text), ui.error)}
+            slash={() => api.slashCommands(tk.bot_id, tk.id)}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -521,9 +521,17 @@ export const en = {
     limitRetry: (at: string) => `Waiting for limit (next try ${at})`,
     limitWaitTitle: (what: string, left: string) => `${what} limit reached: resumes by itself in ${left}`,
   },
-  arena: {
+  team: {
+    tab: "Team",
+    work: "Work",
     lead: "lead",
-    speaking: "Members are speaking…",
+    fork: "from the lead's conversation",
+    fresh: "fresh",
+    startTitle: "How it started",
+    exchanges: (n: number) => `${n} exchange${n === 1 ? "" : "s"}`,
+    working: "Working",
+    noReply: "No reply",
+    files: "Files to read:",
   },
   queue: {
     waiting: "Awaiting you",

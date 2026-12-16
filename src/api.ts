@@ -174,11 +174,13 @@ export interface Task {
   /** The turn waits for a usage limit to reset and then resumes by itself (active tasks only). */
   limit_wait: LimitWait | null;
   created_at: number; updated_at: number; finished_at: number | null;
-  /** An arena's members (`tasks/arena.rs`); absent for a task without them. */
-  members?: TaskMember[];
 }
-/** A member of an arena: a participant made for that task only, with its own conversation (`thread_id`). */
-export interface TaskMember { name: string; view: string; role: string; model: string; effort: string | null; thread_id: number }
+/** A member the task's sub-agent called (`tasks/team.rs`), with its own conversation (`thread_id`): started from a copy
+ * of the sub-agent's (`fork`) or empty (`fresh`). */
+export interface TeamMember { name: string; start: "fork" | "fresh"; role: string; model: string; effort: string | null; thread_id: number; created_at: number; exchanges: TeamExchange[] }
+/** A message of the sub-agent to a member and the member's reply: null while it works (`running`) or when its turn
+ * ended without one (`error` says why, when known). */
+export interface TeamExchange { text: string; files: string[]; reply: string | null; error: string | null; running: boolean; at: number }
 /** A turn refused by a subscription window: it sends the request again at `until` (unix ms). `resets_at` null =
  * the reset is unknown, so it retries every 10 minutes. */
 export interface LimitWait {
@@ -441,6 +443,7 @@ export const api = {
   tasksList: (botId: number | null, includeFinished: boolean) => invoke<Task[]>("tasks_list", { botId, includeFinished }),
   taskGet: (id: number) => invoke<Task>("task_get", { id }),
   taskSend: (id: number, text: string) => invoke<void>("task_send", { id, text }),
+  taskTeam: (id: number) => invoke<TeamMember[]>("task_team", { id }),
   taskCancel: (id: number) => invoke<void>("task_cancel", { id }),
   reportsList: (botId: number | null, closed: number) => invoke<QueueEntry[]>("reports_list", { botId, closed }),
   /** One report, any status (a report card reads it). */
