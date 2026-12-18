@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>解説: Frontend client、Command server、Worker の 3 層への分離</title>
+<style>
+:root{
+  --bg:#FFFFFF; --panel:#F5F7FA; --line:#DDE3EA; --text:#1F2933; --sub:#5B6775;
+  --accent:#2F7CF6; --accent-bg:#EAF2FF;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.65 -apple-system,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:28px 24px 64px}
+h1{font-size:23px;line-height:1.4;margin:0 0 8px}
+h2{font-size:18px;margin:40px 0 10px;padding-top:6px}
+h3{font-size:15px;margin:22px 0 8px}
+p{margin:6px 0}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+code{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:0 4px}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;overflow-x:auto;line-height:1.55;margin:8px 0}
+pre code{background:none;border:0;padding:0}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.lead{color:var(--text);margin:0}
+.meta{color:var(--sub);font-size:12.5px;margin-top:6px}
+nav.toc{margin:16px 0 0;padding:8px 12px;background:var(--panel);border:1px solid var(--line);border-radius:6px;font-size:13px;line-height:1.9}
+nav.toc a{margin-right:14px;white-space:nowrap}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.card{border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+.card h3{margin:0 0 4px;font-size:15px}
+.card ul{margin:0;padding-left:18px}
+.card.fe{background:#EEF7FE;border-color:#86BDE8}
+.card.cs{background:#F5F1FD;border-color:#A890E0}
+.card.wk{background:#EDF8F1;border-color:#74C397}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 12px;margin:10px 0;font-size:13.5px}
+.key{background:var(--accent-bg);border:1px solid #B9D3FB;border-radius:6px;padding:8px 12px;margin:10px 0;font-size:13.5px}
+table{border-collapse:collapse;width:100%;margin:8px 0;font-size:13px;line-height:1.5}
+th,td{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
+th{background:var(--panel);font-weight:600;white-space:nowrap}
+tr.pick td{background:var(--accent-bg);font-weight:600}
+figure{margin:10px 0 4px}
+figure svg{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:6px;background:#FFFFFF}
+figcaption{color:var(--sub);font-size:12.5px;margin-top:6px}
+svg text{font-family:inherit;fill:#1F2933}
+svg .sub{fill:#5B6775}
+svg .b{font-weight:600}
+svg .fe{fill:#E6F3FD;stroke:#86BDE8}
+svg .cs{fill:#F0EBFC;stroke:#A890E0}
+svg .wk{fill:#E5F6EC;stroke:#74C397}
+svg .db{fill:#FFF6D6;stroke:#E2BC48}
+svg .ex{fill:#EEF2F6;stroke:#A9B5C2}
+svg .wh{fill:#FFFFFF;stroke:#C5CFDA}
+svg .whcs{fill:#FFFFFF;stroke:#A890E0}
+svg .whwk{fill:#FFFFFF;stroke:#74C397}
+svg .dec{fill:#EAF2FF;stroke:#2F7CF6}
+svg .pnl{fill:#F5F7FA;stroke:#DDE3EA}
+svg .down{fill:#EEF1F4;stroke:none}
+svg .ln{stroke:#6B7785;stroke-width:1.4;fill:none}
+svg .ln2{stroke:#6B7785;stroke-width:1.4;fill:none;stroke-dasharray:5 4}
+svg .ln3{stroke:#8A96A3;stroke-width:1.4;fill:none;stroke-dasharray:2 3}
+svg .life{stroke:#B7C1CC;stroke-width:1;stroke-dasharray:4 4}
+svg .loop{fill:none;stroke:#A9B5C2;stroke-dasharray:6 4}
+.tabs{display:none;gap:6px;margin:8px 0 10px}
+.js .tabs{display:flex}
+.tabs button{font:inherit;font-size:13.5px;padding:5px 14px;border:1px solid var(--line);border-radius:6px;background:#FFFFFF;color:var(--text);cursor:pointer}
+.tabs button[aria-selected="true"]{background:var(--accent-bg);border-color:var(--accent);color:var(--accent);font-weight:600}
+.pane{border:1px solid var(--line);border-radius:6px;padding:4px 14px 10px;margin:0 0 10px}
+.pane h3{margin-top:12px}
+.pane ul{margin:4px 0;padding-left:20px}
+details{border:1px solid var(--line);border-radius:6px;margin:8px 0;padding:0 12px}
+details[open]{padding-bottom:8px}
+summary{cursor:pointer;padding:8px 0;font-weight:600}
+ol,ul{margin:4px 0;padding-left:22px}
+li{margin:2px 0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.two>div{min-width:0}
+table.nw td:first-child{white-space:nowrap}
+.pane figure svg{border:0}
+@media (max-width:820px){.cols,.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+
+<h1>解説: Frontend client、Command server、Worker の 3 層への分離 (Mac 単体)</h1>
+<p class="lead">タスクの 1 ターンを Worker という別プロセスで動かし、Command server (以下 CS) が落ちてもターンが最後まで走るようにする設計の解説である。
+Worker は harness.db を開かず、書くべき内容を手元の送信待ちキューにためて CS へ送る。
+CS が壊れたときは、同じ実行ファイルを <code>--standalone</code> で起動し、いまと同じ 1 プロセスの形で harness.db を直接開いて復旧の作業をする。</p>
+<p class="meta">本文: <code>docs/design-worker-separation.md</code> (task #957)。読んだコードの版: my-harness <code>main</code> c1cb9d2、ioti-core 4762d8b。コードは変えていない。</p>
+
+<nav class="toc">
+<a href="#layers">3 層の概要</a>
+<a href="#terms">言葉</a>
+<a href="#arch">全体構成</a>
+<a href="#roles">役割分担</a>
+<a href="#worker">Worker の中</a>
+<a href="#store">Store の境界</a>
+<a href="#normal">通常時の流れ</a>
+<a href="#csdown">CS が落ちたとき</a>
+<a href="#wkdown">Worker が落ちたとき、割り込み、取り消し</a>
+<a href="#db">DB と排他</a>
+<a href="#startup">起動したときの順序</a>
+<a href="#recovery">障害復旧とスタンドアローン復旧モード</a>
+<a href="#steps">段階的移行</a>
+<a href="#tests">テスト</a>
+<a href="#options">案の比較</a>
+<a href="#risks">未確定の点とリスク</a>
+</nav>
+
+<h2 id="layers">3 層の概要</h2>
+<div class="cols">
+  <div class="card fe">
+    <h3>Frontend client</h3>
+    <ul>
+      <li>画面 (Tauri の webview)</li>
+      <li>OS 通知、Dock バッジ、トレイ、ディープリンク、窓</li>
+      <li>ステップ 3 からは <code>src/api.ts</code> が HTTP と WebSocket で CS を呼ぶ</li>
+      <li>落ちても、タスクと Discord は止まらない (ステップ 3)</li>
+    </ul>
+  </div>
+  <div class="card cs">
+    <h3>Command server (CS)</h3>
+    <ul>
+      <li>普段の DB の持ち主 (スキーマを当て、harness.db に書く)</li>
+      <li>タスクのキュー、同時実行の枠、状態、割り込み、取り消し。状態は Worker の <code>live</code> から CS が書く</li>
+      <li>ターンの準備 (worktree、プレフィックスの固定、履歴)</li>
+      <li>認証情報の保管、OAuth の更新、配布</li>
+      <li>Discord と画面の中継、報告カード</li>
+      <li>チャットのターン (当面は CS に残す)</li>
+    </ul>
+  </div>
+  <div class="card wk">
+    <h3>Worker</h3>
+    <ul>
+      <li>1 ターンに 1 プロセス (<code>ioti worker</code>)</li>
+      <li>LLM 通信とエージェントループ</li>
+      <li>ツールの実行 (bash、read、edit、MCP など)</li>
+      <li>報告の催促、スキルの見直し、git の統合、圧縮</li>
+      <li>harness.db は開かない。書く内容は送信待ちキュー (<code>outbox.db</code>) から CS へ送る</li>
+    </ul>
+  </div>
+</div>
+<div class="key">決まっている方針: LLM 通信とエージェントループは Worker が持ち、LLM 通信だけを中継するプロキシは置かない。タスクは <code>task_create</code> を単位に Worker へ逃がす。DB は単一の SQLite (harness.db、WAL) を正本にし、分散 DB は使わない。CS が壊れたら同じコードベースのスタンドアローン復旧モードで直接開く。チャットは Worker に乗せず、当面は CS に残す (方針 1 の例外)。</div>
+
+<h3 id="terms">言葉</h3>
+<table class="nw">
+<tr><th>言葉</th><th>意味</th></tr>
+<tr><td>DB の持ち主</td><td>スキーマを当て、harness.db に書くプロセス (shim が <code>command_waits</code> に書く 1 行は除く)。CS とスタンドアローン復旧モードのどちらか一つだけがなれる</td></tr>
+<tr><td>Command server (CS)</td><td>普段の DB の持ち主。タスクのキュー、状態、認証情報の保管と配布、Discord と画面との中継を持つ</td></tr>
+<tr><td>割り当て</td><td>CS が Worker に渡す 1 ターン分の実行の単位。DB では <code>task_leases</code> の 1 行</td></tr>
+<tr><td>送信待ちキュー</td><td>Worker が DB に書くべき内容を先に手元のファイル (<code>outbox.db</code>) へ書き、CS が受け取ったと返すまで残しておく仕組み</td></tr>
+<tr><td>オンラインの問い合わせ</td><td>Worker が実行中に CS へ尋ねて答えを待つ呼び出し (memory_search など)。CS が落ちているときは失敗する</td></tr>
+<tr><td>スタンドアローン復旧モード</td><td>同じ実行ファイルを 1 プロセスで起動し、harness.db を直接開いてタスクもプロセスの中で動かす形。いまのアプリの形そのもの</td></tr>
+</table>
+
+<h2 id="arch">全体構成</h2>
+<figure>
+<svg viewBox="0 0 1060 470" role="img" aria-label="全体構成図">
+  <defs>
+    <marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker>
+  </defs>
+  <!-- Frontend client -->
+  <rect class="fe" x="20" y="40" width="200" height="190" rx="6"/>
+  <text x="34" y="66" font-size="15" class="b">Frontend client</text>
+  <text x="34" y="94" font-size="12.5">画面 (Tauri の webview)</text>
+  <text x="34" y="118" font-size="12.5">OS 通知と Dock バッジ</text>
+  <text x="34" y="142" font-size="12.5">トレイとディープリンク</text>
+  <text x="34" y="166" font-size="12.5">src/api.ts が CS を呼ぶ</text>
+  <text x="34" y="204" font-size="11.5" class="sub">ステップ 2 までは CS と</text>
+  <text x="34" y="220" font-size="11.5" class="sub">同じプロセス</text>
+  <!-- FE to CS -->
+  <line class="ln" x1="222" y1="118" x2="288" y2="118" marker-start="url(#m1)" marker-end="url(#m1)"/>
+  <text x="255" y="100" font-size="11" text-anchor="middle">HTTP</text>
+  <text x="255" y="138" font-size="10.5" text-anchor="middle">WebSocket</text>
+
+  <!-- Command server -->
+  <rect class="cs" x="290" y="30" width="310" height="300" rx="6"/>
+  <text x="304" y="56" font-size="15" class="b">Command server (CS)</text>
+  <rect class="whcs" x="304" y="72" width="137" height="44" rx="6"/>
+  <text x="372" y="90" font-size="12" text-anchor="middle" class="b">DB の持ち主</text>
+  <text x="372" y="107" font-size="11.5" text-anchor="middle" class="sub">harness.db に書く</text>
+  <rect class="whcs" x="451" y="72" width="137" height="44" rx="6"/>
+  <text x="519" y="90" font-size="12" text-anchor="middle" class="b">タスクのキュー</text>
+  <text x="519" y="107" font-size="11.5" text-anchor="middle" class="sub">同時実行の枠と状態</text>
+  <rect class="whcs" x="304" y="126" width="137" height="44" rx="6"/>
+  <text x="372" y="144" font-size="12" text-anchor="middle" class="b">認証情報</text>
+  <text x="372" y="161" font-size="11.5" text-anchor="middle" class="sub">保管、更新、配布</text>
+  <rect class="whcs" x="451" y="126" width="137" height="44" rx="6"/>
+  <text x="519" y="144" font-size="12" text-anchor="middle" class="b">中継</text>
+  <text x="519" y="161" font-size="11.5" text-anchor="middle" class="sub">Discord と画面</text>
+  <rect class="whcs" x="304" y="180" width="137" height="44" rx="6"/>
+  <text x="372" y="198" font-size="12" text-anchor="middle" class="b">チャットのターン</text>
+  <text x="372" y="215" font-size="11.5" text-anchor="middle" class="sub">(当面は CS)</text>
+  <rect class="whcs" x="451" y="180" width="137" height="44" rx="6"/>
+  <text x="519" y="198" font-size="12" text-anchor="middle" class="b">取り込み</text>
+  <text x="519" y="215" font-size="11.5" text-anchor="middle" class="sub">送信待ちキュー</text>
+  <rect class="whcs" x="304" y="236" width="284" height="32" rx="6"/>
+  <text x="446" y="257" font-size="12" text-anchor="middle">待ち受け 127.0.0.1 (server.json)</text>
+  <text x="304" y="296" font-size="11.5" class="sub">準備: worktree、プレフィックス、履歴</text>
+  <text x="304" y="316" font-size="11.5" class="sub">ターンの後: 報告カードと片付け</text>
+
+  <!-- CS to Worker -->
+  <line class="ln" x1="718" y1="96" x2="602" y2="96" marker-end="url(#m1)"/>
+  <text x="660" y="88" font-size="11" text-anchor="middle">claim</text>
+  <line class="ln" x1="602" y1="140" x2="718" y2="140" marker-start="url(#m1)" marker-end="url(#m1)"/>
+  <text x="660" y="132" font-size="11" text-anchor="middle">WebSocket</text>
+  <text x="660" y="158" font-size="10.5" text-anchor="middle" class="sub">item ack live</text>
+  <text x="660" y="172" font-size="10.5" text-anchor="middle" class="sub">call reply cancel</text>
+  <line class="ln2" x1="718" y1="230" x2="602" y2="230" marker-end="url(#m1)"/>
+  <text x="660" y="252" font-size="10.5" text-anchor="middle" class="sub">繋がらないときは</text>
+  <text x="660" y="266" font-size="10.5" text-anchor="middle" class="sub">ファイルで渡す</text>
+
+  <!-- Workers -->
+  <rect class="whwk" x="736" y="56" width="304" height="250" rx="6" opacity="0.7"/>
+  <rect class="whwk" x="728" y="48" width="304" height="250" rx="6" opacity="0.85"/>
+  <rect class="wk" x="720" y="40" width="304" height="250" rx="6"/>
+  <text x="734" y="66" font-size="15" class="b">Worker (1 ターンに 1 プロセス)</text>
+  <rect class="whwk" x="734" y="80" width="276" height="36" rx="6"/>
+  <text x="872" y="103" font-size="12" text-anchor="middle">エージェントループと LLM 通信</text>
+  <rect class="whwk" x="734" y="124" width="276" height="36" rx="6"/>
+  <text x="872" y="147" font-size="12" text-anchor="middle">ツール (bash、read、edit、MCP など)</text>
+  <rect class="whwk" x="734" y="168" width="276" height="36" rx="6"/>
+  <text x="872" y="191" font-size="12" text-anchor="middle">報告の催促、スキルの見直し、git の統合</text>
+  <rect class="db" x="734" y="212" width="276" height="36" rx="6"/>
+  <text x="872" y="235" font-size="12" text-anchor="middle">outbox.db (送信待ちキュー)</text>
+  <text x="734" y="276" font-size="12" class="b">harness.db は開かない</text>
+
+  <!-- harness.db -->
+  <line class="ln" x1="445" y1="332" x2="445" y2="374" marker-end="url(#m1)"/>
+  <text x="455" y="358" font-size="11.5">DB の持ち主が書く</text>
+  <path class="db" d="M350,390 a95,12 0 0,1 190,0 v58 a95,12 0 0,1 -190,0 z"/>
+  <path d="M350,390 a95,12 0 0,0 190,0" fill="none" stroke="#E2BC48"/>
+  <text x="445" y="422" font-size="14" text-anchor="middle" class="b">harness.db (WAL)</text>
+  <text x="445" y="441" font-size="11.5" text-anchor="middle">正本はこの 1 つ</text>
+  <text x="556" y="414" font-size="11.5" class="sub">db-owner.lock で</text>
+  <text x="556" y="430" font-size="11.5" class="sub">持ち主は 1 人</text>
+
+  <!-- Discord -->
+  <path class="ln" d="M290,296 H120 V378" marker-end="url(#m1)" marker-start="url(#m1)"/>
+  <text x="200" y="288" font-size="11" text-anchor="middle">Bot の接続</text>
+  <rect class="ex" x="20" y="380" width="200" height="56" rx="6"/>
+  <text x="120" y="405" font-size="13" text-anchor="middle" class="b">Discord</text>
+  <text x="120" y="424" font-size="11.5" text-anchor="middle" class="sub">CS が中継する</text>
+
+  <!-- LLM and git -->
+  <line class="ln" x1="790" y1="308" x2="790" y2="388" marker-end="url(#m1)"/>
+  <text x="780" y="352" font-size="11" text-anchor="end">HTTPS</text>
+  <text x="780" y="367" font-size="11" text-anchor="end" class="sub">認証情報は割り当てから</text>
+  <rect class="ex" x="720" y="390" width="140" height="50" rx="6"/>
+  <text x="790" y="412" font-size="13" text-anchor="middle" class="b">LLM API</text>
+  <text x="790" y="430" font-size="11.5" text-anchor="middle" class="sub">提供元ごと</text>
+  <line class="ln" x1="960" y1="308" x2="960" y2="388" marker-end="url(#m1)"/>
+  <text x="968" y="352" font-size="11">統合</text>
+  <rect class="ex" x="890" y="390" width="150" height="50" rx="6"/>
+  <text x="965" y="412" font-size="13" text-anchor="middle" class="b">git リポジトリ</text>
+  <text x="965" y="430" font-size="11.5" text-anchor="middle" class="sub">worktree</text>
+</svg>
+<figcaption>ステップ 3 を終えた形。ステップ 2 までは Frontend client と CS が同じ <code>ioti</code> のプロセスにある。Worker は割り当てを <code>claim</code> で受け取り、WebSocket で結果を送る。CS に繋がらないときは、送信待ちキューのファイルを次の DB の持ち主が直接取り込む。</figcaption>
+</figure>
+
+<h3>CS と Worker の間で流すもの</h3>
+<p>HTTP のエンドポイントは二つで、待ち受けは <code>127.0.0.1</code> のランダムなポートである。ポートは <code>data_dir/server.json</code> (権限 0600) に書く。CS は起動のたびにポートが変わるので、Worker は繋ぎ直すたびに <code>server.json</code> を読み直す。</p>
+<table class="nw">
+<tr><th>エンドポイント</th><th>中身</th></tr>
+<tr><td><code>POST /worker/v1/claim</code></td><td>使い捨てのトークン (標準入力で受け取ったもの) と引き換えに、<code>TurnPlan</code> と割り当て専用のトークンを返す。割り当てが <code>starting</code> のときだけ成功し、同じトランザクションで <code>running</code> にする。2 回目と、<code>lost</code> になった割り当てへの要求は拒む</td></tr>
+<tr><td><code>GET /worker/v1/connect</code></td><td>WebSocket。割り当て専用のトークンで認証する。CS はそのハッシュを <code>task_leases</code> に残すので、CS が起動し直しても Worker は同じトークンで繋ぎ直せる</td></tr>
+</table>
+<table class="nw">
+<tr><th>向き</th><th>種類</th><th>中身</th></tr>
+<tr><td>Worker から CS</td><td><code>hello</code></td><td>割り当ての id、pid、手元の最後の番号</td></tr>
+<tr><td>Worker から CS</td><td><code>item</code></td><td>送信待ちキューの項目 (<code>seq</code>、<code>kind</code>、<code>body</code>)。CS は DB に入れて <code>ack</code> を返す</td></tr>
+<tr><td>Worker から CS</td><td><code>live</code></td><td>残さない表示用のイベント (文字の差分、ツールの開始、<code>activity</code>)。CS は自分のイベントの配信に同じ形のまま流し直し、そこからタスクの状態を作る</td></tr>
+<tr><td>Worker から CS</td><td><code>call</code></td><td>オンラインの問い合わせ (<code>id</code>、<code>op</code>、<code>args</code>、<code>after_seq</code>)</td></tr>
+<tr><td>Worker から CS</td><td><code>cancel_ack</code></td><td><code>cancel</code> を受け取ったこと。統合の途中なら <code>integrating: true</code> を付ける</td></tr>
+<tr><td>CS から Worker</td><td><code>welcome</code></td><td>CS が入れ終えた最後の番号。Worker はその次から送り直す</td></tr>
+<tr><td>CS から Worker</td><td><code>ack</code></td><td>入れ終えた番号</td></tr>
+<tr><td>CS から Worker</td><td><code>reply</code></td><td>問い合わせの答え (<code>id</code>、<code>result</code> か <code>error</code>)</td></tr>
+<tr><td>CS から Worker</td><td><code>cancel</code></td><td>割り込みか取り消し (<code>reason</code>: <code>interrupt</code> か <code>cancel</code>)</td></tr>
+</table>
+<p>タスクの状態 (<code>thinking</code>、<code>working</code> と、その間の道具の名前) を書くのは CS だけである。CS はいまと同じく <code>watch_status</code> でストリームから状態を作り、<code>activity</code> (スキルの見直し中、枠を待っているなど、ストリームに出ないもの) もそのまま映す。状態は残さない扱いなので、CS が落ちている間の変化は捨てる。ターンの最後の状態 (<code>done</code>、<code>failed</code>) は <code>turn_result</code> の項目で決まる。利用上限の待ちの <code>LimitWait</code> のイベントは、CS が <code>limit_enter</code> と <code>limit_clear</code> の項目を入れたときに出す。文字の差分は残さないので、繋ぎ直した後の画面は DB から読み直す。</p>
+
+<h2 id="roles">役割分担</h2>
+<table>
+<tr><th>機能</th><th>層</th><th>いまのコード</th></tr>
+<tr><td>画面の表示と操作</td><td>Frontend client</td><td><code>src/</code>、<code>src-tauri/src/shell.rs</code></td></tr>
+<tr><td>OS 通知、Dock バッジ、トレイ、ディープリンク、窓</td><td>Frontend client</td><td><code>shell.rs</code>、<code>os.rs</code></td></tr>
+<tr><td>harness.db の読み書き (DB の持ち主)</td><td>CS</td><td><code>ioti_core::Db</code></td></tr>
+<tr><td>タスクの作成、キュー、同時実行の枠、状態、取り消し、割り込み</td><td>CS</td><td><code>tasks.rs</code> の制御の部分</td></tr>
+<tr><td>ターンの準備 (worktree の作成と巻き戻し、プレフィックスの固定、履歴の読み込み)</td><td>CS</td><td><code>tasks.rs</code> の <code>run_turn</code> の前半と <code>prepare</code></td></tr>
+<tr><td>報告カード、フォーム、未読、通知の発火</td><td>CS</td><td><code>reports.rs</code>、<code>forms.rs</code>、<code>unread.rs</code>、<code>notify.rs</code></td></tr>
+<tr><td>認証情報の保管、ログイン、OAuth の更新、配布</td><td>CS</td><td><code>AuthStore</code>、<code>login.rs</code></td></tr>
+<tr><td>Discord との中継</td><td>CS</td><td><code>ioti-discord</code></td></tr>
+<tr><td>チャットのターン、ルーチン、記憶の整理、forget</td><td>CS (当面。方針 1 の例外)</td><td><code>turns.rs</code>、<code>bots.rs</code>、<code>routines.rs</code>、<code>forget.rs</code></td></tr>
+<tr><td>開発用サーバーの管理</td><td>CS</td><td><code>dev_servers.rs</code></td></tr>
+<tr><td>送信待ちキューの取り込み</td><td>CS とスタンドアローン復旧モード</td><td>新規</td></tr>
+<tr><td>タスクのターン (<code>post_create</code> のフック、LLM 通信、エージェントループ、ツール、チームのメンバー、報告の催促、スキルの見直し、git の統合、圧縮)</td><td>Worker</td><td><code>tasks.rs</code> の <code>run_turn</code> の後半、<code>agent.rs</code>、<code>worktree.rs</code> の統合、<code>skills_review.rs</code></td></tr>
+</table>
+
+<p class="note">ターンの準備を CS に置くのは、プレフィックスの固定が <code>prefix_snapshots</code> に書き、worktree の作成が <code>tasks</code> の行に書くからである。どちらも DB の書き込みと短い git の操作で、重いツールの実行ではない。<code>post_create</code> のフックだけは、中身が入れば重い処理になりうるので、Worker がターンの始めに動かす。</p>
+
+<h2 id="worker">Worker の中</h2>
+<div class="two">
+<div>
+<h3>起動から終わりまで</h3>
+<ol>
+<li>標準入力から 1 行 (<code>lease_id</code>、<code>token</code>、<code>data_dir</code> の JSON) を読む。トークンを引数や環境変数で渡さないのは、<code>ps</code> で他のプロセスから見えないようにするため。<code>data_dir</code> を渡すのは、試験用のインスタンスの Worker が本物の <code>data_dir</code> に書かないようにするため</li>
+<li><code>data_dir/workers/&lt;lease_id&gt;/lock</code> にファイルロック (std の <code>File::lock</code>、Unix では <code>flock</code>) を取る。CS の見回りが一瞬ロックを試していることがあるので、取れるまで待つ形にする。プロセスが終わるまで持ち続け、CS が Worker の生死を知る手がかりにする (pid の再利用に影響されない)</li>
+<li><code>POST /worker/v1/claim</code> で割り当てを受け取る。ロックを取ってから受け取るので、受け取った後の Worker は必ずロックを持っている</li>
+<li><code>outbox.db</code> を作る</li>
+<li>割り当ての認証情報だけを入れた <code>AuthStore</code> と <code>Router</code> を作る。OAuth と MCP のサインインのトークンの更新は、<code>fresh_credential</code> で CS に頼む</li>
+<li>メモリの空の DB で <code>Core</code> を作り、割り当ての <code>settings</code> だけを入れてから <code>PRAGMA query_only = ON</code> にする</li>
+<li><code>GET /worker/v1/connect</code> で WebSocket を張る</li>
+<li><code>tasks::exec::execute</code> を <code>RemoteTaskStore</code> で動かす</li>
+<li>後回しになったスキルの見直しがあれば、それを済ませる</li>
+<li><code>turn_end</code> を入れ、すべての <code>ack</code> が返ったら <code>workers/&lt;lease_id&gt;/</code> を消して終わる。CS に繋がらなければ、ファイルを残したまま終わる</li>
+</ol>
+</div>
+<div>
+<h3>子プロセスと作業ディレクトリ</h3>
+<p>Worker の中で起動するツールのプロセス (bash のコマンド、stdio の MCP サーバー) は Worker に結びつけ、Worker がどんな形で終わっても一緒に終わるようにする。Worker が KILL されても、子のコマンドが worktree の中で動き続けないようにするためである。</p>
+<p>いまの部品ではこれができない。bash は tokio の <code>AsyncTree::spawn</code> で起動していて (core の <code>tools/shell.rs</code>)、結びつける形 (<code>spawn_tied</code>) は std の <code>Tree</code> にしかない。stdio の MCP サーバーは tokio の <code>Command</code> に <code>kill_on_drop</code> を付けて起動しているので (core の <code>mcp.rs</code>)、KILL で <code>Drop</code> が走らなければ残る。そこで ioti-platform に <code>AsyncTree::spawn_tied</code> を足し、core の <code>tools/shell.rs</code> と <code>mcp.rs</code> は Worker の中ではそれで起動する。</p>
+<p>Worker のプロセスの作業ディレクトリは worktree の外 (<code>data_dir</code>) にする。ターンの後に <code>worktree::settle</code> が worktree を消しても、圧縮は worktree を使わないので困らない。</p>
+<p>Worker は harness.db を開かない。harness.db のない一時の <code>data_dir</code> で 1 ターン動かし、終わってもファイルができていないことをテストで確かめる。</p>
+</div>
+</div>
+
+<h3>道具ごとの動き方</h3>
+<table>
+<tr><th>道具</th><th>動く場所と DB に触れる部分の扱い</th><th>CS が落ちているとき</th></tr>
+<tr><td>read、write、edit、grep、glob、bash</td><td>Worker。設定 <code>sandbox</code> はメモリの DB から読む</td><td>使える</td></tr>
+<tr><td>web_search、web_fetch</td><td>Worker。認証情報は割り当てから</td><td>使える</td></tr>
+<tr><td>image_generate</td><td>Worker。ボットと役割は割り当てから読む。生成の記録は <code>LoopStore::record_request</code> を通す (いまは DB から読み、DB に直接書いている)</td><td>使える</td></tr>
+<tr><td>MCP の道具</td><td>Worker。設定と認証情報は割り当てから。サインインのトークンの更新は <code>fresh_credential</code></td><td>固定のトークンなら使える。サインインのトークンは期限まで使える</td></tr>
+<tr><td>skill</td><td>Worker。見える範囲と一覧は割り当てから読み、ファイルを読む。読んだ記録は送信待ちキューへ</td><td>使える</td></tr>
+<tr><td>task_progress、task_report</td><td>Worker から送信待ちキューへ</td><td>使える (CS に届くのは繋ぎ直した後)</td></tr>
+<tr><td>report (途中の報告)</td><td>問い合わせ。報告カードの番号と分岐点の id (<code>task_forks</code>) を CS から受け取る。分岐点の保存 (git の操作) は Worker が行う</td><td>エラーを返す。文面で「CS に繋がらないので使えない。task_report は使える」と伝える</td></tr>
+<tr><td>team_message</td><td>Worker。メンバーの状態と作成は問い合わせ。メンバーのターンは Worker の中で動く</td><td>エラーを返す</td></tr>
+<tr><td>memory_search、memory_get</td><td>問い合わせ</td><td>エラーを返す。文面で「CS に繋がらないので使えない」と伝える</td></tr>
+<tr><td>開発用サーバーの道具</td><td>問い合わせ (サーバーのプロセスは CS が管理する)</td><td>エラーを返す</td></tr>
+</table>
+<p>スキルの判定も問い合わせなので、CS が落ちているときは判定なしになり、見直しは行わない。見直しの枠 (一度に一つ) も問い合わせにする。いまの <code>skills_review</code> は何があってもターンを失敗させない作りなので、この扱いと合う。後回しになった見直しも、Worker が終わる前に済ませる。</p>
+
+<h2 id="store">Store の境界</h2>
+<p>ステップ 1 で、DB への書き込みと読み出しを二つの trait の裏に移す。1 プロセスでも Worker でも、タスクのターンの実行部分 (<code>tasks/exec.rs</code>) は同じコードが動く。</p>
+<table class="nw">
+<tr><th>trait</th><th>置き場</th><th>実装</th><th>中身</th></tr>
+<tr><td><code>LoopStore</code></td><td>ioti-core の <code>agent</code></td><td><code>DbStore</code> (harness.db に書く)</td><td>エージェントループと圧縮が書くもの。メッセージの追記、<code>journal</code>、リクエストとツールの記録、<code>memory_ops</code>、利用上限の待ち、圧縮の確定、イベント</td></tr>
+<tr><td><code>TaskStore</code></td><td>アプリの <code>tasks</code></td><td><code>DirectTaskStore</code> (1 プロセス)<br><code>RemoteTaskStore</code> (Worker)</td><td>実行部分が CS に頼むもの。下の 3 種類に分かれる</td></tr>
+</table>
+<table class="nw">
+<tr><th>TaskStore の種類</th><th>メソッド</th><th>CS が落ちているとき</th></tr>
+<tr><td>書くだけのもの</td><td><code>progress</code>、<code>file_report</code>、<code>skill_read</code>、<code>integration</code>、<code>turn_result</code>、<code>turn_end</code></td><td>送信待ちキューに入るので成功する</td></tr>
+<tr><td>残さない表示用のもの</td><td><code>activity</code></td><td>捨てる</td></tr>
+<tr><td>答えが要るもの</td><td><code>ask</code> (問い合わせ)、<code>slot_release</code>、<code>slot_take</code>、<code>fresh_credential</code></td><td>Err を返す</td></tr>
+</table>
+<h3>問い合わせ (<code>Query</code>) の種類</h3>
+<table>
+<tr><th>種類</th><th>書き込みを伴うか</th></tr>
+<tr><td>memory_search、memory_get</td><td>伴わない</td></tr>
+<tr><td>開発用サーバーの操作</td><td>伴う (サーバーの起動と停止)</td></tr>
+<tr><td><code>report</code> (途中の報告。報告カードの番号と分岐点の id を返す)</td><td>伴う</td></tr>
+<tr><td>チームのメンバーの状態 (一覧、履歴、プレフィックス)</td><td>伴わない</td></tr>
+<tr><td>チームのメンバーの作成 (スレッドと <code>task_team</code> の行)</td><td>伴う</td></tr>
+<tr><td>スキルの判定 (<code>skills::judge</code> の数字の部分)</td><td>伴わない</td></tr>
+<tr><td>回答待ちの判断があるか (<code>reports::open_for_task</code>)</td><td>伴わない</td></tr>
+<tr><td>スキルの見直しの枠 (一度に一つ) と、見直しのスレッドの作成</td><td>伴う</td></tr>
+</table>
+<div class="two">
+<div class="note"><b>自分の書いたものを読める</b>: 問い合わせには <code>after_seq</code> (この番号までの書き込みを入れてから答える) を付ける。CS は自分が入れた番号がそこに届くまで待ってから答える。たとえば <code>skills::judge</code> は DB の <code>tool_calls</code> からそのタスクの数字を出すので、ターンの書き込みがすべて入った後に答える必要がある。</div>
+<div class="note"><b>2 回動かない</b>: 書き込みを伴う問い合わせは、答えが届く前に切れて送り直すと 2 回動くおそれがある。CS は (割り当ての id、問い合わせの id) と答えを <code>lease_calls</code> に残し、同じ id で届いたら残した答えを返す。<code>skill_feedback</code> の書き込みは判定から分けて <code>turn_result</code> の項目で入れるので、判定の問い合わせは読むだけになり、CS が落ちていても <code>skill_feedback</code> は失われない。</div>
+</div>
+<p><code>exec.rs</code> が DB に直接触れないことは、二つのテストで確かめる。ソースに <code>core.db</code> と <code>.db.with</code> が出てきたら落ちるテストと、<code>PRAGMA query_only = ON</code> にしたメモリの DB で <code>execute</code> を動かすテストである。Store を通らない書き込みが残っていれば、そこでエラーになる。</p>
+
+<h2 id="normal">通常時の流れ</h2>
+<figure>
+<svg viewBox="0 0 1000 872" role="img" aria-label="通常時のシーケンス図">
+  <defs>
+    <marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker>
+  </defs>
+  <rect class="ex" x="10" y="16" width="140" height="36" rx="6"/><text x="80" y="39" font-size="13" text-anchor="middle" class="b">利用者かボット</text>
+  <rect class="db" x="180" y="16" width="140" height="36" rx="6"/><text x="250" y="39" font-size="13" text-anchor="middle" class="b">harness.db</text>
+  <rect class="cs" x="370" y="16" width="140" height="36" rx="6"/><text x="440" y="39" font-size="13" text-anchor="middle" class="b">CS</text>
+  <rect class="wk" x="610" y="16" width="140" height="36" rx="6"/><text x="680" y="39" font-size="13" text-anchor="middle" class="b">Worker</text>
+  <rect class="ex" x="830" y="16" width="140" height="36" rx="6"/><text x="900" y="39" font-size="13" text-anchor="middle" class="b">LLM API</text>
+  <line class="life" x1="80" y1="52" x2="80" y2="860"/>
+  <line class="life" x1="250" y1="52" x2="250" y2="860"/>
+  <line class="life" x1="440" y1="52" x2="440" y2="860"/>
+  <line class="life" x1="680" y1="52" x2="680" y2="860"/>
+  <line class="life" x1="900" y1="52" x2="900" y2="860"/>
+
+  <line class="ln" x1="80" y1="84" x2="438" y2="84" marker-end="url(#m2)"/><text x="260" y="78" font-size="12" text-anchor="middle">1 task_create</text>
+  <rect class="whcs" x="450" y="98" width="180" height="26" rx="6"/><text x="460" y="115" font-size="12">2 枠を取り、ターンを準備</text>
+  <line class="ln" x1="440" y1="148" x2="252" y2="148" marker-end="url(#m2)"/><text x="345" y="142" font-size="11" text-anchor="middle">3 task_leases に記録 (starting)</text>
+  <line class="ln" x1="440" y1="180" x2="678" y2="180" marker-end="url(#m2)"/><text x="560" y="174" font-size="12" text-anchor="middle">4 起動し、標準入力に 1 行</text>
+  <text x="560" y="196" font-size="11" text-anchor="middle" class="sub">lease_id、token、data_dir</text>
+  <rect class="whwk" x="690" y="210" width="130" height="24" rx="6"/><text x="700" y="226" font-size="12">5 lock を取る</text>
+  <line class="ln" x1="680" y1="256" x2="442" y2="256" marker-end="url(#m2)"/><text x="560" y="250" font-size="12" text-anchor="middle">6 claim</text>
+  <line class="ln2" x1="440" y1="288" x2="678" y2="288" marker-end="url(#m2)"/><text x="560" y="282" font-size="11.5" text-anchor="middle">7 TurnPlan と割り当て専用のトークン</text>
+  <line class="ln" x1="440" y1="288" x2="252" y2="288" marker-end="url(#m2)"/><text x="345" y="282" font-size="11.5" text-anchor="middle">7 running にする</text>
+  <line class="ln" x1="680" y1="320" x2="442" y2="320" marker-end="url(#m2)"/><text x="560" y="314" font-size="12" text-anchor="middle">8 hello</text>
+  <line class="ln2" x1="440" y1="350" x2="678" y2="350" marker-end="url(#m2)"/><text x="560" y="344" font-size="12" text-anchor="middle">9 welcome</text>
+
+  <rect class="loop" x="200" y="368" width="780" height="208" rx="6"/>
+  <rect class="pnl" x="200" y="368" width="150" height="22" rx="6"/><text x="210" y="383" font-size="11.5">ステップごとに繰り返す</text>
+  <line class="ln" x1="680" y1="404" x2="898" y2="404" marker-end="url(#m2)"/><text x="790" y="398" font-size="12" text-anchor="middle">10 リクエスト (HTTPS)</text>
+  <line class="ln2" x1="900" y1="434" x2="682" y2="434" marker-end="url(#m2)"/><text x="790" y="428" font-size="12" text-anchor="middle">11 ストリーム</text>
+  <line class="ln3" x1="680" y1="464" x2="442" y2="464" marker-end="url(#m2)"/><text x="560" y="458" font-size="11.5" text-anchor="middle">12 live (表示用。CS が状態を作る)</text>
+  <line class="ln" x1="680" y1="496" x2="442" y2="496" marker-end="url(#m2)"/><text x="560" y="490" font-size="11.5" text-anchor="middle">13 item (outbox.db に書いてから送る)</text>
+  <line class="ln" x1="440" y1="528" x2="252" y2="528" marker-end="url(#m2)"/><text x="345" y="522" font-size="12" text-anchor="middle">14 入れる (applied_seq も)</text>
+  <line class="ln2" x1="440" y1="558" x2="678" y2="558" marker-end="url(#m2)"/><text x="560" y="553" font-size="12" text-anchor="middle">15 ack</text>
+
+  <line class="ln" x1="680" y1="608" x2="442" y2="608" marker-end="url(#m2)"/><text x="560" y="602" font-size="11.5" text-anchor="middle">16 call memory_search (after_seq)</text>
+  <line class="ln2" x1="440" y1="638" x2="678" y2="638" marker-end="url(#m2)"/><text x="560" y="632" font-size="12" text-anchor="middle">17 reply</text>
+  <line class="ln" x1="680" y1="670" x2="442" y2="670" marker-end="url(#m2)"/><text x="560" y="664" font-size="12" text-anchor="middle">18 turn_result (item)</text>
+  <line class="ln" x1="440" y1="702" x2="252" y2="702" marker-end="url(#m2)"/><text x="345" y="696" font-size="11.5" text-anchor="middle">19 状態、報告カード、settle</text>
+  <rect class="whwk" x="690" y="718" width="200" height="26" rx="6"/><text x="700" y="735" font-size="12">20 圧縮 (compaction の item)</text>
+  <line class="ln" x1="680" y1="770" x2="442" y2="770" marker-end="url(#m2)"/><text x="560" y="764" font-size="12" text-anchor="middle">21 turn_end (割り当ての終わり)</text>
+  <line class="ln" x1="440" y1="802" x2="252" y2="802" marker-end="url(#m2)"/><text x="345" y="796" font-size="12" text-anchor="middle">22 割り当てを ended に</text>
+  <rect class="whwk" x="690" y="820" width="230" height="26" rx="6"/><text x="700" y="837" font-size="12">23 workers/&lt;id&gt;/ を消して終わる</text>
+</svg>
+<figcaption>実線は残る書き込みと要求、破線は答え、点線は残さない表示用のイベント。CS は枠を取ってからターンを準備し (入力の追記、worktree の作成、プレフィックスの固定、履歴の読み込み)、その結果を <code>TurnPlan</code> として渡す。Worker はロックを取ってから <code>claim</code> する。項目は先に <code>outbox.db</code> に書いてから送り、CS は DB への書き込みと <code>applied_seq</code> の更新を同じトランザクションで行う。ターンの後は、いまと同じく報告、片付け、圧縮の順である。<code>turn_result</code> を入れた CS が状態を書いて報告カードを作り worktree を片付け、Worker は圧縮してから <code>turn_end</code> を送る。圧縮が終わるまで割り当ては続くので、そのスレッドに書くのは Worker だけである。</figcaption>
+</figure>
+
+<h3>割り当ての中身 (<code>TurnPlan</code>)</h3>
+<table class="nw">
+<tr><th>まとまり</th><th>中身</th></tr>
+<tr><td>識別</td><td><code>lease_id</code>、<code>kind</code> (<code>turn</code> か <code>integrate</code>)、タスク、スレッド、ボット、プロジェクト</td></tr>
+<tr><td>場所</td><td>作業ディレクトリ (worktree)、本体のチェックアウト (<code>WorktreeBash</code> が名指しを拒むため)</td></tr>
+<tr><td>LLM</td><td>カタログのモデルの行、effort、<code>session_id</code>、キャッシュの指定</td></tr>
+<tr><td>文脈</td><td>固定したプレフィックス (system のブロック)、いまのエポックの履歴、道具の定義 (<code>ToolDef</code>、MCP を除く)、モデルの番かどうか (<code>needs_model</code>)</td></tr>
+<tr><td>道具</td><td>使ってよい道具の名前、MCP サーバーの設定、スキルの見える範囲と一覧 (名前とパス)、ボットの役割の表 (メンバー、見直し、image_generate が使う)</td></tr>
+<tr><td>設定</td><td><code>sandbox</code>、同時実行数を制限するコマンド (<code>command_limits</code>)、<code>build_jobs</code></td></tr>
+<tr><td>統合</td><td>統合の方法、既定のブランチ、範囲と範囲の検査</td></tr>
+<tr><td>利用上限</td><td>残っている利用上限の待ち (<code>limit_wait</code>)</td></tr>
+<tr><td>認証情報</td><td>提供元ごとの表 (下)。リフレッシュトークンは入れない</td></tr>
+</table>
+<div class="two">
+<div>
+<h3>認証情報 (提供元ごとの表の例)</h3>
+<table class="nw">
+<tr><th>キー</th><th>種類</th><th>中身</th></tr>
+<tr><td><code>anthropic</code></td><td><code>oauth</code></td><td>アクセストークンと期限</td></tr>
+<tr><td><code>openai</code></td><td><code>api_key</code></td><td>API キー</td></tr>
+<tr><td><code>mcp:github</code></td><td><code>signed_in</code></td><td>サインインしたトークンと期限</td></tr>
+<tr><td><code>mcp:notes</code></td><td><code>env</code></td><td>stdio のサーバーに渡す環境変数</td></tr>
+</table>
+<p>入れるのは、タスクのモデル、ボットの役割の表にあるモデル、web_search の提供元の分である。期限が近いトークンは、CS が割り当てを作る前に更新しておく (どこまで近ければ更新するかの案は 30 分)。<code>task_leases</code> の <code>plan</code> には、認証情報を除いたものを残す。</p>
+</div>
+<div>
+<h3>道具の定義は CS が作る</h3>
+<p>道具の定義はプロンプトキャッシュの鍵になるので、Worker は <code>context.tools</code> を作り直さずにそのまま使う。
+Worker は <code>allowed</code> から同じコードで道具の実体を作り、その定義から出した <code>prefix::tools_hash</code> が <code>context.tools</code> のものと一致するかを確かめる。
+一致しなければ、ターンを始めずに失敗にする (CS と Worker のコードの食い違いなので、テストで見つけるべきもの)。</p>
+<p>MCP の道具は Worker がサーバーに繋いで足す (<code>with_mcp</code> と同じ順)。stdio のサーバーはプロセスを起動するので、ツールの実行として Worker で行う。</p>
+</div>
+</div>
+
+<h2 id="csdown">CS が落ちたとき</h2>
+<figure>
+<svg viewBox="0 0 1000 730" role="img" aria-label="CS が落ちたときのシーケンス図">
+  <defs>
+    <marker id="m3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker>
+  </defs>
+  <rect class="cs" x="65" y="16" width="170" height="36" rx="6"/><text x="150" y="39" font-size="12.5" text-anchor="middle" class="b">CS (次の DB の持ち主)</text>
+  <rect class="wk" x="360" y="16" width="140" height="36" rx="6"/><text x="430" y="39" font-size="13" text-anchor="middle" class="b">Worker</text>
+  <rect class="db" x="580" y="16" width="140" height="36" rx="6"/><text x="650" y="39" font-size="13" text-anchor="middle" class="b">outbox.db</text>
+  <rect class="ex" x="800" y="16" width="140" height="36" rx="6"/><text x="870" y="39" font-size="13" text-anchor="middle" class="b">LLM API</text>
+  <line class="life" x1="150" y1="52" x2="150" y2="720"/>
+  <line class="life" x1="430" y1="52" x2="430" y2="566"/>
+  <line class="life" x1="650" y1="52" x2="650" y2="720"/>
+  <line class="life" x1="870" y1="52" x2="870" y2="720"/>
+
+  <rect class="down" x="144" y="96" width="12" height="180"/>
+  <rect class="down" x="144" y="482" width="12" height="104"/>
+  <path d="M142,76 l16,16 M158,76 l-16,16" stroke="#5B6775" stroke-width="2"/>
+  <text x="166" y="89" font-size="12.5" class="b">1 CS が落ちる</text>
+  <text x="166" y="190" font-size="12" class="sub">停止中</text>
+  <text x="166" y="540" font-size="12" class="sub">停止中</text>
+
+  <line class="ln" x1="430" y1="110" x2="868" y2="110" marker-end="url(#m3)"/><text x="650" y="104" font-size="12" text-anchor="middle">2 リクエストは続く</text>
+  <line class="ln2" x1="870" y1="140" x2="432" y2="140" marker-end="url(#m3)"/><text x="650" y="134" font-size="12" text-anchor="middle">ストリーム</text>
+  <rect class="whwk" x="440" y="155" width="150" height="24" rx="6"/><text x="450" y="171" font-size="12">ツールを動かす</text>
+  <line class="ln" x1="430" y1="200" x2="648" y2="200" marker-end="url(#m3)"/><text x="540" y="194" font-size="12" text-anchor="middle">3 item をためる (seq 41 から)</text>
+  <line class="ln3" x1="430" y1="232" x2="172" y2="232"/><text x="160" y="237" font-size="14" text-anchor="middle" class="b sub">×</text>
+  <text x="300" y="226" font-size="12" text-anchor="middle">4 繋ぎ直しを試す (1 から 10 秒おき)</text>
+  <text x="300" y="247" font-size="11" text-anchor="middle" class="sub">繋ぎ直すたびに server.json を読み直す</text>
+
+  <rect class="pnl" x="20" y="252" width="960" height="24" rx="6"/><text x="32" y="268" font-size="12.5" class="b">(a) CS が戻ったとき</text>
+  <rect class="whcs" x="160" y="284" width="230" height="40" rx="6"/>
+  <text x="170" y="300" font-size="11.5">5 起動し、lock を試す</text>
+  <text x="170" y="316" font-size="11.5" class="sub">取れない: Worker は生きている</text>
+  <line class="ln" x1="430" y1="350" x2="152" y2="350" marker-end="url(#m3)"/><text x="290" y="344" font-size="12" text-anchor="middle">6 hello</text>
+  <line class="ln2" x1="150" y1="380" x2="428" y2="380" marker-end="url(#m3)"/><text x="290" y="374" font-size="12" text-anchor="middle">7 welcome (applied_seq = 40)</text>
+  <line class="ln" x1="430" y1="410" x2="152" y2="410" marker-end="url(#m3)"/><text x="290" y="404" font-size="12" text-anchor="middle">8 seq 41 から送り直す</text>
+  <line class="ln2" x1="150" y1="440" x2="428" y2="440" marker-end="url(#m3)"/><text x="290" y="434" font-size="12" text-anchor="middle">9 ack</text>
+
+  <rect class="pnl" x="20" y="458" width="960" height="24" rx="6"/><text x="32" y="474" font-size="12.5" class="b">(b) ターンが終わっても繋がらないとき</text>
+  <line class="ln" x1="430" y1="510" x2="648" y2="510" marker-end="url(#m3)"/><text x="540" y="504" font-size="11.5" text-anchor="middle">10 turn_end までと closed を書く</text>
+  <rect class="whwk" x="440" y="527" width="180" height="24" rx="6"/><text x="450" y="543" font-size="12">11 lock を放して終わる</text>
+  <path d="M422,558 l16,16 M438,558 l-16,16" stroke="#5B6775" stroke-width="2"/>
+  <rect class="whcs" x="160" y="590" width="230" height="26" rx="6"/><text x="170" y="607" font-size="12">12 次の DB の持ち主が起動</text>
+  <line class="ln" x1="150" y1="640" x2="648" y2="640" marker-end="url(#m3)"/><text x="400" y="634" font-size="12" text-anchor="middle">13 lock が取れたのでファイルを開く</text>
+  <line class="ln2" x1="650" y1="672" x2="152" y2="672" marker-end="url(#m3)"/><text x="400" y="666" font-size="12" text-anchor="middle">applied_seq の次から入れる</text>
+  <rect class="whcs" x="160" y="690" width="330" height="26" rx="6"/><text x="170" y="707" font-size="12">14 turn_result と turn_end を入れ、ファイルを消す</text>
+</svg>
+<figcaption>灰色の帯は CS が止まっている間。Worker は LLM と話し、ツールを動かし続け、書く内容を <code>outbox.db</code> にためる。(b) の「次の DB の持ち主」は、戻ってきた CS でもスタンドアローン復旧モードでもよい。同じディスクにあるので、繋ぎ直しを待たずにファイルから取り込める。</figcaption>
+</figure>
+<div class="note">OAuth のアクセストークンの期限が CS の停止中に来たとき: Worker は実行中のツール呼び出しを最後まで待ち、次のリクエストの前で止まる。送信待ちキューを閉じて lock を放して終わり、次の DB の持ち主が送信待ちキューを取り込んでから、いまの再開の仕組み (<code>journal</code>) で新しい割り当てを作って続ける。リフレッシュトークンは CS だけが持ち、更新も CS だけが行うので、二つのプロセスが更新して片方のトークンが古くなることはない。</div>
+
+<p>CS が起動したときに割り当てをどう扱うか (Worker が生きているか、もう終わっているか) は、<a href="#startup">DB の持ち主が起動したときの順序</a> にまとめた。</p>
+
+<h2 id="wkdown">Worker が落ちたとき、割り込み、取り消し</h2>
+<table>
+<tr><th>できごと</th><th>CS が気づく手がかり</th><th>CS の動き</th><th>その後</th></tr>
+<tr><td>Worker が落ちる</td><td>WebSocket が閉じ、<code>lock</code> が取れる</td><td>送信待ちキューのファイルの残りを取り込み、割り当てを <code>lost</code> にする</td><td>下の「Worker が落ちた後の扱い」のどれかになる</td></tr>
+<tr><td>割り込み (タスクへのメッセージ)</td><td>CS 自身が受ける</td><td>入力をすぐ <code>task_inputs</code> に書く。割り当てを <code>cancelled</code> (<code>reason = interrupt</code>) にして <code>cancel</code> を送る</td><td>Worker は <code>cancel_ack</code> を返して取り消しのトークンを立て、<code>Aborted</code> の結果と <code>turn_end</code> を送って終わる。CS は <code>turn_end</code> を入れたら、<code>task_inputs</code> の入力をスレッドに追記して新しい割り当てを作る</td></tr>
+<tr><td>取り消し (<code>task_cancel</code>)</td><td>CS 自身が受ける</td><td>割り当てを <code>cancelled</code> (<code>reason = cancel</code>) にして <code>cancel</code> を送る</td><td>割り込みと同じ流れで終わる。新しい割り当ては作らない</td></tr>
+<tr><td><code>cancel_ack</code> が 10 秒来ない</td><td>時間切れ</td><td>Worker の pid に TERM を送る (プロセスグループには送らない)。さらに 3 秒たっても終わらなければ KILL</td><td>Worker は TERM を受けると取り消しのトークンを立て、ツールのツリーを落としてから終わる。統合の途中なら、統合を終えてから終わる。ツールのツリーは <code>AsyncTree::spawn_tied</code> で Worker に結びついているので、KILL でもコマンドは残らない。その後は Worker が落ちたときと同じ</td></tr>
+<tr><td>統合の途中の <code>cancel</code></td><td><code>cancel_ack</code> に <code>integrating: true</code> が付く</td><td>TERM も KILL も送らずに待つ</td><td>Worker は統合を終えてから止まる。rebase や早送りの途中で止めると、リポジトリが半端な状態に残るため。TERM で止めにきた場合 (スタンドアローン復旧モードからの取り消し) も統合を終えてから止まるので、どちらの経路でも同じ扱いになる。統合が固まると取り消しが効かないのは、いまと同じ</td></tr>
+</table>
+<h3>Worker が落ちた後の扱い</h3>
+<table>
+<tr><th>割り当ての様子 (上の行から順に見る)</th><th>扱い</th></tr>
+<tr><td><code>turn_result</code> がすでに入っている (落ちたのは圧縮か見直しの途中)</td><td>ターンは終わっている。割り当てを <code>lost</code> にするだけで、状態も報告カードも変えない。圧縮は次の機会 (次のターンの終わり) に回す</td></tr>
+<tr><td><code>kind = integrate</code></td><td><code>merge_state</code> を保留に戻すだけにする</td></tr>
+<tr><td><code>cancelled</code> で <code>reason = cancel</code></td><td>再開しない (タスクは取り消し済み)</td></tr>
+<tr><td><code>reason = interrupt</code></td><td>積んである入力で次の割り当てを作る</td></tr>
+<tr><td>それ以外で、<code>journal</code> の行があるか、履歴がモデルの番で止まっている</td><td>新しい割り当てで再開する (いまの <code>tasks::start</code> と同じ判定)。結果のなかったツール呼び出しは "Interrupted" の結果になり、再実行しない</td></tr>
+<tr><td>どちらでもない (報告の催促、スキルの見直し、統合の途中で落ちた)</td><td>いまと同じく <code>failed</code> にする。その割り当てで <code>report</code> の項目が入っていれば、それで報告カードを作る (いまは報告がメモリにしかなく、再起動で失われる)</td></tr>
+</table>
+<p>一つのタスクのスレッドに書くのは、割り当てがある間はその Worker だけ、ない間は CS だけである。入力の追記を割り当ての終わりまで待つのはこのためで、いまの <code>run_turn</code> も次のターンの始めに追記している。
+取り消された割り当てから届いた <code>activity</code> は状態に映さない (いまの <code>set_turn_status</code> と同じ決まり)。メッセージ、統計、報告は、取り消すまでに起きたことの記録なので入れる。
+<code>ended</code> と <code>lost</code> の割り当てからの接続と項目は拒む。<code>lost</code> にするのはファイルを取り込み終えた後なので、拒んで失うものはない。</p>
+
+<h2 id="db">DB と排他</h2>
+<div class="two">
+<div>
+<h3>harness.db の書き手</h3>
+<table>
+<tr><th>書き手</th><th>いつ</th></tr>
+<tr><td>DB の持ち主 (CS かスタンドアローン復旧モード)</td><td>いつも</td></tr>
+<tr><td>shim の <code>record_wait</code></td><td>同時実行数を制限するコマンドが枠を待ったとき (<code>command_waits</code> だけ。いまのまま)</td></tr>
+<tr><td>Worker</td><td>書かない。開きもしない</td></tr>
+</table>
+</div>
+<div>
+<h3>DB の持ち主は 1 人</h3>
+<p>CS とスタンドアローン復旧モードは、起動するとすぐに <code>data_dir/db-owner.lock</code> にファイルロック (std の <code>File::try_lock</code>、待たない) を取り、中身を自分の pid と役割 (<code>server</code> か <code>standalone</code>) に書き替える。
+取れなければ、持っている pid と役割を示して終わる。
+CS が生きているのにスタンドアローン復旧モードを起動してしまうことも、アプリを二つ起動してしまうことも、これで防げる。
+プロセスが落ちればロックは OS が外すので、手で消すものは残らない。</p>
+<p>スキーマのマイグレーションは DB の持ち主が起動時に行う (いまの <code>Db::open_with</code> のまま)。Worker は送信待ちキューの形式 (<code>v</code>) だけを知っていればよい。CS は知らない <code>v</code> の項目を入れずに残して警告を出し、手で確かめて取り込み直せるようにファイルは消さない。</p>
+</div>
+</div>
+
+<h3>同じ項目が 2 回届いても 1 回だけ入る</h3>
+<figure>
+<svg viewBox="0 0 1000 190" role="img" aria-label="取り込みの図">
+  <defs>
+    <marker id="m4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker>
+  </defs>
+  <rect class="wk" x="20" y="20" width="250" height="150" rx="6"/>
+  <text x="34" y="42" font-size="13" class="b">outbox.db (Worker)</text>
+  <rect class="wh" x="34" y="52" width="222" height="22" rx="6"/><text x="44" y="68" font-size="12">seq 39 message</text><text x="246" y="68" font-size="11.5" text-anchor="end" class="sub">ack 済み</text>
+  <rect class="wh" x="34" y="78" width="222" height="22" rx="6"/><text x="44" y="94" font-size="12">seq 40 request</text><text x="246" y="94" font-size="11.5" text-anchor="end" class="sub">ack 済み</text>
+  <rect class="dec" x="34" y="104" width="222" height="22" rx="6"/><text x="44" y="120" font-size="12" class="b">seq 41 tool</text><text x="246" y="120" font-size="11.5" text-anchor="end">未 ack</text>
+  <rect class="wh" x="34" y="130" width="222" height="22" rx="6"/><text x="44" y="146" font-size="12">seq 42 progress</text><text x="246" y="146" font-size="11.5" text-anchor="end">未 ack</text>
+  <line class="ln" x1="272" y1="100" x2="358" y2="100" marker-end="url(#m4)"/><text x="315" y="92" font-size="11.5" text-anchor="middle">item 41</text>
+  <line class="ln2" x1="358" y1="136" x2="272" y2="136" marker-end="url(#m4)"/><text x="315" y="154" font-size="11.5" text-anchor="middle">ack 41</text>
+  <rect class="cs" x="360" y="40" width="330" height="110" rx="6"/>
+  <text x="374" y="62" font-size="13" class="b">CS の 1 つのトランザクション</text>
+  <text x="374" y="86" font-size="12">1 seq が applied_seq 以下なら入れずに ack</text>
+  <text x="374" y="108" font-size="12">2 tool_calls に入れる (親は lease_requests から)</text>
+  <text x="374" y="130" font-size="12">3 applied_seq を 41 にする</text>
+  <line class="ln" x1="692" y1="95" x2="778" y2="95" marker-end="url(#m4)"/><text x="735" y="87" font-size="11.5" text-anchor="middle">コミット</text>
+  <path class="db" d="M780,62 a90,11 0 0,1 180,0 v62 a90,11 0 0,1 -180,0 z"/>
+  <path d="M780,62 a90,11 0 0,0 180,0" fill="none" stroke="#E2BC48"/>
+  <text x="870" y="102" font-size="13" text-anchor="middle" class="b">harness.db</text>
+  <text x="870" y="120" font-size="11.5" text-anchor="middle" class="sub">task_leases.applied_seq</text>
+</svg>
+<figcaption>DB の変更と <code>task_leases.applied_seq</code> の更新 (<code>request</code> なら <code>lease_requests</code> の行も) を同じトランザクションで行うので、送り直しで同じ番号が届いても二重には入らない。WebSocket で届いた項目も、ファイルから読んだ項目も、同じ取り込みのコードを通る。DB の持ち主は、起動時と数秒おきに <code>data_dir/workers/*/</code> を見回る。</figcaption>
+</figure>
+
+<h3>送信待ちキューの項目</h3>
+<table class="nw">
+<tr><th>kind</th><th>CS が DB に入れるもの</th></tr>
+<tr><td><code>message</code></td><td><code>thread::append_message</code> (<code>events</code> と <code>events_fts</code>)</td></tr>
+<tr><td><code>journal</code>、<code>journal_clear</code></td><td><code>journal</code> の行 (再開の手がかり)</td></tr>
+<tr><td><code>request</code>、<code>tool</code></td><td><code>requests</code> と <code>tool_calls</code>。<code>tool</code> は同じ送信待ちキューの <code>request</code> の番号で親を指し、CS は <code>lease_requests</code> で DB の id を引く</td></tr>
+<tr><td><code>memory_op</code></td><td>圧縮が書く <code>memory_ops</code> の行</td></tr>
+<tr><td><code>limit_enter</code>、<code>limit_clear</code></td><td><code>limit_waits</code> の行。入れたときに <code>LimitWait</code> のイベントを出す</td></tr>
+<tr><td><code>progress</code></td><td><code>tasks</code> の <code>note</code>、<code>percent</code></td></tr>
+<tr><td><code>report</code></td><td><code>task_report</code> の報告。<code>turn_result</code> を入れるまで割り当てに結びつけて残す</td></tr>
+<tr><td><code>skill_read</code>、<code>skill_review</code></td><td><code>skill_reads</code>、見直しの記録</td></tr>
+<tr><td><code>integration</code></td><td><code>tasks</code> の <code>merge_state</code>、<code>merged_sha</code> など</td></tr>
+<tr><td><code>turn_result</code></td><td>ターンの結果 (<code>done</code>、<code>failed</code>)、統合の結果、<code>skill_feedback</code>、<code>record_turn</code> の中身。CS はここで状態を書き、報告カードを作り、<code>worktree::settle</code> を行う</td></tr>
+<tr><td><code>compaction</code></td><td><code>thread::commit_compaction</code></td></tr>
+<tr><td><code>turn_end</code></td><td>割り当ての終わり。CS は割り当てを <code>ended</code> にし、<code>task_inputs</code> の入力をスレッドへ移し、入力があれば次の割り当て (<code>starting</code> の行) を作る。この三つは一つのトランザクションで行う。割り当てが <code>reason = cancel</code> なら、入力はスレッドへ移すだけで次の割り当ては作らない</td></tr>
+</table>
+<p>タスクの状態は項目にしない。状態は、CS が <code>live</code> で届くストリームと <code>activity</code> から作る、残さない表示用のものである。</p>
+
+<h3>CS の DB に足す表 (<code>src-tauri/schema/60_task_leases.sql</code>)</h3>
+<table class="nw">
+<tr><th>表</th><th>中身</th></tr>
+<tr><td><code>task_leases</code></td><td>割り当て。<code>kind</code> (<code>turn</code> か <code>integrate</code>)、<code>state</code> (<code>starting</code>、<code>running</code>、<code>cancelled</code>、<code>ended</code>、<code>lost</code>)、<code>reason</code> (<code>cancelled</code> のとき <code>interrupt</code> か <code>cancel</code>)、<code>pid</code>、<code>holds_slot</code> (同時実行の枠を持っているか)、<code>token_hash</code> (割り当て専用のトークンのハッシュ)、<code>plan</code> (認証情報を除いた <code>TurnPlan</code>)、<code>applied_seq</code></td></tr>
+<tr><td><code>lease_requests</code></td><td>送信待ちキューの <code>request</code> の番号から <code>requests.id</code> を引く表。CS が起動し直した後も <code>tool</code> の親を引ける</td></tr>
+<tr><td><code>lease_calls</code></td><td>書き込みを伴う問い合わせの答え。送り直されても 1 回だけ動かす</td></tr>
+<tr><td><code>task_inputs</code></td><td>割り当ての間に届いたタスクへの入力 (<code>origin</code> は <code>human</code>、<code>bot</code>、<code>system</code>)。届いたらすぐ書き、割り当てが終わったらスレッドへ移す</td></tr>
+</table>
+
+<h3 id="startup">DB の持ち主が起動したときの順序</h3>
+<p>CS もスタンドアローン復旧モードも、起動したときは次の順で動く。2 から 5 をこの順に決めておくのは、取り込む前に再開の判定をすると、すでに終わったターンを <code>journal</code> の行を見て再開してしまうからである。</p>
+<figure>
+<svg viewBox="0 0 1000 144" role="img" aria-label="DB の持ち主が起動したときの順序">
+  <defs>
+    <marker id="m9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker>
+  </defs>
+  <rect class="cs" x="12" y="20" width="176" height="104" rx="6"/>
+  <text x="24" y="46" font-size="13" class="b">1 db-owner.lock</text>
+  <text x="24" y="70" font-size="12" class="sub">lock を取る。取れなければ</text>
+  <text x="24" y="88" font-size="12" class="sub">pid と役割を示して終わる</text>
+  <line class="ln" x1="190" y1="72" x2="208" y2="72" marker-end="url(#m9)"/>
+  <rect class="cs" x="210" y="20" width="176" height="104" rx="6"/>
+  <text x="222" y="46" font-size="13" class="b">2 割り当ての扱い</text>
+  <text x="222" y="70" font-size="12" class="sub">ended でも lost でもない</text>
+  <text x="222" y="88" font-size="12" class="sub">割り当ての lock を試し、</text>
+  <text x="222" y="106" font-size="12" class="sub">下の表のとおりに扱う</text>
+  <line class="ln" x1="388" y1="72" x2="406" y2="72" marker-end="url(#m9)"/>
+  <rect class="cs" x="408" y="20" width="176" height="104" rx="6"/>
+  <text x="420" y="46" font-size="13" class="b">3 枠を取る</text>
+  <text x="420" y="70" font-size="12" class="sub">holds_slot が立っている</text>
+  <text x="420" y="88" font-size="12" class="sub">生きた割り当ての数だけ</text>
+  <text x="420" y="106" font-size="12" class="sub">取った状態にする</text>
+  <line class="ln" x1="586" y1="72" x2="604" y2="72" marker-end="url(#m9)"/>
+  <rect class="cs" x="606" y="20" width="176" height="104" rx="6"/>
+  <text x="618" y="46" font-size="13" class="b">4 積んだ入力</text>
+  <text x="618" y="70" font-size="12" class="sub">task_inputs の入力を</text>
+  <text x="618" y="88" font-size="12" class="sub">スレッドへ移して始める</text>
+  <text x="618" y="106" font-size="12" class="sub">取り消し済みは移すだけ</text>
+  <line class="ln" x1="784" y1="72" x2="802" y2="72" marker-end="url(#m9)"/>
+  <rect class="cs" x="804" y="20" width="176" height="104" rx="6"/>
+  <text x="816" y="46" font-size="13" class="b">5 再開の判定</text>
+  <text x="816" y="70" font-size="12" class="sub">生きている Worker の</text>
+  <text x="816" y="88" font-size="12" class="sub">タスクと、2 と 4 で</text>
+  <text x="816" y="106" font-size="12" class="sub">決着したタスクは除く</text>
+</svg>
+<figcaption>5 の判定は、いまの <code>tasks::start</code> と同じである (<code>journal</code> の行があるか、履歴がモデルの番で止まっていれば再開する)。</figcaption>
+</figure>
+<table>
+<tr><th>割り当ての状態</th><th><code>lock</code></th><th>CS の動き</th></tr>
+<tr><td><code>running</code> か <code>cancelled</code></td><td>取れない (Worker が生きている)</td><td>そのタスクを再開しない。Worker の <code>hello</code> を待ち、<code>welcome</code> で入れ終えた番号を返す。<code>cancelled</code> なら繋がったときにもう一度 <code>cancel</code> を送る</td></tr>
+<tr><td><code>running</code> か <code>cancelled</code></td><td>取れる (Worker が終わっている)</td><td>送信待ちキューのファイルを取り込む。<code>turn_end</code> があれば普通に終わらせる。なければ <a href="#wkdown">Worker が落ちた後の扱い</a> にする</td></tr>
+<tr><td><code>starting</code></td><td>取れない</td><td>Worker が割り当てを受け取る前である。作ってから 60 秒たっても <code>claim</code> が来なければ pid に TERM を送り、Worker が落ちた後の扱いにする</td></tr>
+<tr><td><code>starting</code></td><td>取れる</td><td>作ってから 60 秒たっていて、pid のプロセスもいなければ、Worker が受け取る前に落ちたと見なす。<code>lost</code> にして、新しい割り当てを作る (受け取る前なので、何も実行していない)。60 秒たっていなければ、まだロックを取る前の Worker かもしれないので何もしない</td></tr>
+</table>
+<div class="note"><b>同時実行の枠</b>: 枠は CS が持ち、枠を取ってから Worker を起動する (利用上限の待ちが残っているターンは、いまと同じく枠を取らずに起動する)。枠は割り当ての id ごとに持ち、<code>task_leases</code> の <code>holds_slot</code> に持っているかを書く。利用上限の待ちに入った Worker は <code>slot_release</code> で枠を返し、待ち終わったら <code>slot_take</code> で取り直す。この二つは同じ割り当てから何度届いても結果が同じになる (持っているのに取る、持っていないのに返す、は何もしない)。CS が起動し直したときは、上の 3 のとおり <code>holds_slot</code> が立っている割り当てだけを数え、利用上限の待ちで枠を返している割り当ては数えない。CS が落ちているときは返却も取り直しもせずに続けるので、枠の数を一時的に超えることがある。超えることは許し、CS が戻ったら上の 3 で実際の数に合わせる。CS が落ちている間は新しい Worker を起動しないので、超えるのは CS が落ちる前に枠を返していた Worker の数までである。</div>
+
+<h2 id="recovery">障害復旧とスタンドアローン復旧モード</h2>
+<figure>
+<svg viewBox="0 0 1000 716" role="img" aria-label="障害復旧のフロー図">
+  <defs>
+    <marker id="m5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker>
+  </defs>
+  <rect class="pnl" x="140" y="20" width="440" height="44" rx="6"/>
+  <text x="360" y="47" font-size="13" text-anchor="middle" class="b">アプリか CS が起動しない、または固まる</text>
+  <line class="ln" x1="360" y1="64" x2="360" y2="92" marker-end="url(#m5)"/>
+
+  <rect class="dec" x="140" y="94" width="440" height="44" rx="6"/>
+  <text x="360" y="121" font-size="13" text-anchor="middle">launchd が起動し直して戻るか (ステップ 3 から)</text>
+  <line class="ln" x1="580" y1="116" x2="638" y2="116" marker-end="url(#m5)"/><text x="609" y="108" font-size="11.5" text-anchor="middle">はい</text>
+  <rect class="wh" x="640" y="90" width="320" height="52" rx="6"/>
+  <text x="654" y="112" font-size="12.5" class="b">戻る: そのまま使う</text>
+  <text x="654" y="131" font-size="12">Worker は繋ぎ直して送り直す</text>
+  <line class="ln" x1="360" y1="138" x2="360" y2="166" marker-end="url(#m5)"/><text x="370" y="157" font-size="11.5">いいえ</text>
+
+  <rect class="wh" x="140" y="168" width="440" height="58" rx="6"/>
+  <text x="154" y="191" font-size="12.5">ステップ 2: db-owner.lock の pid を kill する</text>
+  <text x="154" y="213" font-size="12.5">ステップ 3: launchctl bootout で外す</text>
+  <line class="ln" x1="360" y1="226" x2="360" y2="252" marker-end="url(#m5)"/>
+
+  <rect class="cs" x="140" y="254" width="440" height="44" rx="6"/>
+  <text x="360" y="281" font-size="13" text-anchor="middle" class="b">ioti --standalone で起動する (画面のボタンでも同じ)</text>
+  <line class="ln" x1="360" y1="298" x2="360" y2="326" marker-end="url(#m5)"/>
+
+  <rect class="dec" x="140" y="328" width="440" height="44" rx="6"/>
+  <text x="360" y="355" font-size="13" text-anchor="middle">db-owner.lock が取れるか</text>
+  <line class="ln" x1="580" y1="350" x2="638" y2="350" marker-end="url(#m5)"/><text x="609" y="342" font-size="11.5" text-anchor="middle">いいえ</text>
+  <rect class="wh" x="640" y="320" width="320" height="60" rx="6"/>
+  <text x="654" y="344" font-size="12">取れない: 持っている pid と役割を示して止まる</text>
+  <text x="654" y="366" font-size="12">そのプロセスを止めて起動し直す</text>
+  <path class="ln2" d="M800,320 V276 H582" marker-end="url(#m5)"/>
+  <line class="ln" x1="360" y1="372" x2="360" y2="400" marker-end="url(#m5)"/><text x="370" y="391" font-size="11.5">はい</text>
+
+  <rect class="cs" x="140" y="402" width="440" height="60" rx="6"/>
+  <text x="154" y="426" font-size="12.5" class="b">スタンドアローン復旧モードで動く (1 プロセス)</text>
+  <text x="154" y="448" font-size="12">チャット、Discord、タスクが動き、送信待ちキューも取り込む</text>
+  <line class="ln" x1="360" y1="462" x2="360" y2="490" marker-end="url(#m5)"/>
+
+  <rect class="wh" x="140" y="492" width="440" height="44" rx="6"/>
+  <text x="360" y="519" font-size="13" text-anchor="middle">Selfupgrade に頼んで直し、ビルドする</text>
+  <line class="ln" x1="360" y1="536" x2="360" y2="564" marker-end="url(#m5)"/>
+
+  <rect class="wh" x="140" y="566" width="440" height="60" rx="6"/>
+  <text x="154" y="590" font-size="12.5">スタンドアローン復旧モードを終わらせて CS を戻す</text>
+  <text x="154" y="612" font-size="12">アプリを起動するか launchctl bootstrap</text>
+  <line class="ln" x1="360" y1="626" x2="360" y2="654" marker-end="url(#m5)"/>
+
+  <rect class="pnl" x="140" y="656" width="440" height="44" rx="6"/>
+  <text x="360" y="683" font-size="13" text-anchor="middle" class="b">CS が残りを取り込み、journal から再開する</text>
+
+  <rect class="wk" x="640" y="430" width="320" height="172" rx="6"/>
+  <text x="654" y="454" font-size="12.5" class="b">その間の Worker</text>
+  <text x="654" y="478" font-size="12">ターンを続け、送信待ちキューにためる</text>
+  <text x="654" y="500" font-size="12">終わったらファイルを残して終わる</text>
+  <text x="654" y="522" font-size="12">生きている間は、そのタスクを</text>
+  <text x="654" y="540" font-size="12">再開しない (lock で分かる)</text>
+  <text x="654" y="566" font-size="12">届いた入力は task_inputs に積むだけ</text>
+  <text x="654" y="588" font-size="12">取り消しは Worker の pid に TERM</text>
+</svg>
+<figcaption>薄い青の枠は分かれ道。CS とスタンドアローン復旧モードは同じ harness.db を使うので、移し替えるものはない。</figcaption>
+</figure>
+
+<h3>スタンドアローン復旧モードで起きること</h3>
+<ul>
+<li><code>db-owner.lock</code> を取り、harness.db を直接開く (いまのアプリと同じ 1 プロセスの形)。</li>
+<li>画面、チャット、ルーチン、Discord が動く。Selfupgrade に画面からも Discord からも復旧の作業を頼める。</li>
+<li>タスクのターンは Worker を起動せず、プロセスの中で <code>tasks::exec::execute</code> を <code>DirectTaskStore</code> で動かす。</li>
+<li>CS の HTTP の待ち受けは開かない。CS に固有のコードが壊れていても起動できるようにするためである。</li>
+<li>送信待ちキューのファイルの見回りを行う。起動したときは <a href="#startup">DB の持ち主が起動したときの順序</a> で割り当てを片付ける。</li>
+<li>生きている Worker のタスクは、その Worker が終わって <code>lock</code> が外れるまで再開しない。その間にそのタスクへ届いた入力は <code>task_inputs</code> に積むだけにし、プロセスの中で新しいターンを始めない。取り消しは Worker の pid に TERM を送って行う (WebSocket がないので <code>cancel</code> を送れないため。統合の途中なら Worker は統合を終えてから止まる)。</li>
+<li>CS の「次の割り当てを作る」は、スタンドアローン復旧モードでは「プロセスの中でターンを始める」と読み替える。<code>lock</code> が外れた後の積んだ入力も、こうして始める。</li>
+</ul>
+
+<h3>ステップ 2 の間の手順</h3>
+<p>ステップ 2 では CS はアプリのプロセスの中にある。アプリが起動しない、または固まったときは次のようにする。実行ファイルの場所は、本体のチェックアウト (<code>~/programs/my-harness</code>) で作った開発ビルドの場合である。</p>
+<pre><code>DATA="$HOME/Library/Application Support/net.udama.ioti"
+# 1. 固まったアプリが残っていれば止める
+#    (db-owner.lock の 1 行目がその pid)
+kill "$(head -1 "$DATA/db-owner.lock")"
+# 2. スタンドアローン復旧モードで起動する
+"$HOME/programs/my-harness/target/debug/ioti" --standalone</code></pre>
+<p><code>pkill ioti</code> は使わない。Worker も同じ <code>ioti</code> の実行ファイルなので、実行中のタスクまで止めてしまう。
+復旧の作業が終わったら、スタンドアローン復旧モードの窓を閉じて終わらせ、いつもどおりアプリを起動する。DB は同じファイルなので移し替えるものはない。スタンドアローン復旧モードの中で実行中だったタスクは、いまの再開の仕組みで続きから動く。</p>
+<h3>ステップ 3 からの手順</h3>
+<p>ステップ 3 では CS は launchd の下で動き、落ちても launchd が起動し直す。起動し直しても落ち続けるときにスタンドアローン復旧モードを使う。</p>
+<pre><code># 1. launchd に CS を起動し直させないよう外す
+launchctl bootout gui/$(id -u)/net.udama.ioti.server
+# 2. 画面の「スタンドアローン復旧モードで起動」を押す
+#    手で起動するなら次の 1 行
+"$HOME/programs/my-harness/target/debug/ioti" --standalone
+# 3. 直したら、スタンドアローン復旧モードを終わらせてから CS を戻す
+launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/net.udama.ioti.server.plist"</code></pre>
+<p>画面のボタンは、<code>db-owner.lock</code> を取れるかを先に確かめ、取れないときは持っている pid を示して止める。</p>
+
+<h3>防げることと防げないこと</h3>
+<table>
+<tr><th>壊れたところ</th><th>スタンドアローン復旧モードで復旧できるか</th></tr>
+<tr><td>CS の待ち受け、割り当て、WebSocket、取り込みのコード</td><td>できる (使わない)</td></tr>
+<tr><td>Worker の起動と繋ぎ直しのコード</td><td>できる (使わない)</td></tr>
+<tr><td>画面と CS の間の HTTP のコード (ステップ 3)</td><td>できる (1 プロセスなので使わない)</td></tr>
+<tr><td>DB の層、マイグレーション、チャットのターンなど共通のコード</td><td>できない。git で前の版に戻してビルドし直す手作業になる</td></tr>
+<tr><td>harness.db のファイルそのもの</td><td>できない。この設計の範囲の外</td></tr>
+</table>
+
+<h2 id="steps">段階的移行</h2>
+<div class="tabs" role="tablist">
+  <button type="button" role="tab" data-tab="1" aria-selected="true">ステップ 1: Store の境界</button>
+  <button type="button" role="tab" data-tab="2" aria-selected="false">ステップ 2: Worker のプロセス分離</button>
+  <button type="button" role="tab" data-tab="3" aria-selected="false">ステップ 3: Frontend client と CS の分離</button>
+</div>
+
+<section class="pane" data-pane="1" role="tabpanel">
+<h3>ステップ 1: Store と実行ループの境界の整理</h3>
+<p>1 プロセスのままで、動きは変えない。タスクのターンの実行部分が DB に直接触れない形に直す。</p>
+<figure>
+<svg viewBox="0 0 1000 150" role="img" aria-label="ステップ 1 のプロセス構成">
+  <defs>
+    <marker id="m6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker>
+  </defs>
+  <rect class="pnl" x="20" y="20" width="760" height="112" rx="6"/>
+  <text x="34" y="42" font-size="13" class="b">ioti (1 プロセス、動きは変えない)</text>
+  <rect class="fe" x="34" y="58" width="120" height="56" rx="6"/>
+  <text x="94" y="91" font-size="12.5" text-anchor="middle">画面</text>
+  <rect class="cs" x="166" y="58" width="166" height="56" rx="6"/>
+  <text x="249" y="81" font-size="12" text-anchor="middle" class="b">tasks/control.rs</text>
+  <text x="249" y="100" font-size="11.5" text-anchor="middle" class="sub">キュー、枠、準備</text>
+  <line x1="352" y1="50" x2="352" y2="126" stroke="#2F7CF6" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <text x="352" y="46" font-size="11.5" text-anchor="middle" fill="#2F7CF6">Store の境界</text>
+  <rect class="wk" x="372" y="58" width="190" height="56" rx="6"/>
+  <text x="467" y="81" font-size="12" text-anchor="middle" class="b">tasks/exec.rs</text>
+  <text x="467" y="100" font-size="11.5" text-anchor="middle" class="sub">agent::run から圧縮まで</text>
+  <line class="ln" x1="562" y1="86" x2="590" y2="86" marker-end="url(#m6)"/>
+  <rect class="wh" x="592" y="58" width="174" height="56" rx="6"/>
+  <text x="679" y="81" font-size="12" text-anchor="middle" class="b">DirectTaskStore</text>
+  <text x="679" y="100" font-size="11.5" text-anchor="middle" class="sub">DB に直接書く</text>
+  <line class="ln" x1="780" y1="86" x2="818" y2="86" marker-end="url(#m6)"/>
+  <path class="db" d="M820,48 a70,10 0 0,1 140,0 v72 a70,10 0 0,1 -140,0 z"/>
+  <path d="M820,48 a70,10 0 0,0 140,0" fill="none" stroke="#E2BC48"/>
+  <text x="890" y="92" font-size="13" text-anchor="middle" class="b">harness.db</text>
+</svg>
+</figure>
+<ul>
+<li>ioti-core: <code>agent::LoopStore</code> と <code>DbStore</code> を足し、<code>LoopParams</code> に <code>store</code> を足す。<code>agent.rs</code>、<code>limits.rs</code>、<code>compaction.rs</code> の DB への書き込みを <code>store</code> に通す。core のブランチに対してアプリを作って試し、core を先に取り込む (<code>app-against-core-branch</code> のスキルの手順)。</li>
+<li>ioti-core: <code>image_generate</code> が DB から読んでいるボットと役割は、外から渡せる形にする。</li>
+<li>my-harness: <code>tasks.rs</code> を <code>tasks/control.rs</code> と <code>tasks/exec.rs</code> に分け、<code>TurnPlan</code>、<code>TaskStore</code>、<code>DirectTaskStore</code> を足す。タスクの道具 (<code>tools/tasks.rs</code>、<code>tools/reports.rs</code>、メモリの道具、開発用サーバーの道具、<code>skill</code>、<code>team.rs</code>、<code>speculate.rs</code>、<code>skills_review.rs</code>) は、DB に触れる部分を <code>TaskStore</code> に通す。</li>
+<li>my-harness: <code>skills::judge</code> から <code>skill_feedback</code> の書き込みを分ける。</li>
+<li>my-harness: <code>worktree.rs</code> の三つのロック (repo、merge、fetch) をファイルロック (std の <code>File::try_lock</code>、Unix では <code>flock</code>) に替える。置き場は <code>data_dir/locks/</code> である。</li>
+<li>ioti-router: <code>AuthStore</code> に、OAuth とサインインのトークンの更新を外に頼むための trait を足す (Worker で使う)。</li>
+</ul>
+<p><b>終わりの条件</b>: いまのテストがすべて通る。<code>exec.rs</code> に <code>core.db</code> が出てこないことを確かめるテストと、<code>PRAGMA query_only = ON</code> の Core で <code>execute</code> が動くテストが通る。<code>ScriptedLlm</code> で 1 ターンを動かし、<code>events</code> の中身が分ける前と同じになる。</p>
+</section>
+
+<section class="pane" data-pane="2" role="tabpanel">
+<h3>ステップ 2: Worker のプロセス分離</h3>
+<p>画面と CS は同じプロセスのまま、タスクのターンだけを <code>ioti worker</code> に出す。</p>
+<figure>
+<svg viewBox="0 0 1000 160" role="img" aria-label="ステップ 2 のプロセス構成">
+  <defs>
+    <marker id="m7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker>
+  </defs>
+  <path class="db" d="M20,58 a65,10 0 0,1 130,0 v62 a65,10 0 0,1 -130,0 z"/>
+  <path d="M20,58 a65,10 0 0,0 130,0" fill="none" stroke="#E2BC48"/>
+  <text x="85" y="98" font-size="13" text-anchor="middle" class="b">harness.db</text>
+  <line class="ln" x1="188" y1="88" x2="152" y2="88" marker-end="url(#m7)"/>
+  <rect class="pnl" x="190" y="20" width="340" height="124" rx="6"/>
+  <text x="204" y="42" font-size="13" class="b">ioti (画面と CS、同じプロセス)</text>
+  <rect class="fe" x="204" y="56" width="90" height="76" rx="6"/>
+  <text x="249" y="99" font-size="12.5" text-anchor="middle">画面</text>
+  <rect class="cs" x="304" y="56" width="212" height="38" rx="6"/>
+  <text x="410" y="80" font-size="12" text-anchor="middle">CS: キュー、割り当て、取り込み</text>
+  <rect class="whcs" x="304" y="100" width="212" height="32" rx="6"/>
+  <text x="410" y="121" font-size="12" text-anchor="middle">待ち受け 127.0.0.1</text>
+  <line class="ln" x1="532" y1="88" x2="598" y2="88" marker-start="url(#m7)" marker-end="url(#m7)"/>
+  <text x="565" y="80" font-size="11" text-anchor="middle">WebSocket</text>
+  <rect class="whwk" x="616" y="46" width="220" height="90" rx="6" opacity="0.7"/>
+  <rect class="whwk" x="608" y="38" width="220" height="90" rx="6" opacity="0.85"/>
+  <rect class="wk" x="600" y="30" width="220" height="90" rx="6"/>
+  <text x="614" y="54" font-size="13" class="b">ioti worker</text>
+  <text x="614" y="76" font-size="12">1 ターンに 1 プロセス</text>
+  <text x="614" y="98" font-size="12" class="sub">outbox.db を持つ</text>
+  <line class="ln" x1="838" y1="80" x2="878" y2="80" marker-end="url(#m7)"/>
+  <rect class="ex" x="880" y="55" width="100" height="50" rx="6"/>
+  <text x="930" y="85" font-size="12.5" text-anchor="middle" class="b">LLM API</text>
+</svg>
+</figure>
+<ul>
+<li><code>ioti worker</code>、<code>RemoteTaskStore</code>、送信待ちキュー (<code>data_dir/workers/&lt;lease_id&gt;/outbox.db</code> と <code>lock</code>) を足す。</li>
+<li>アプリのプロセスの中に CS の待ち受け (axum、<code>127.0.0.1</code> のランダムなポート、<code>server.json</code>) と、<code>/worker/v1/claim</code>、<code>/worker/v1/connect</code> を足す。</li>
+<li><code>task_leases</code>、<code>lease_requests</code>、<code>lease_calls</code>、<code>task_inputs</code> の表と、取り込みの処理と、送信待ちキューのファイルの見回りを足す。</li>
+<li>ioti-platform: 親が死んでも残る子を起動し、<code>Tree</code> を落としても殺さない <code>Tree::spawn_detached</code> を足す。Worker の起動に使う。</li>
+<li>ioti-platform に <code>AsyncTree::spawn_tied</code> を足し、Worker の中の bash と stdio の MCP サーバーをそれで起動する。</li>
+<li>起動時の順序と、割り込み、取り消し、枠の数え直しを <code>tasks/control.rs</code> に足す。</li>
+<li><code>--standalone</code> と <code>db-owner.lock</code> を足す。</li>
+</ul>
+<p><b>終わりの条件</b>: タスクの実行中に <code>bun run reload rust</code> をしても、ターンは止まらず、ツール呼び出しが "Interrupted" にならない。アプリを <code>kill -9</code> で落として起動し直すと、その間の結果が 1 回だけ入り、画面に出る。アプリが落ちたままターンが終わると、送信待ちキューのファイルが残り、次の起動で取り込まれる。Worker を <code>kill -9</code> で落とすと、bash のコマンドも止まり、タスクが <code>journal</code> から続きを始める。<code>--standalone</code> で起動でき、CS が生きているときは <code>db-owner.lock</code> で断られる。</p>
+</section>
+
+<section class="pane" data-pane="3" role="tabpanel">
+<h3>ステップ 3: Frontend client と CS の HTTP と WebSocket での分離</h3>
+<p>CS を画面のない <code>ioti server</code> にして launchd で動かし、画面は HTTP と WebSocket で CS と話す。</p>
+<figure>
+<svg viewBox="0 0 1000 220" role="img" aria-label="ステップ 3 のプロセス構成">
+  <defs>
+    <marker id="m8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker>
+  </defs>
+  <rect class="fe" x="20" y="40" width="170" height="70" rx="6"/>
+  <text x="105" y="68" font-size="13" text-anchor="middle" class="b">ioti</text>
+  <text x="105" y="90" font-size="12" text-anchor="middle">Frontend client</text>
+  <line class="ln" x1="192" y1="75" x2="268" y2="75" marker-start="url(#m8)" marker-end="url(#m8)"/>
+  <text x="230" y="62" font-size="11" text-anchor="middle">HTTP と</text>
+  <text x="230" y="94" font-size="11" text-anchor="middle">WebSocket</text>
+  <rect class="cs" x="270" y="25" width="250" height="100" rx="6"/>
+  <text x="284" y="50" font-size="13" class="b">ioti server (CS)</text>
+  <text x="284" y="73" font-size="12">launchd の LaunchAgent</text>
+  <text x="284" y="96" font-size="12" class="sub">キュー、割り当て、取り込み、Discord</text>
+  <line class="ln" x1="395" y1="125" x2="395" y2="148" marker-end="url(#m8)"/>
+  <path class="db" d="M330,160 a65,9 0 0,1 130,0 v40 a65,9 0 0,1 -130,0 z"/>
+  <path d="M330,160 a65,9 0 0,0 130,0" fill="none" stroke="#E2BC48"/>
+  <text x="395" y="188" font-size="12.5" text-anchor="middle" class="b">harness.db</text>
+  <line class="ln" x1="522" y1="75" x2="598" y2="75" marker-start="url(#m8)" marker-end="url(#m8)"/>
+  <text x="560" y="67" font-size="11" text-anchor="middle">WebSocket</text>
+  <rect class="whwk" x="616" y="46" width="220" height="90" rx="6" opacity="0.7"/>
+  <rect class="whwk" x="608" y="38" width="220" height="90" rx="6" opacity="0.85"/>
+  <rect class="wk" x="600" y="30" width="220" height="90" rx="6"/>
+  <text x="614" y="54" font-size="13" class="b">ioti worker</text>
+  <text x="614" y="76" font-size="12">1 ターンに 1 プロセス</text>
+  <text x="614" y="98" font-size="12" class="sub">outbox.db を持つ</text>
+  <line class="ln" x1="838" y1="75" x2="878" y2="75" marker-end="url(#m8)"/>
+  <rect class="ex" x="880" y="50" width="100" height="50" rx="6"/>
+  <text x="930" y="80" font-size="12.5" text-anchor="middle" class="b">LLM API</text>
+</svg>
+</figure>
+<ul>
+<li><code>ioti server</code> を足す。<code>data_dir</code> は、すでにある <code>ioti_platform::dirs::data(&lt;識別子&gt;)</code> で決める。識別子は引数 <code>--identifier</code> で渡し (LaunchAgent の plist に書く)、既定だけを <code>net.udama.ioti</code> にする。試験用のインスタンスの CS が本物の harness.db を開かないようにするためである。古い識別子からの移し替え (<code>relocate</code>) は <code>ioti server</code> では行わず、済んでいないときは起動を断って、Frontend client かスタンドアローン復旧モードで一度起動するよう示す。</li>
+<li>148 個の Tauri コマンドのうち、データを扱うものを <code>POST /api/&lt;コマンド名&gt;</code> に載せ替える。引数と戻り値の JSON はいまの invoke と同じにする。<code>State&lt;'_, AppState&gt;</code> を受ける 140 個のコマンドは、<code>&amp;AppState</code> を受ける普通の関数に直して CS に移す (機械的な書き換え)。</li>
+<li>バイナリを返す <code>tool_output_image</code> は、<code>GET /api/tool_output_image?path=...</code> で画像のバイト列をそのまま返す。</li>
+<li>イベント (<code>core-event</code>、<code>core-resync</code>、<code>login-ui</code>、<code>navigate</code>) は <code>/api/events</code> の WebSocket で流す。<code>src/api.ts</code> の <code>invoke</code> は fetch に、<code>listen</code> は WebSocket に置き換える。窓、OS 通知、リンクを開く操作、フォントは Frontend client の Tauri コマンドに残す。</li>
+<li>Frontend client は起動時に <code>server.json</code> からポートとトークンを読む。WebSocket が切れたら「CS に繋がっていません」と出して繋ぎ直しを続け、30 秒続いたら「スタンドアローン復旧モードで起動」のボタンを足す。Tauri の CSP の <code>connect-src</code> に 127.0.0.1 の http と ws を足す。</li>
+<li>LaunchAgent (<code>~/Library/LaunchAgents/net.udama.ioti.server.plist</code>、<code>KeepAlive</code> あり) を置く手順を足す。</li>
+</ul>
+<p><b>終わりの条件</b>: 窓を閉じても、Frontend client を <code>kill -9</code> で落としても、タスクと Discord が動き続ける。Frontend client を起動し直すと、繋ぎ直して同じ画面に戻る。CS を <code>kill -9</code> で落とすと、launchd が起動し直し、画面が繋ぎ直し、Worker の結果が入る。</p>
+</section>
+
+<h3>作業の分け方</h3>
+<p>略号の WK は Worker の分離の作業を指す。WK-1a、WK-1c、WK-1d、WK-2c は互いに独立しているので、最初に並行して進められる。</p>
+<table class="nw">
+<tr><th>略号</th><th>中身</th><th>触る場所</th><th>前提</th></tr>
+<tr><td>WK-1a</td><td><code>LoopStore</code> と <code>DbStore</code>、<code>LoopParams::store</code>、<code>image_generate</code> の読み出しの分離</td><td>ioti-core の <code>agent.rs</code>、<code>limits.rs</code>、<code>compaction.rs</code>、<code>tools/image.rs</code></td><td>なし</td></tr>
+<tr><td>WK-1b</td><td><code>tasks.rs</code> を制御と実行に分け、<code>TurnPlan</code>、<code>TaskStore</code>、<code>DirectTaskStore</code> を足す。DB に直接触れないことを確かめるテスト</td><td><code>tasks.rs</code>、<code>tasks/</code>、<code>tools/</code>、<code>skills/</code>、<code>skills_review.rs</code></td><td>WK-1a</td></tr>
+<tr><td>WK-1c</td><td>worktree のロックをファイルロックに替える</td><td><code>worktree.rs</code></td><td>なし</td></tr>
+<tr><td>WK-1d</td><td><code>AuthStore</code> の更新を外に頼むための trait</td><td>ioti-router の <code>auth.rs</code></td><td>なし</td></tr>
+<tr><td>WK-2a</td><td>待ち受け、<code>server.json</code>、四つの表、取り込み、見回り</td><td><code>src-tauri/src/server/</code> (新規)、<code>schema/60_task_leases.sql</code></td><td>WK-1b</td></tr>
+<tr><td>WK-2b</td><td><code>ioti worker</code>、<code>RemoteTaskStore</code>、送信待ちキュー</td><td><code>src-tauri/src/worker/</code> (新規)、<code>main.rs</code></td><td>WK-1b、WK-1d</td></tr>
+<tr><td>WK-2c</td><td><code>Tree::spawn_detached</code> と <code>AsyncTree::spawn_tied</code>、bash と MCP の起動の切り替え</td><td>ioti-platform の <code>process</code>、ioti-core の <code>tools/shell.rs</code>、<code>mcp.rs</code></td><td>なし</td></tr>
+<tr><td>WK-2d</td><td>起動時の順序、割り込み、取り消し、枠の数え直し</td><td><code>tasks/control.rs</code></td><td>WK-2a、WK-2b、WK-2c</td></tr>
+<tr><td>WK-2e</td><td><code>--standalone</code>、<code>db-owner.lock</code></td><td><code>lib.rs</code></td><td>WK-2a</td></tr>
+<tr><td>WK-3a</td><td><code>ioti server</code> と Tauri を使わない起動</td><td><code>lib.rs</code></td><td>ステップ 2</td></tr>
+<tr><td>WK-3b</td><td>Tauri コマンドの HTTP への載せ替えとイベントの WebSocket</td><td><code>commands/</code>、<code>server/</code></td><td>WK-3a</td></tr>
+<tr><td>WK-3c</td><td><code>src/api.ts</code> の置き換え、繋がっていないときの表示</td><td><code>src/</code></td><td>WK-3b</td></tr>
+<tr><td>WK-3d</td><td>Frontend client の Tauri の部分、LaunchAgent</td><td><code>shell.rs</code>、<code>tauri.conf.json</code></td><td>WK-3b</td></tr>
+</table>
+
+<h3 id="tests">テスト</h3>
+<table>
+<tr><th>確かめること</th><th>どうやって</th></tr>
+<tr><td>実行部分が DB に直接触れない</td><td><code>exec.rs</code> のソースを読むテスト。<code>query_only</code> の Core で <code>execute</code> を動かすテスト</td></tr>
+<tr><td>分けても結果が同じ</td><td><code>ScriptedLlm</code> で 1 ターンを動かし、<code>events</code> の中身を分ける前のものと比べる</td></tr>
+<tr><td>同じ項目が 2 回入らない</td><td>同じ送信待ちキューを 2 回取り込み、<code>events</code> と <code>requests</code> の行の数が変わらないこと</td></tr>
+<tr><td>書き込みを伴う問い合わせが 2 回動かない</td><td>同じ <code>call_id</code> で 2 回問い合わせ、<code>task_team</code> の行が 1 行であること</td></tr>
+<tr><td>取り消し後の状態が上書きされない</td><td><code>cancelled</code> の割り当てから <code>activity</code> を送り、<code>tasks.status</code> が <code>cancelled</code> のままであること</td></tr>
+<tr><td>起動時の順序</td><td>終わった Worker の送信待ちキュー (<code>turn_end</code> あり) と <code>journal</code> の行が残った状態で起動し、ターンが再開されないこと</td></tr>
+<tr><td>ターンの結果の後に落ちても上書きしない</td><td><code>turn_result</code> を入れた後に Worker を落とし、状態が <code>done</code> のままで、報告カードが 1 枚であること</td></tr>
+<tr><td>積んだ入力が残らない</td><td><code>turn_end</code> の後、次の割り当てを作る前に CS を落とし、起動し直すと入力がスレッドへ移ってターンが始まること</td></tr>
+<tr><td>枠を二重に数えない</td><td>利用上限の待ちで枠を返した Worker がいる状態で CS を起動し直し、待ちが終わった後の枠の数が 1 つ分であること</td></tr>
+<tr><td>Worker が harness.db を開かない</td><td>harness.db のない <code>data_dir</code> で <code>ioti worker</code> を動かし、終わってもできていないこと</td></tr>
+<tr><td>道具の定義が一致する</td><td>CS と Worker で同じ割り当てから作った <code>tools_hash</code> が等しいこと</td></tr>
+<tr><td>DB の持ち主が一人</td><td><code>db-owner.lock</code> を持つプロセスがいるときに <code>--standalone</code> が断られること</td></tr>
+<tr><td>送り直し</td><td>WebSocket を途中で切り、繋ぎ直した後に <code>welcome</code> の番号の次から送られ、抜けも重なりもないこと</td></tr>
+</table>
+
+<h2 id="options">案の比較</h2>
+<p>色の付いた行が選んだ案である。</p>
+
+<details open>
+<summary>Worker と DB の関係</summary>
+<table>
+<tr><th>案</th><th>中身</th><th>良い点</th><th>悪い点</th></tr>
+<tr><td>A: 直接開く</td><td>Worker も harness.db を WAL で開いて書く</td><td>変更が最も少ない。CS が落ちても書ける</td><td>書き手が複数になる。reload の後も残る古い Worker が新しいスキーマに書く。別マシンへ移せない。Store の境界ができない</td></tr>
+<tr class="pick"><td>B: Store の境界と送信待ちキュー</td><td>Worker は DB を開かない。書き込みは送信待ちキューから CS へ送る。読み出しは割り当てに入れるか、オンラインの問い合わせにする</td><td>DB の持ち主は一つのまま。版の違いは送る形式の中に閉じる。別マシンへそのまま広げられる</td><td>Store の切り出しが要る (ステップ 1)。CS が落ちている間は読み出し系の道具が使えない</td></tr>
+<tr><td>C: 影の DB</td><td>Worker が手元に空の DB を持ってそこへ書き、CS が行ごと取り込む</td><td>ループの変更が少ない</td><td>取り込みの側がすべての表の意味と id の付け替えを知る必要がある。どこで何が書かれたかがコードから見えない</td></tr>
+</table>
+<p>B を選ぶ。reload の後も古いコードの Worker が動き続けるので、A では新しいスキーマに古いコードが書くことになる。B なら、古い Worker が送るのは送信待ちキューの決まった形式だけで、スキーマに触れるのは常に新しい CS である。C は取り込みの側の負担が A の問題を形を変えて抱え込むので採らない。</p>
+</details>
+
+<details>
+<summary>CS と Worker の通信方式</summary>
+<table>
+<tr><th>案</th><th>良い点</th><th>悪い点</th></tr>
+<tr><td>標準入出力のパイプ (JSON-RPC)</td><td>認証が要らない。作りが簡単</td><td>CS が落ちるとパイプが切れ、繋ぎ直せない。方針 2 を満たさない</td></tr>
+<tr><td>Unix ドメインソケット</td><td>ファイルの権限で守れる。ポートを使わない</td><td>Mac の中に閉じる。別マシンには別の方式が要る。ステップ 3 の画面との通信と別の仕組みになる</td></tr>
+<tr class="pick"><td>HTTP と WebSocket (127.0.0.1、トークン)</td><td>ステップ 3 の画面との通信と同じ仕組みで済む。別マシンへは待ち受け先を変えるだけ。hyper と tower はすでに依存にある</td><td>ポートとトークンを管理する必要がある</td></tr>
+<tr><td>gRPC</td><td>型が付く</td><td>依存が増える (tonic、prost)。webview から直接使いにくい</td></tr>
+</table>
+<p>サーバーの部品には axum を足す。待ち受けは <code>127.0.0.1</code> のランダムなポートにし、ポートは <code>data_dir/server.json</code> (権限 0600) に書く。CS は起動のたびにポートが変わるので、Worker は繋ぎ直すたびに <code>server.json</code> を読み直す。</p>
+</details>
+
+<details>
+<summary>認証情報の渡し方</summary>
+<table>
+<tr><th>案</th><th>良い点</th><th>悪い点</th></tr>
+<tr><td>a: リクエストのたびに CS に認証情報を尋ねる</td><td>Worker が秘密を長く持たない</td><td>毎回 CS が要り、CS が単一障害点に戻る</td></tr>
+<tr class="pick"><td>b: 開始時に要る分だけ渡し、更新は CS だけが行う</td><td>そのターンが使いうる提供元の認証情報と、使う MCP サーバーの認証情報だけを割り当てに入れる。リフレッシュトークンは渡さない</td><td>CS が落ちている間に期限が来ると、そのターンは止まり、次の DB の持ち主が <code>journal</code> から再開する</td></tr>
+<tr><td>c: Worker が <code>auth.json</code> と Keychain を自分で開く</td><td>Mac の中では簡単</td><td>別マシンへ移せない。更新の排他がプロセスをまたがず、リフレッシュトークンの入れ替わりで片方が無効になる</td></tr>
+</table>
+<p>b を選ぶ。OAuth のリフレッシュトークンは更新のたびに新しいものに替わることがあり、更新する主体が二つあると片方の持つトークンが古くなる。更新を CS だけに限れば、この競合は起きない。
+「そのターンが使いうる提供元」は一つとは限らない (チームのメンバーは役割ごとに別のモデルを使え、スキルの見直しは <code>smol</code> の役割、<code>image_generate</code> は画像の役割のモデルで動く)。そのため認証情報は提供元ごとの表にする。</p>
+</details>
+
+<details>
+<summary>送れない結果の置き場</summary>
+<table>
+<tr><th>案</th><th>良い点</th><th>悪い点</th></tr>
+<tr><td>メモリだけ</td><td>簡単</td><td>Worker が落ちると消える</td></tr>
+<tr><td>JSON Lines のファイル</td><td>追記だけで済む</td><td>途中で落ちたときの壊れた行と、送り済みの印の管理を自前で書く</td></tr>
+<tr class="pick"><td>SQLite のファイル (<code>outbox.db</code>)</td><td>書き込みがトランザクションで守られる。rusqlite はすでに依存にある。CS が同じ Mac で直接開いて取り込める</td><td>ファイルが一つ増える</td></tr>
+</table>
+</details>
+
+<details>
+<summary>Worker の粒度</summary>
+<table>
+<tr><th>案</th><th>良い点</th><th>悪い点</th></tr>
+<tr class="pick"><td>1 ターンごとに 1 プロセス</td><td>いまの <code>run_turn</code> の単位と同じ。割り込みと取り消しはプロセスの終了で済む。落ちたときに失うのはそのターンだけ</td><td>ターンごとに起動の費用がかかる (1 秒より十分短い見込み、ステップ 2 で測る)</td></tr>
+<tr><td>タスクごとに常駐</td><td>起動はタスクで 1 回</td><td>待っているプロセスの管理と、入力のキューが CS と Worker の 2 箇所に分かれる</td></tr>
+<tr><td>常駐のプール</td><td>起動の費用がない</td><td>一つのツールがプロセスを落とすと、同じプロセスのほかのタスクも巻き込む</td></tr>
+</table>
+<p>チームのメンバーとスキルの見直しはターンの中で動くので、同じ Worker の中で動く。後回しになったスキルの見直しも、Worker が終わる前に済ませる。プロンプトキャッシュは送るリクエストの中身で決まるので、プロセスが替わっても効く見込みである。</p>
+</details>
+
+<details>
+<summary>スタンドアローン復旧モードへの切り替え方</summary>
+<table>
+<tr><th>案</th><th>良い点</th><th>悪い点</th></tr>
+<tr class="pick"><td>起動時の引数 <code>--standalone</code> (ステップ 3 では画面のボタンからも)</td><td>DB の設定も動く CS も要らずに切り替えられる。意図して選ぶので、二つ目の書き手を誤って起動しない</td><td>人が切り替える必要がある</td></tr>
+<tr><td>DB の設定で切り替える</td><td>画面から変えられる</td><td>変えるのに DB と動く CS が要る。設定が残ると、次の起動も復旧モードになる</td></tr>
+<tr><td>CS が応答しなければ自動で切り替える</td><td>手間がない</td><td>CS が遅いだけのときに二つ目の書き手を立ち上げかける。何が起きたかが分かりにくい</td></tr>
+</table>
+</details>
+
+<h2 id="risks">未確定の点とリスク</h2>
+<ul>
+<li>チャットは CS に残る。CS が落ちると、チャットのターンと、その中で動く bash などの道具も止まる。タスクは守られるが、チャットについては「CS をツールの実行の単一障害点にしない」を満たさない。将来チャットも Worker に移すなら、会話ごとに常駐する Worker が要る。</li>
+<li>ステップ 3 で、画面を持たない CS から OS 通知を出せるかは確かめていない。アプリのバンドルの中の実行ファイルとして起動すれば出せる見込みである。出せなければ、Frontend client が動いているときは画面から出し、動いていないときは Discord に任せる。</li>
+<li>OAuth のアクセストークンの寿命は確かめていない。短い提供元では、CS が止まっている間に Worker が止まりやすくなる。</li>
+<li>Worker 1 本あたりのメモリと起動の時間は測っていない。ステップ 2 の実機での確かめで測る。</li>
+<li>いまのプロセスの標本 (<code>process_samples</code>、<code>agent_samples</code>) は、標本を取るプロセスの中で動くループしか数えない。Worker のメモリと履歴の大きさは、Worker から標本を送る仕組みを足すまで統計に出ない。</li>
+<li>道具の定義のうち DB から作る部分 (<code>skill</code> の説明文の一覧など) が CS と Worker で一致するかは、<code>tools_hash</code> の確かめで初めて分かる。一致しない道具は、割り当てに定義の材料を足して直す。</li>
+<li>antigravity-cli は提供元の CLI のプロセスを動かす作りで、認証情報の渡し方は確かめていない。割り当ての認証情報だけで動かない場合は、antigravity-cli のモデルのタスクだけ 1 プロセスで動かす逃げ道が要る。</li>
+<li>大きなツールの出力、報告の画像、ボットの作業場所は、同じディスクにあることを前提にしている。別マシンへ移すときは、ここを送る仕組みが要る。</li>
+<li>別マシンへ移すときは、Worker の生死を <code>lock</code> のファイルで見る方法が使えない。割り当てに世代の番号を付け、古い世代からの項目を断る形 (fencing token) が要る。</li>
+<li>shim はいまも harness.db に直接書く (失敗しても捨てる統計)。Worker の bash の中の shim も同じで、Mac 単体の間はこのままにする。</li>
+<li>スタンドアローン復旧モードは同じコードを使うので、共通の部分の不具合からは復旧できない。</li>
+<li>送信待ちキューの形式を変えるときは、古い Worker が残っている間は古い <code>v</code> も入れられるようにしておく。</li>
+</ul>
+
+</main>
+<script>
+(function () {
+  document.documentElement.className += " js";
+  var tabs = document.querySelectorAll("[data-tab]");
+  var panes = document.querySelectorAll("[data-pane]");
+  function show(id) {
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].setAttribute("aria-selected", tabs[i].getAttribute("data-tab") === id ? "true" : "false");
+    }
+    for (var j = 0; j < panes.length; j++) {
+      panes[j].hidden = panes[j].getAttribute("data-pane") !== id;
+    }
+  }
+  for (var k = 0; k < tabs.length; k++) {
+    tabs[k].addEventListener("click", function () { show(this.getAttribute("data-tab")); });
+  }
+  show("1");
+})();
+</script>
+</body>
+</html>
