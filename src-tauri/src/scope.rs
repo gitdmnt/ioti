@@ -1,4 +1,4 @@
-//! OWNER: TaskCore. What a task may change: the `scope` of `task_create`, kept in `tasks.scope` and checked
+//! OWNER: TaskCore. What a task may change: the `scope` of `task` action `create`, kept in `tasks.scope` and checked
 //! against the task's branch before the integration (`worktree::integrate`).
 //!
 //! A file the branch adds or changes must match one of `paths`; a file it deletes must match one of

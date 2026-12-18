@@ -115,6 +115,48 @@ pub fn tools(core: &Arc<Core>, bot_id: i64) -> Vec<Arc<dyn ioti_core::agent::Too
     )
 }
 
+/// The tool of `tools` that runs tool `name` with `args`, and its arguments: the tool itself, or the group of an
+/// old tool name `<group>_<action>` with `{"action", "args"}`.
+pub fn by_name(
+    tools: &[Arc<dyn ioti_core::agent::Tool>],
+    name: &str,
+    args: serde_json::Value,
+) -> (Arc<dyn ioti_core::agent::Tool>, serde_json::Value) {
+    if let Some(t) = tools.iter().find(|t| t.def().name == name) {
+        return (t.clone(), args);
+    }
+    tools
+        .iter()
+        .find_map(|t| {
+            let group = t.def().name;
+            let action = name.strip_prefix(&group)?.strip_prefix('_')?;
+            Some((
+                t.clone(),
+                serde_json::json!({"action": action, "args": args}),
+            ))
+        })
+        .unwrap_or_else(|| panic!("no tool {name}"))
+}
+
+/// The full definitions of group `group`'s actions, as a call without `action` returns them.
+pub fn group_defs(group: &dyn ioti_core::agent::Tool) -> Vec<serde_json::Value> {
+    let cx = ioti_core::agent::ToolCx {
+        thread_id: 0,
+        cwd: std::env::temp_dir(),
+        cancel: Default::default(),
+        spill_dir: None,
+        model: None,
+    };
+    let out = futures::executor::block_on(group.call(serde_json::json!({}), &cx));
+    let text: String = (out.content.iter())
+        .filter_map(|c| match c {
+            Content::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"))
+}
+
 /// The bot's conversation in Discord channel `id` (`#general`, on the bot's connection) with the tools a Discord
 /// channel starts with (`CHANNEL_TOOLS`).
 pub fn channel(core: &Core, bot_id: i64, id: &str) -> crate::bots::Conversation {

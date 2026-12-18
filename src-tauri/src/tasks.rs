@@ -20,8 +20,8 @@
 //! (`reports::hold_for_scope`); off (the default), it is merged and the handover lists those files. The line
 //! about the integration is added to the handover.
 //! `worktree: false` (`isolation = none`) runs it in the project's main checkout instead. `move_to`
-//! (`task_move`) moves a task to another project or out of one; `merge` (`task_merge`) integrates a finished
-//! task's branch again. A mid-work `report` with recommendations lets a task in a worktree go on with them
+//! (`task` action `move`) moves a task to another project or out of one; `merge` (`task` action `merge`)
+//! integrates a finished task's branch again. A mid-work `report` with recommendations lets a task in a worktree go on with them
 //! while its branch is held, and puts the worktree back at the fork point when an answer differs
 //! (`speculate.rs`).
 
@@ -47,7 +47,7 @@ pub mod team;
 
 const MAX_STEPS: usize = 200;
 const DEFAULT_CONCURRENCY: usize = 4;
-/// Longer results are cut in the owner's report (the full text stays readable via `task_get`).
+/// Longer results are cut in the owner's report (the full text stays readable via `task` action `get`).
 const REPORT_CHARS: usize = 4_000;
 /// How often the report step asks for `task_report` before the turn's final message is passed on as it is.
 const REPORT_REMINDERS: usize = 2;
@@ -129,7 +129,7 @@ pub struct TaskInput {
     /// Skills the sub-agent is told to read before it starts (design-skills 5.3): names it sees.
     #[serde(default)]
     pub skills: Vec<String>,
-    /// Ids of the bot's tasks this one waits for (`task_start` begins it once they are done and merged).
+    /// Ids of the bot's tasks this one waits for (`task` action `start` begins it once they are done and merged).
     #[serde(default)]
     pub after: Vec<i64>,
     /// After a mid-work `report` with recommendations, the task goes on as if the user chose them
@@ -396,7 +396,7 @@ pub fn create(core: &Arc<Core>, bot_id: i64, input: &TaskInput) -> anyhow::Resul
     })?;
     thread::append_input(core, thread_id, &user(instruction.clone()), "bot")?;
     if waiting {
-        // No turn, slot or worktree until `task_start`.
+        // No turn, slot or worktree until `task` action `start`.
         emit(core, id, bot_id, "waiting");
     } else {
         emit(core, id, bot_id, "queued");
@@ -448,7 +448,8 @@ pub struct Dependent {
     pub id: i64,
     pub title: String,
     pub status: String,
-    /// The task this is about is done and merged. False: `task_start` would refuse, and the task stays waiting.
+    /// The task this is about is done and merged. False: `task` action `start` would refuse, and the task stays
+    /// waiting.
     pub prerequisite_met: bool,
     /// Why not, when it is not met.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -458,7 +459,7 @@ pub struct Dependent {
 }
 
 impl Dependent {
-    /// `task_start` can begin it now.
+    /// `task` action `start` can begin it now.
     pub fn ready(&self) -> bool {
         self.status == "waiting" && self.prerequisite_met && self.other_unmet.is_empty()
     }
@@ -514,7 +515,7 @@ fn dependents_note(core: &Core, id: i64) -> Option<String> {
             s.push_str(&format!("still waits for {}.", d.other_unmet.join(", ")));
         } else {
             s.push_str(&format!(
-                "all its prerequisites are done and merged; start it with task_start {{\"id\": {}}}.",
+                "all its prerequisites are done and merged; start it with `task` {{\"action\": \"start\", \"args\": {{\"id\": {}}}}}.",
                 d.id
             ));
         }
@@ -522,7 +523,7 @@ fn dependents_note(core: &Core, id: i64) -> Option<String> {
     Some(s)
 }
 
-/// `task_start`: begins a waiting task whose `after` tasks are all done and merged. The first turn makes the
+/// `task` action `start`: begins a waiting task whose `after` tasks are all done and merged. The first turn makes the
 /// worktree, so it is cut from the default branch as it is now, with the prerequisites merged. Their results
 /// follow the instruction as a message.
 pub(crate) fn begin(core: &Arc<Core>, id: i64) -> anyhow::Result<()> {
@@ -596,7 +597,7 @@ fn with_skills(
 const SKILLS_LEAD: &str = "Before you start, read these skills with `skill`: ";
 
 /// A skill was renamed (design-skills 7.8): the tasks that have not started yet and were told to read it under
-/// its old name `old` (`task_create`'s `skills`) are told the new one. Only the line `with_skills` wrote.
+/// its old name `old` (`task` action `create`'s `skills`) are told the new one. Only the line `with_skills` wrote.
 pub(crate) fn skill_renamed(
     core: &Core,
     renamed: &crate::skills::Skill,
@@ -690,7 +691,7 @@ fn skill_view(t: &Task) -> crate::skills::View {
     }
 }
 
-/// `send` with the source: `human` = from the UI, else from the orchestrator (`task_message`).
+/// `send` with the source: `human` = from the UI, else from the orchestrator (`task` action `message`).
 ///
 /// A finished task is `queued` again before this returns, not when its next turn picks the message up: the
 /// clean-up (`worktree::settle`, `sweep_stale`) only takes a finished task's worktree, so a worktree the task
@@ -703,7 +704,7 @@ pub(crate) fn send_as(core: &Arc<Core>, id: i64, text: String, human: bool) -> a
     let t = get(core, id)?;
     anyhow::ensure!(
         t.status != "waiting",
-        "task #{id} is waiting for its prerequisites and has not started; task_start begins it"
+        "task #{id} is waiting for its prerequisites and has not started; `task` action `start` begins it"
     );
     let text = match human.then(|| crate::slash::parse_in(core, skill_view(&t), &text, false)) {
         Some(Some(crate::slash::Command::Skill(name, _))) => {
@@ -756,7 +757,7 @@ pub fn cancel(core: &Arc<Core>, id: i64) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Where `task_move` sends a task.
+/// Where `task` action `move` sends a task.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Move {
     /// None: the owner bot's workspace.
@@ -783,7 +784,7 @@ fn cwd_of(core: &Core, t: &Task) -> anyhow::Result<PathBuf> {
     })
 }
 
-/// `task_move` (design 4.2): moves the task to another project or, with `project_id` None, to the owner
+/// `task` action `move` (design 4.2): moves the task to another project or, with `project_id` None, to the owner
 /// bot's workspace. Refused while its worktree has uncommitted changes or its branch unmerged commits.
 /// A running turn is interrupted and the task goes on in the new place; a finished task moves now and
 /// works there when it reopens. Returns the new working directory and whether a turn was interrupted.
@@ -793,7 +794,7 @@ pub(crate) fn move_to(core: &Arc<Core>, id: i64, to: Move) -> anyhow::Result<(Pa
         let p = projects::get(core, pid)?;
         anyhow::ensure!(
             p.archived_at.is_none(),
-            "project {} is archived (project_update archived false brings it back)",
+            "project {} is archived (`project` action `update` archived false brings it back)",
             p.name
         );
     }
@@ -888,7 +889,7 @@ fn apply_move(core: &Core, id: i64, to: &Move) -> anyhow::Result<String> {
     ))
 }
 
-/// `task_merge`: integrates a finished task's branch again (held, conflict, hook_failed, blocked, or the
+/// `task` action `merge`: integrates a finished task's branch again (held, conflict, hook_failed, blocked, or the
 /// commits of a failed turn). `integrate` (`local` or `pr`) first changes how this task integrates.
 /// Returns the line for the bot.
 pub(crate) async fn merge(
@@ -959,7 +960,7 @@ pub(crate) async fn merge(
                 reports::ask_scope(core, id, files)?;
                 line
             }
-            Merge::Back(_) => unreachable!("describe never sends a task_merge back"),
+            Merge::Back(_) => unreachable!("describe never sends a `task` action `merge` back"),
         },
         None => anyhow::bail!("task #{id} has no worktree"),
     };
@@ -1090,7 +1091,7 @@ enum Input {
     },
     /// Run the thread as it is (new task, or a turn interrupted by an app restart).
     Start,
-    /// `task_move` of a running task: applied here, once the interrupted turn has ended.
+    /// `task` action `move` of a running task: applied here, once the interrupted turn has ended.
     Move(Move),
 }
 
@@ -1746,8 +1747,8 @@ async fn with_mcp(
     params.tools.extend(extra);
 }
 
-/// Coding tools from the tool registry (filtered by `bot.tools` when non-empty), `memory_search`, `memory_get`,
-/// `skill`, `task_progress` and the development server tools.
+/// Coding tools from the tool registry (filtered by `bot.tools` when non-empty), the `memory` group with `search`
+/// and `get`, `skill`, `task_progress` and the `dev_server` group.
 fn task_tools(
     core: &Arc<Core>,
     bot: &bots::Bot,
@@ -1766,16 +1767,15 @@ fn task_tools(
         .filter_map(|n| core.tools.make(n, core, &turn))
         .collect();
     all.extend(tools::sub_agent_tools(core, task_id));
-    all.extend(tools::dev_servers::NAMES.map(|name| {
-        Arc::new(tools::dev_servers::DevServers {
-            core: core.clone(),
-            bot_id: bot.id,
-            name,
-            task: Some(task_id),
-            task_project: project_id,
-        }) as Arc<dyn Tool>
-    }));
-    all.push(tools::skill_tool(core, bot.id, project_id));
+    all.push(Arc::new(tools::dev_servers::group(
+        core,
+        bot.id,
+        Some(task_id),
+        project_id,
+    )));
+    // `skill` and the `memory` group with `search` and `get` over the memory the task's thread sees (the owner
+    // bot's).
+    all.extend(tools::review_tools(core, bot.id, project_id));
     all
 }
 
@@ -1956,7 +1956,7 @@ async fn integrate_turn(core: &Arc<Core>, id: i64, hold: bool, sent_back: usize)
 }
 
 /// Words an integration. `sent_back`: how often the turn went back to the task already; None for
-/// `task_merge`, which never sends the task back and gives up on a conflict or a failed hook at once.
+/// `task` action `merge`, which never sends the task back and gives up on a conflict or a failed hook at once.
 fn describe(core: &Core, id: i64, r: worktree::Integration, sent_back: Option<usize>) -> Merge {
     use worktree::Outcome;
     let back = sent_back.is_some_and(|n| n < MERGE_RETRIES);
@@ -1965,7 +1965,7 @@ fn describe(core: &Core, id: i64, r: worktree::Integration, sent_back: Option<us
         None => (
             "",
             String::new(),
-            " Send the task a task_message to resolve it: the end of its turn merges again.",
+            " Send the task a message (`task` action `message`) to resolve it: the end of its turn merges again.",
         ),
     };
     let (branch, default) = (&r.branch, &r.default_branch);
@@ -2042,7 +2042,7 @@ fn describe(core: &Core, id: i64, r: worktree::Integration, sent_back: Option<us
         }
         Outcome::Blocked(reason) => format!(
             "Not merged (blocked): {reason}. Branch `{branch}` is kept; the end of the task's next turn or \
-             task_merge tries again."
+             `task` action `merge` tries again."
         ),
         Outcome::Stacked => format!(
             "Not merged yet: branch `{branch}` is stacked on a task that waits for its pull request."
@@ -2151,7 +2151,7 @@ fn report(
             ));
             if status != "done" {
                 text.push_str(&format!(
-                    "\nThe turn failed: task_get {{\"id\": {id}}} shows why."
+                    "\nThe turn failed: `task` {{\"action\": \"get\", \"args\": {{\"id\": {id}}}}} shows why."
                 ));
             }
             if let Some(m) = merge {
@@ -2165,7 +2165,7 @@ fn report(
         None if result.chars().count() > REPORT_CHARS => {
             let cut: String = result.chars().take(REPORT_CHARS).collect();
             text.push_str(&format!(
-                ".\nResult (truncated; call task_get {{\"id\": {id}}} for the full text):\n{cut}…"
+                ".\nResult (truncated; call `task` {{\"action\": \"get\", \"args\": {{\"id\": {id}}}}} for the full text):\n{cut}…"
             ));
         }
         None => text.push_str(&format!(".\nResult:\n{result}")),
@@ -2432,7 +2432,7 @@ pub(super) mod tests {
             "{sent}"
         );
         assert!(send(&core, t.id, "/skill:nope-xyz".into()).is_err());
-        // The orchestrator's `task_message` text goes as it is.
+        // The orchestrator's `task` action `message` text goes as it is.
         send_as(&core, t.id, "/skill:greet from the bot".into(), false).unwrap();
         eventually(|| {
             inputs(&core)
@@ -2880,16 +2880,12 @@ done"#;
             tools,
             [
                 "bash",
-                "dev_server_list",
-                "dev_server_log",
-                "dev_server_start",
-                "dev_server_stop",
+                "dev_server",
                 "edit",
                 "glob",
                 "grep",
                 "image_generate",
-                "memory_get",
-                "memory_search",
+                "memory",
                 "read",
                 "report",
                 "skill",
@@ -3438,7 +3434,7 @@ done"#;
                 && report.contains(&format!("Branch `{branch}` is kept")),
             "{report}"
         );
-        // The turn is over: the worktree goes, the branch keeps the commit for task_merge or the next turn.
+        // The turn is over: the worktree goes, the branch keeps the commit for `task` action `merge` or the next turn.
         eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
         let t = get(&core, t.id).unwrap();
         assert_eq!(
@@ -3477,7 +3473,7 @@ done"#;
         let (repo, t) = project_task(&core, &bot);
         let main = repo.path();
         eventually(|| bot_inputs(&core, &bot).len() == 2).await;
-        // Merged and cleaned up: no directory is left at the worktree's path, and task_get says so.
+        // Merged and cleaned up: no directory is left at the worktree's path, and `task` action `get` says so.
         eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
         let tree = worktree::path_for(&core, t.project_id.unwrap(), t.id);
         assert!(!tree.exists());
@@ -3546,7 +3542,7 @@ done"#;
         // The open entry keeps the merged task's worktree.
         let tree = PathBuf::from(get(&core, t.id).unwrap().worktree.unwrap());
         let id = ioti_platform::fs::file_id(&tree).unwrap();
-        // task_message, then the entry's resolve right after (task #77): the task is queued before
+        // `task` action `message`, then the entry's resolve right after (task #77): the task is queued before
         // `send_as` returns, so the clean-up the resolve runs leaves the worktree alone.
         send_as(&core, t.id, "[x] this one".into(), false).unwrap();
         assert!(is_active(&get(&core, t.id).unwrap().status));
@@ -3796,8 +3792,8 @@ done"#;
         assert_eq!(log(), "b\na\ninit");
     }
 
-    /// A finished task whose row names a worktree that is gone (deleted by hand, 2026-12): `task_get`, the
-    /// card's 「破棄」, `task_merge` and a reopening all work, and nothing is left on disk afterwards.
+    /// A finished task whose row names a worktree that is gone (deleted by hand, 2026-12): `task` action `get`, the
+    /// card's 「破棄」, `task` action `merge` and a reopening all work, and nothing is left on disk afterwards.
     #[tokio::test(flavor = "multi_thread")]
     async fn finished_task_with_its_worktree_deleted_by_hand() {
         let (core, llm, _dir) = testutil::core(
@@ -3921,7 +3917,7 @@ done"#;
         args: serde_json::Value,
     ) -> (String, bool) {
         let all = testutil::tools(core, bot.id);
-        let tool = all.iter().find(|t| t.def().name == name).unwrap();
+        let (tool, args) = crate::testutil::by_name(&all, name, args);
         let cx = ToolCx {
             thread_id: bot.thread_id,
             cwd: std::env::temp_dir(),
@@ -4062,7 +4058,8 @@ done"#;
         )
         .await;
         assert!(
-            err && out.contains("no project is named \"nope\"") && out.contains("project_list"),
+            err && out.contains("no project is named \"nope\"")
+                && out.contains("`project` action `list`"),
             "{out}"
         );
         let (out, err) = call_tool(
@@ -4137,7 +4134,7 @@ done"#;
         assert!(!err, "{out}");
         eventually(|| bot_inputs(&core, &bot).len() == 1).await;
         eventually(|| llm.seen.lock().unwrap().len() == 5).await;
-        // Held for the card's decision. Once the user discards it, the worktree goes, and `task_get` reads the
+        // Held for the card's decision. Once the user discards it, the worktree goes, and `task` action `get` reads the
         // branch.
         let held = reports::list(&core, Some(bot.id), 0).unwrap().remove(0);
         reports::dismiss(&core, None, held.id).unwrap();
@@ -4328,6 +4325,9 @@ done"#;
         .await;
         assert!(!err && out.contains("moved to your workspace"), "{out}");
         assert_eq!(get(&core, t.id).unwrap().project_id, None);
+        // `project` stays required: null is the workspace, a missing one is refused.
+        let (out, err) = call_tool(&core, &bot, "task_move", json!({"id": t.id})).await;
+        assert!(err && out.contains("missing field `project`"), "{out}");
     }
 
     #[test]
@@ -4501,7 +4501,7 @@ done"#;
                 && report.contains("Tasks that come after this one:")
                 && report
                     .contains("#2 \"Second\" (waiting): all its prerequisites are done and merged")
-                && report.contains("task_start {\"id\": 2}"),
+                && report.contains("`task` {\"action\": \"start\", \"args\": {\"id\": 2}}"),
             "{report}"
         );
         assert!(status_is(&core, 2, "waiting"));
@@ -4796,7 +4796,7 @@ done"#;
         let main = repo.path();
         assert_eq!(get(&core, t.id).unwrap().merge_state, "held");
 
-        // task_merge does not get around the scope, and the open card is not posted again.
+        // `task` action `merge` does not get around the scope, and the open card is not posted again.
         let (out, err) = call_tool(&core, &bot, "task_merge", json!({"id": t.id})).await;
         assert!(!err && out.contains("outside the task's scope"), "{out}");
         assert_eq!(git(main, &["log", "--format=%s"]), "init");

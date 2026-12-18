@@ -1,8 +1,8 @@
-//! Orchestrator task tools (task_create, task_list, task_get, task_message, task_cancel, task_move,
-//! task_merge, task_start) and the sub-agent's task_progress.
+//! The `task` group of the orchestrator (actions create, list, get, message, cancel, move, merge, start; tools
+//! `task_<action>`) and the sub-agent's task_progress.
 //!
-//! Projects are not in the bot's prompt: `project` takes an id or a name the bot looked up with
-//! `project_list`, or the path of a repository, which is registered on the spot.
+//! Projects are not in the bot's prompt: `project` takes an id or a name the bot looked up with the `project`
+//! group's `list`, or the path of a repository, which is registered on the spot.
 
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use ioti_router::ToolDef;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::parse;
+use super::{ToolGroup, parse};
 use crate::projects::{self, Project};
 use crate::scope::Scope;
 use crate::tasks::{self, Task, TaskInput};
@@ -19,19 +19,44 @@ use crate::{bots, roles, worktree};
 use ioti_core::Core;
 use ioti_core::agent::{Tool, ToolCx, ToolOutput};
 
-pub const NAMES: [&str; 8] = [
-    "task_cancel",
-    "task_create",
-    "task_get",
-    "task_list",
-    "task_merge",
-    "task_message",
-    "task_move",
-    "task_start",
+pub const GROUP: &str = "task";
+/// The tools of the `task` group (`task_<action>`) and their lines in its description.
+pub const ACTIONS: [(&str, &str); 8] = [
+    (
+        "task_create",
+        "Start a sub-agent task that does the work (code, files, shell, research).",
+    ),
+    ("task_list", "List your tasks."),
+    (
+        "task_get",
+        "A task's details: status, instruction, result, branch and diff.",
+    ),
+    (
+        "task_message",
+        "Send a task a follow-up instruction (reopens a finished one).",
+    ),
+    ("task_cancel", "Cancel a waiting, queued or running task."),
+    (
+        "task_move",
+        "Move a task to another project or your workspace.",
+    ),
+    ("task_merge", "Merge a finished task's branch again."),
+    ("task_start", "Begin a waiting task made with `after`."),
 ];
 pub const PROGRESS: &str = "task_progress";
 
-/// One of the orchestrator tools (`name` in `NAMES`), scoped to the bot's own tasks.
+/// The `task` group of bot `bot_id`, over its own tasks.
+pub fn group(core: &Arc<Core>, bot_id: i64) -> ToolGroup {
+    super::group(GROUP, "Your sub-agent tasks.", &ACTIONS, |name| {
+        Arc::new(Orchestrate {
+            core: core.clone(),
+            bot_id,
+            name,
+        })
+    })
+}
+
+/// One of the orchestrator tools (a tool of `ACTIONS`), scoped to the bot's own tasks.
 pub struct Orchestrate {
     pub core: Arc<Core>,
     pub bot_id: i64,
@@ -103,8 +128,8 @@ fn id_schema() -> Value {
     })
 }
 
-const PROJECT: &str = "Project id or name (look them up with `project_list`: projects are not in your prompt), \
-    or the absolute path of a repository, which is registered on the spot as with project_create.";
+const PROJECT: &str = "Project id or name (look them up with `project` action `list`: projects are not in your prompt), \
+    or the absolute path of a repository, which is registered on the spot as with `project` action `create`.";
 
 impl Orchestrate {
     fn schema(&self) -> Value {
@@ -130,7 +155,7 @@ impl Orchestrate {
                     "model": { "type": "string", "description": "`provider/id`; overrides the role's model. Rarely needed." },
                     "project": { "type": ["integer", "string"], "description": format!("Work in this project's repository. {PROJECT} The task gets its own git worktree and branch, and the harness merges its commits into the default branch when a turn ends. Do not write the repository's path into the other fields. Default: your workspace.") },
                     "worktree": { "type": "boolean", "description": "With `project`: false runs the task in the project's main checkout, without a worktree or branch, for reading and research only (it must not change files there). Default true." },
-                    "after": { "type": "array", "items": { "type": "integer" }, "description": "Ids of your tasks this one waits for. It is created waiting: no worktree, no run. When a task it waits for ends, the report lists the tasks that come after it and whether each can start; you start one with `task_start` once every task it waits for is done and merged. The first turn then cuts the worktree from the default branch as it is by then, and the results of those tasks follow the instruction. A prerequisite that fails, is cancelled or is not merged leaves it waiting." },
+                    "after": { "type": "array", "items": { "type": "integer" }, "description": "Ids of your tasks this one waits for. It is created waiting: no worktree, no run. When a task it waits for ends, the report lists the tasks that come after it and whether each can start; you start one with `task` action `start` once every task it waits for is done and merged. The first turn then cuts the worktree from the default branch as it is by then, and the results of those tasks follow the instruction. A prerequisite that fails, is cancelled or is not merged leaves it waiting." },
                     "speculate": { "type": "boolean", "description": "With a git worktree: when the task asks the user with `report` while it works, it goes on as if the user chose its recommendations. The harness saves a fork point, holds the merge until the answers are in, and puts the worktree back at the fork point when an answer differs. false: the task does not assume the answers; it continues with what does not depend on them, or ends its turn. Default true." },
                     "skills": { "type": "array", "items": { "type": "string" }, "description": "Names of skills (your Skills list, or the project's) the sub-agent must read before it starts; it is told so in front of the instruction. Do not copy a skill's text into the other fields." }
                 },
@@ -154,10 +179,12 @@ impl Orchestrate {
                 "type": "object",
                 "properties": {
                     "id": { "type": "integer", "description": "Task id." },
-                    "project": { "type": ["integer", "string", "null"], "description": format!("Where the task works from now on. {PROJECT} null: your workspace (no project).") },
+                    "project": { "type": ["integer", "string", "null"], "description": format!("Required: where the task works from now on. {PROJECT} null: your workspace (no project).") },
                     "worktree": { "type": "boolean", "description": "With a project: false works in its main checkout (read only). Default: as before." }
                 },
-                "required": ["id", "project"]
+                // `project` is required, but a group (`ToolGroup`) refuses a required argument that is null: the
+                // tool refuses a missing one itself (`MoveArgs`).
+                "required": ["id"]
             }),
             "task_start" => id_schema(),
             "task_merge" => json!({
@@ -178,7 +205,7 @@ impl Orchestrate {
                 "Start a sub-agent task that does the work (code, files, shell, research). Returns its id; \
                  when a turn finishes, its structured report arrives as <system-input>, or, when it carries \
                  decisions for the user, is shown to the user as a report card (`report`). For work in a repository pass \
-                 `project` (find its id or name with `project_list`). The instruction has four parts, all \
+                 `project` (find its id or name with `project` action `list`). The instruction has four parts, all \
                  required and none empty: `goal`, `scope` (the files it may change, as globs the harness \
                  enforces at the merge, and the invariants), `acceptance` and `solution_space`. The sub-agent \
                  gets them under one heading each."
@@ -201,14 +228,14 @@ impl Orchestrate {
                 "Move a task to another project, or with `project: null` to your workspace, when it was created \
                  in the wrong place or turns out to belong to another repository. Refused while its worktree has \
                  uncommitted changes or its branch has commits not merged yet (commits never move between \
-                 repositories: merge them with task_merge or have the task drop them). A running turn is \
+                 repositories: merge them with `task` action `merge` or have the task drop them). A running turn is \
                  interrupted and goes on in the new place; a finished task works there when it reopens."
             }
             "task_merge" => {
                 "Merge a finished task's branch into its project's default branch again: after it was held \
                  for decisions waiting for the user's answers, it ended in conflict or with a failed pre_merge hook, the main checkout \
                  blocked it, or a turn failed with commits. A conflict is not resolved here: send the task a \
-                 task_message to resolve it, and the end of its turn merges again. With the scope check on in the \
+                 message (`task` action `message`) to resolve it, and the end of its turn merges again. With the scope check on in the \
                  settings, a branch that changes files outside the task's `scope` is not merged here either: the \
                  user decides on the task's report card."
             }
@@ -225,7 +252,7 @@ impl Orchestrate {
         match tasks::get(&self.core, id) {
             Ok(t) if t.bot_id == self.bot_id => Ok(t),
             _ => Err(ToolOutput::error(format!(
-                "Task #{id} is not one of your tasks. Call task_list for valid ids."
+                "Task #{id} is not one of your tasks. Call `task` action `list` for valid ids."
             ))),
         }
     }
@@ -261,7 +288,7 @@ impl Orchestrate {
                 }
                 if t.status == "waiting" {
                     s.push_str(&format!(
-                        "Task #{} \"{}\" is waiting for {:?}: nothing runs until you call task_start, which the report of the last of them offers. ",
+                        "Task #{} \"{}\" is waiting for {:?}: nothing runs until you call `task` action `start`, which the report of the last of them offers. ",
                         t.id, t.title, input.after
                     ));
                 }
@@ -331,7 +358,7 @@ impl Orchestrate {
                     if interrupted {
                         "now: its turn was interrupted and goes on there"
                     } else {
-                        "its next turn (task_message reopens it)"
+                        "its next turn (`task` action `message` reopens it)"
                     }
                 ));
                 Ok(s)
@@ -377,7 +404,7 @@ impl Orchestrate {
         let (p, new) = if let Ok(id) = text.parse::<i64>() {
             let p = projects::get(&self.core, id).map_err(|_| {
                 err(format!(
-                    "project #{id} does not exist. Call project_list for the registered ones."
+                    "project #{id} does not exist. Call `project` action `list` for the registered ones."
                 ))
             })?;
             (p, false)
@@ -396,7 +423,7 @@ impl Orchestrate {
                 Some(p) => (p.clone(), false),
                 None => {
                     return Err(err(format!(
-                        "no project is named {text:?}. Call project_list for the registered ones, or pass \
+                        "no project is named {text:?}. Call `project` action `list` for the registered ones, or pass \
                          the repository's absolute path to register it."
                     )));
                 }
@@ -404,7 +431,7 @@ impl Orchestrate {
         };
         if p.archived_at.is_some() {
             return Err(err(format!(
-                "project {} is archived. project_update with archived false brings it back.",
+                "project {} is archived. `project` action `update` with archived false brings it back.",
                 p.name
             )));
         }
@@ -459,7 +486,7 @@ fn line(t: &Task, projects: &[Project]) -> String {
     s
 }
 
-/// `task_get`: the task, plus its project and how its branch stands (design 5.9).
+/// `task` action `get`: the task, plus its project and how its branch stands (design 5.9).
 fn details(core: &Core, t: &Task) -> anyhow::Result<Value> {
     let mut v = serde_json::to_value(t)?;
     let after: Vec<Value> = tasks::prerequisites(core, t.id)?

@@ -4,7 +4,7 @@
 //! - The cost gate (6.5): the switch `skill_review_mode`, the quota left, one review at a time (`Slot`).
 //! - Fork (the default): a new thread of kind `skill` sends the task's own context (the same prompt, tools,
 //!   conversation, `session_id` and effort, so the request reads the task from the prompt cache) plus one
-//!   instruction. Every tool but `skill`, `read`, `write`, `edit`, `memory_search` and `memory_get` is refused
+//!   instruction. Every tool but `skill`, `read`, `write`, `edit` and `memory` (`search` and `get`) is refused
 //!   when called. A task without `write` and `edit` is reviewed from a summary.
 //! - Summary: when the cache is cold (over `WARM_MS` since the task's last request) or the quota is low, the
 //!   `smol` model gets the task's instruction, last messages, report and numbers, and `task_search` for detail.
@@ -476,17 +476,9 @@ impl Review {
         }
     }
 
-    /// `skill`, `memory_search` and `memory_get`, with the definitions the task's own list has.
+    /// `skill` and the `memory` group with `search` and `get`, with the definitions the task's own list has.
     fn review_tools(&self) -> Vec<Arc<dyn Tool>> {
-        vec![
-            tools::skill_tool(&self.core, self.bot.id, self.task.project_id),
-            Arc::new(tools::memory::Search {
-                core: self.core.clone(),
-            }),
-            Arc::new(tools::memory::Get {
-                core: self.core.clone(),
-            }),
-        ]
+        tools::review_tools(&self.core, self.bot.id, self.task.project_id)
     }
 
     /// The task's worktree, when this review changes the repository's skills there (7.7): the project's switch
@@ -755,19 +747,19 @@ fn ends(core: &Core, thread_id: i64) -> anyhow::Result<(String, Vec<String>)> {
 }
 
 const REFUSED: &str = "Not available during the skill review: only `skill`, `read`, `write`, `edit` (in the skill \
-    directories), `memory_search` and `memory_get` work here. The task itself is over.";
+    directories) and `memory` actions `search` and `get` work here. The task itself is over.";
 
 const FORK_LEAD: &str = "[skill review] The task above has ended and its report is filed. This is a separate step \
     after it, started by the harness. Do not continue the task and do not report again: nothing you say here \
-    reaches the user or the bot that gave you the task. Only `skill`, `read`, `write`, `edit`, `memory_search` and \
-    `memory_get` work now, and `read`, `write` and `edit` only in the skill directories below; every other tool \
+    reaches the user or the bot that gave you the task. Only `skill`, `read`, `write`, `edit` and `memory` \
+    actions `search` and `get` work now, and `read`, `write` and `edit` only in the skill directories below; every other tool \
     is refused.";
 
 const SUMMARY_LEAD: &str = "You review a sub-agent task that has just ended, for the harness it ran in. You did not \
     do the task: the first message gives its instruction, its last messages, its report and its numbers. When you \
     need a detail (an exact command, an error, the order of steps), search the task's conversation with \
     `task_search`; do not guess it. Your tools are `skill`, `read`, `write` and `edit` (in the skill directories \
-    only), `memory_search`, `memory_get` and `task_search`. Nothing you say reaches the user.";
+    only), `memory` actions `search` and `get`, and `task_search`. Nothing you say reaches the user.";
 
 /// The 6.4 instruction, shared by both methods. How to write a skill (where, the form, checking it, renaming, how
 /// to change one) is the bundled skill `ioti-skill-writing`, which the review reads first.

@@ -2,16 +2,12 @@
   "all": {
     "names": [
       "bash",
-      "dev_server_list",
-      "dev_server_log",
-      "dev_server_start",
-      "dev_server_stop",
+      "dev_server",
       "edit",
       "glob",
       "grep",
       "image_generate",
-      "memory_get",
-      "memory_search",
+      "memory",
       "read",
       "report",
       "skill",
@@ -21,41 +17,33 @@
       "web_search",
       "write"
     ],
-    "hash": "8d1ee36c70074f85"
+    "hash": "4152ea7c163ad930"
   },
   "some": {
     "names": [
       "bash",
-      "dev_server_list",
-      "dev_server_log",
-      "dev_server_start",
-      "dev_server_stop",
+      "dev_server",
       "edit",
-      "memory_get",
-      "memory_search",
+      "memory",
       "report",
       "skill",
       "task_progress",
       "task_report",
       "web_fetch"
     ],
-    "hash": "c9d33099e7fb060a"
+    "hash": "e54fb2c635fbac35"
   },
   "some_tasks_only": {
     "names": [
       "bash",
-      "dev_server_list",
-      "dev_server_log",
-      "dev_server_start",
-      "dev_server_stop",
+      "dev_server",
       "image_generate",
-      "memory_get",
-      "memory_search",
+      "memory",
       "report",
       "skill",
       "task_progress",
       "task_report"
     ],
-    "hash": "da1db738005f73d3"
+    "hash": "17a222e99ee75306"
   }
 }

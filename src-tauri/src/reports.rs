@@ -296,7 +296,7 @@ pub fn hold_for_scope(core: &Core, body: &mut Body, files: Vec<Change>) {
     body.out_of_scope = files;
 }
 
-/// `task_merge` ran into the scope: asks the user on the task's report card, unless its open card asks
+/// `task` action `merge` ran into the scope: asks the user on the task's report card, unless its open card asks
 /// about the same files already.
 pub fn ask_scope(core: &Arc<Core>, task_id: i64, files: Vec<Change>) -> anyhow::Result<()> {
     let asked = list(core, None, 0)?
@@ -473,7 +473,9 @@ pub fn show(e: &Entry) -> String {
     let body = render_body(&e.body);
     out.push_str(if body.is_empty() { &e.raw } else { &body });
     if let Some(t) = e.task_id {
-        out.push_str(&format!("\nFull final message: task_get {{\"id\": {t}}}."));
+        out.push_str(&format!(
+            "\nFull final message: `task` {{\"action\": \"get\", \"args\": {{\"id\": {t}}}}}."
+        ));
     }
     out
 }
@@ -520,7 +522,9 @@ fn render_done(e: &Entry) -> String {
         render_body(&e.body)
     );
     if let Some(t) = e.task_id {
-        out.push_str(&format!("\nFull final message: task_get {{\"id\": {t}}}."));
+        out.push_str(&format!(
+            "\nFull final message: `task` {{\"action\": \"get\", \"args\": {{\"id\": {t}}}}}."
+        ));
     }
     out
 }
@@ -860,7 +864,7 @@ fn notify_new(core: &Arc<Core>, e: &Entry) {
 /// user (a finished task reopens) and a note in the bot's thread records it; no bot turn starts, unless the
 /// bot added decisions to the report (`by_bot`): then the answers also reach the bot as system input, its
 /// own marked, so it acts on them. The bot's own report: the answers reach the bot as system input, which
-/// starts its turn. So does an answer the task could not take, for the bot to pass on with `task_message`.
+/// starts its turn. So does an answer the task could not take, for the bot to pass on with `task` action `message`.
 /// Answers that depart from the recommendation add `forms::preference_check` to what the bot gets, and start
 /// a turn for it when the bot would get nothing else.
 pub(crate) fn answered(core: &Arc<Core>, entry_id: i64, f: &forms::Form) -> anyhow::Result<()> {
@@ -966,7 +970,7 @@ pub(crate) fn answered(core: &Arc<Core>, entry_id: i64, f: &forms::Form) -> anyh
         Err((task, err)) => {
             let todo = match task {
                 Some(t) => format!(
-                    "The harness could not pass them to the task ({err:#}): pass them with task_message \
+                    "The harness could not pass them to the task ({err:#}): pass them with `task` action `message` \
                      {{\"id\": {t}, ...}} (quote the ids)."
                 ),
                 None => "Act on them now; the report is resolved.".into(),
@@ -1190,7 +1194,7 @@ mod tests {
     }
 
     async fn call(tools: &[Arc<dyn Tool>], name: &str, args: Value) -> (String, bool) {
-        let tool = tools.iter().find(|t| t.def().name == name).unwrap();
+        let (tool, args) = crate::testutil::by_name(tools, name, args);
         let out = tool.call(args, &cx()).await;
         let text = out
             .content

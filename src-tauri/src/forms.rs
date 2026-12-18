@@ -356,11 +356,11 @@ pub fn preference_check(f: &Form, from: &str, project: Option<(i64, &str)>) -> O
     }
     let project = match project {
         Some((id, name)) => format!(
-            "project {name} (#{id}), the one these questions came from: memory_add with scope \
-             {{\"kind\": \"project\", \"id\": {id}}}, or memory_update on its existing entry"
+            "project {name} (#{id}), the one these questions came from: `memory` action `add` with scope \
+             {{\"kind\": \"project\", \"id\": {id}}}, or `memory` action `update` on its existing entry"
         ),
         None => {
-            "the project it belongs to (memory_add with that project's scope, or memory_update)"
+            "the project it belongs to (`memory` action `add` with that project's scope, or `memory` action `update`)"
                 .into()
         }
     };
@@ -836,7 +836,7 @@ mod tests {
             spill_dir: None,
             model: None,
         };
-        let tool = tools.iter().find(|t| t.def().name == name).unwrap();
+        let (tool, args) = crate::testutil::by_name(tools, name, args);
         let out = tool.call(args, &cx).await;
         let text = out
             .content
@@ -1050,7 +1050,7 @@ mod tests {
                 "[preference check] In report #5 (task #2 \"Store\"), the user answered these questions"
             ) && text.contains("in USER.md")
                 && text.contains(
-                    "the memory of project harness (#4), the one these questions came from: memory_add with \
+                    "the memory of project harness (#4), the one these questions came from: `memory` action `add` with \
                      scope {\"kind\": \"project\", \"id\": 4}"
                 )
                 && text.contains("A one-off: do nothing."),

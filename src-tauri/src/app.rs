@@ -243,14 +243,10 @@ pub(crate) fn action_check_needed(by_user: bool, stop: StopReason, turn: &[Messa
             else {
                 return false;
             };
-            let submits = name == "task_create"
+            let action = arguments.get("action").and_then(|v| v.as_str());
+            let submits = (name == "task" && action == Some("create"))
                 || name == "ask_user"
-                || (name == "report"
-                    && arguments
-                        .get("action")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("new")
-                        == "new");
+                || (name == "report" && action.unwrap_or("new") == "new");
             submits
                 && turn.iter().any(|result| {
                     matches!(result,

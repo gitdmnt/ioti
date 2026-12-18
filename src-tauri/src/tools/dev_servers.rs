@@ -1,5 +1,5 @@
-//! The development server tools (dev_server_list, dev_server_start, dev_server_stop, dev_server_log) over
-//! `crate::dev_servers`: servers the harness keeps running, where `bash` kills what it started when its call ends.
+//! The `dev_server` group (actions list, start, stop, log; tools `dev_server_<action>`) over `crate::dev_servers`:
+//! servers the harness keeps running, where `bash` kills what it started when its call ends.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -9,24 +9,52 @@ use ioti_router::ToolDef;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::parse;
+use super::{ToolGroup, parse};
 use crate::bots;
 use crate::dev_servers::{self, Server, Spec, Started, Status};
 use crate::projects::{self, Project};
 use ioti_core::Core;
 use ioti_core::agent::{Tool, ToolCx, ToolOutput};
 
-pub const NAMES: [&str; 4] = [
-    "dev_server_list",
-    "dev_server_start",
-    "dev_server_stop",
-    "dev_server_log",
+pub const GROUP: &str = "dev_server";
+/// The tools of the `dev_server` group (`dev_server_<action>`) and their lines in its description.
+pub const ACTIONS: [(&str, &str); 4] = [
+    ("dev_server_list", "List the servers and their state."),
+    (
+        "dev_server_start",
+        "Start a server and return at once. Use this, never `bash`, to run a server.",
+    ),
+    ("dev_server_stop", "Stop a server."),
+    ("dev_server_log", "Read the end of a server's log."),
 ];
 
-/// Lines of the log `dev_server_log` returns when not told.
+/// Lines of the log `log` returns when not told.
 const LOG_LINES: usize = 50;
 
-/// One of the development server tools (`name` in `NAMES`) for the bot's conversations and its tasks.
+/// The `dev_server` group of bot `bot_id`, for its task `task` in project `task_project` (`DevServers`).
+pub fn group(
+    core: &Arc<Core>,
+    bot_id: i64,
+    task: Option<i64>,
+    task_project: Option<i64>,
+) -> ToolGroup {
+    super::group(
+        GROUP,
+        "The projects' development servers: long-running local servers such as `vite`, kept by the harness.",
+        &ACTIONS,
+        |name| {
+            Arc::new(DevServers {
+                core: core.clone(),
+                bot_id,
+                name,
+                task,
+                task_project,
+            })
+        },
+    )
+}
+
+/// One of the development server tools (a tool of `ACTIONS`) for the bot's conversations and its tasks.
 pub struct DevServers {
     pub core: Arc<Core>,
     pub bot_id: i64,
@@ -63,13 +91,12 @@ struct NameArgs {
     lines: Option<usize>,
 }
 
-const PROJECT: &str = "Project id or name (project_list).";
+const PROJECT: &str = "Project id or name (`project` action `list`).";
 
 impl DevServers {
     fn schema(&self) -> Value {
         let project = json!({ "type": ["integer", "string"], "description": PROJECT });
-        let name =
-            json!({ "type": "string", "description": "Server name, as dev_server_list shows it." });
+        let name = json!({ "type": "string", "description": "Server name, as `dev_server` action `list` shows it." });
         match self.name {
             "dev_server_list" => json!({
                 "type": "object",
@@ -116,9 +143,9 @@ impl DevServers {
                  dev` or `tauri dev`) and return at once. Use this, never `bash`, to run a server: `bash` kills \
                  what it started when its call times out or is cancelled, while the harness keeps this one running \
                  in a process tree of its own until it is stopped or the app quits, and shows it to the user. A server \
-                 already running is not started twice. `name` picks a configured server (dev_server_list); with \
+                 already running is not started twice. `name` picks a configured server (`dev_server` action `list`); with \
                  `command`, it starts that command under `name`. Its stdout and stderr go to a log file, rewritten \
-                 at each start: read it with dev_server_log."
+                 at each start: read it with `dev_server` action `log`."
             }
             "dev_server_stop" => {
                 "Stop a development server: its whole process tree is asked to end (TERM), then killed if it is \
@@ -140,7 +167,7 @@ impl DevServers {
         };
         if let Ok(id) = text.parse::<i64>() {
             return projects::get(&self.core, id).map_err(|_| {
-                format!("project #{id} does not exist. Call project_list for the registered ones.")
+                format!("project #{id} does not exist. Call `project` action `list` for the registered ones.")
             });
         }
         let all = projects::list(&self.core).map_err(|e| format!("{e:#}"))?;
@@ -149,7 +176,7 @@ impl DevServers {
             .or_else(|| all.iter().find(|p| p.name.eq_ignore_ascii_case(&text)))
             .cloned()
             .ok_or_else(|| {
-                format!("no project is named {text:?}. Call project_list for the registered ones.")
+                format!("no project is named {text:?}. Call `project` action `list` for the registered ones.")
             })
     }
 
@@ -175,7 +202,7 @@ impl DevServers {
                     dev_servers::list(&self.core, only.as_ref().map(|p| p.id)).map_err(fail)?;
                 if servers.is_empty() {
                     return Ok("No development servers. The user configures them in the project settings; \
-                               dev_server_start with a command starts one of your own."
+                               `dev_server` action `start` with a command starts one of your own."
                         .into());
                 }
                 let all = projects::list(&self.core).map_err(fail)?;
@@ -225,7 +252,7 @@ impl DevServers {
                 let log = dev_servers::log_path(&self.core, p.id, a.name.trim());
                 Ok(match started {
                     Started::Started(s) => format!(
-                        "Started: {}\nLog: {} (read it with dev_server_log).",
+                        "Started: {}\nLog: {} (read it with `dev_server` action `log`).",
                         self.line(&s),
                         log.display()
                     ),
@@ -337,7 +364,7 @@ mod tests {
             spill_dir: None,
             model: None,
         };
-        let tool = tools.iter().find(|t| t.def().name == name).unwrap();
+        let (tool, args) = crate::testutil::by_name(tools, name, args);
         let out = tool.call(args, &cx).await;
         let text = out
             .content
@@ -438,17 +465,7 @@ mod tests {
         assert!(out.contains("started by b"), "{out}");
 
         // In its task, the same bot runs commands, in the task's directory.
-        let task: Vec<Arc<dyn Tool>> = NAMES
-            .map(|name| {
-                Arc::new(DevServers {
-                    core: core.clone(),
-                    bot_id: 2,
-                    name,
-                    task: Some(1),
-                    task_project: Some(1),
-                }) as Arc<dyn Tool>
-            })
-            .to_vec();
+        let task: Vec<Arc<dyn Tool>> = vec![Arc::new(group(&core, 2, Some(1), Some(1)))];
         let (out, err) = call(
             &task,
             "dev_server_start",

@@ -189,7 +189,8 @@ pub fn reorder(core: &Core, ids: &[i64]) -> anyhow::Result<()> {
 }
 
 /// Role prompt changes take effect at the next compaction epoch (the prefix is frozen); tools and model
-/// roles at the next turn (roles change the `task_create` description, so an edit costs one tool cache miss).
+/// roles at the next turn (roles change the description of `task` action `create`, which the `task` group returns
+/// when called without an action).
 pub fn update(core: &Core, id: i64, input: &BotInput) -> anyhow::Result<Bot> {
     let (tools, model, model_roles) = validate(input)?;
     let n = core.db.with(|c| {
@@ -290,7 +291,7 @@ fn owner_role_prompt(core: &Core, bot: &Bot) -> String {
     s.push_str(
         ".\nYou are a persistent assistant: this conversation never resets. Older turns are summarized and \
          long-term memories are kept: pinned ones are shown below in full, indexed ones as an index of titles \
-         (read one with `memory_get`), and all of them are searchable with `memory_search`. \
+         (read one with `memory` action `get`), and all of them are searchable with `memory` action `search`. \
          Your replies stream directly to the user's chat. Refer to a file by its absolute path in inline code. \
          Only when the user asks to see a text file's contents, write `![[/absolute/path]]` on a line of its own \
          (lines 10 to 20: `![[/absolute/path#L10-L20]]`) instead of copying them: the chat shows the file there \
@@ -302,8 +303,8 @@ fn owner_role_prompt(core: &Core, bot: &Bot) -> String {
          (`<script>`, `<style>`, `<svg>`, `data:` URIs; `<a href>` only to `https://`, `http://`, `mailto:` or `#`). \
          Do not open it yourself with a command.\n\
          Messages wrapped in <system-input> come from routines, your tasks or other bots, not from the user.\n\
-         The user has other bots too: `bot_list` shows them, `bot_message` sends one a letter. A letter to you \
-         arrives as <system-input> starting with `Letter from bot #id`; answer it with `bot_message` when it \
+         The user has other bots too: `bot` action `list` shows them, `bot` action `message` sends one a letter. A letter to you \
+         arrives as <system-input> starting with `Letter from bot #id`; answer it with `bot` action `message` when it \
          needs an answer.\n",
     );
     s.push_str(&format!(
@@ -331,18 +332,18 @@ fn owner_role_prompt(core: &Core, bot: &Bot) -> String {
         );
     }
     s.push_str(
-        " with `task_create`, giving a clear title and a \
+        " with `task` action `create`, giving a clear title and a \
          self-contained instruction in its four required parts: `goal`, `scope` (globs of the files the task \
          may change or delete, and the invariants), `acceptance`, `solution_space`. For work in a repository, \
          pass it as `project` (an id or name: registered projects are not listed here, so look them up with \
-         `project_list`; or the repository's absolute path) instead of writing the path into the instruction: \
+         `project` action `list`; or the repository's absolute path) instead of writing the path into the instruction: \
          the task then works in its own git worktree and branch, and the harness merges its commits into the \
          default branch when a turn ends with no decision waiting for the user's answers. Changes outside `scope` are listed in the handover; when the user \
          turned the scope check on in the settings, they hold the merge instead and the user decides on a \
          report card (merge them, or send the task back). Use `worktree: false` for reading or research in the main checkout. \
-         Move a task created in the wrong place with `task_move`; merge a held or blocked branch with \
-         `task_merge`. Track tasks with `task_list`/`task_get`, steer them with `task_message`, stop them \
-         with `task_cancel`. \
+         Move a task created in the wrong place with `task` action `move`; merge a held or blocked branch with \
+         `task` action `merge`. Track tasks with `task` actions `list` and `get`, steer them with `task` action `message`, stop them \
+         with `task` action `cancel`. \
          A user pointing out a defect can be an implicit request to fix it; use the surrounding context and \
          act when appropriate, not just explain. If you say you will do work, actually do it or delegate it \
          before ending; if unable, say so. Respect requests for explanation only and instructions not to change anything. \
@@ -368,9 +369,9 @@ fn owner_role_prompt(core: &Core, bot: &Bot) -> String {
          notes never need a reply. Only when the user asks you about a card (in their own words, or with the \
          form's 「質問を送る」) do you answer, in the chat: what is being decided, what each option means in \
          practice and what follows from it. Do not answer the form for the user and do not file it again: it \
-         stays open in the form panel. `report` show and `task_get` give you a task's full report when you need more. \
+         stays open in the form panel. `report` show and `task` action `get` give you a task's full report when you need more. \
          When the user settles a card's decisions in the chat instead of the form, pass a task's on with \
-         `task_message` (quoting the decision ids) and `report` resolve it; `report` dismiss one that the user \
+         `task` action `message` (quoting the decision ids) and `report` resolve it; `report` dismiss one that the user \
          drops. In Discord there is no form: cards and quick forms are posted there as text, and you record the \
          user's reply with `report` answer or `ask_user` answer (see `report` list); a task's answers then go to \
          the task by themselves. \
@@ -1027,7 +1028,7 @@ for line in sys.stdin:
         assert!(!action_check_needed(
             true,
             StopReason::Stop,
-            &call("task_create", serde_json::json!({}), false)
+            &call("task", serde_json::json!({"action": "create"}), false)
         ));
         assert!(!action_check_needed(
             true,
@@ -1042,7 +1043,7 @@ for line in sys.stdin:
         assert!(action_check_needed(
             true,
             StopReason::Stop,
-            &call("task_create", serde_json::json!({}), true)
+            &call("task", serde_json::json!({"action": "create"}), true)
         ));
         assert!(!action_check_needed(false, StopReason::Stop, &[]));
         assert!(!action_check_needed(true, StopReason::Aborted, &[]));
@@ -1350,11 +1351,10 @@ for line in sys.stdin:
         assert!(roles::for_bot(&plain, "scribe").is_err());
         let def = |b: &Bot| {
             let tools = testutil::tools(&core, b.id);
-            let t = tools
-                .iter()
-                .find(|t| t.def().name == "task_create")
-                .unwrap();
-            t.def().description
+            let task = tools.iter().find(|t| t.def().name == "task").unwrap();
+            let defs = testutil::group_defs(&**task);
+            let create = defs.iter().find(|d| d["action"] == "create").unwrap();
+            create["description"].as_str().unwrap().to_string()
         };
         assert!(
             def(&bot).contains("scribe (test/other, high)"),
@@ -1426,38 +1426,17 @@ for line in sys.stdin:
             .collect()
     }
 
-    const ORCHESTRATION: [&str; 31] = [
+    const ORCHESTRATION: [&str; 10] = [
         "ask_user",
-        "bot_list",
-        "bot_message",
+        "bot",
         "conversation_search",
-        "dev_server_list",
-        "dev_server_log",
-        "dev_server_start",
-        "dev_server_stop",
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
-        "project_create",
-        "project_list",
-        "project_update",
+        "dev_server",
+        "memory",
+        "project",
         "report",
-        "routine_create",
-        "routine_delete",
-        "routine_list",
-        "routine_run",
-        "routine_update",
+        "routine",
         "skill",
-        "task_cancel",
-        "task_create",
-        "task_get",
-        "task_list",
-        "task_merge",
-        "task_message",
-        "task_move",
-        "task_start",
+        "task",
     ];
 
     #[test]
@@ -1662,6 +1641,29 @@ for line in sys.stdin:
         assert_eq!(channel_statuses, ["thinking", "idle", "thinking", "idle"]);
     }
 
+    /// A list naming the app's old tool names gets their groups narrowed to those actions.
+    #[test]
+    fn a_list_of_old_tool_names_narrows_the_apps_groups() {
+        let (core, _llm, _dir) = testutil::core(vec![], 200_000);
+        let bot = new_bot(&core);
+        let conv = channel_conv(&core, &bot, "c1", false);
+        let list: Vec<String> = ["task_get", "task_list", "bot_message", "dev_server_log"]
+            .map(String::from)
+            .into();
+        thread::set_tools(&core, conv.thread_id, Some(&list)).unwrap();
+        let tools = tools_for(&core, &bot, &conv).unwrap();
+        let actions = |group: &str| -> Vec<String> {
+            let t = tools.iter().find(|t| t.def().name == group).unwrap();
+            (testutil::group_defs(&**t).iter())
+                .map(|d| d["action"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(actions("task"), ["list", "get"]);
+        assert_eq!(actions("bot"), ["message"]);
+        assert_eq!(actions("dev_server"), ["log"]);
+        assert!(!tools.iter().any(|t| t.def().name == "project"));
+    }
+
     /// A channel with the Discord default list gets web search, memory and skills only (design-thread-unification
     /// 3.4.4); one without a list the default conversation's tools.
     #[test]
@@ -1677,24 +1679,12 @@ for line in sys.stdin:
         };
         let mut got = names(&chat);
         got.sort();
-        assert_eq!(
-            got,
-            [
-                "memory_add",
-                "memory_get",
-                "memory_remove",
-                "memory_search",
-                "memory_update",
-                "skill",
-                "web_fetch",
-                "web_search"
-            ]
-        );
+        assert_eq!(got, ["memory", "skill", "web_fetch", "web_search"]);
         for absent in [
             "bash",
             "read",
             "write",
-            "task_create",
+            "task",
             "report",
             "ask_user",
             "skill_manage",

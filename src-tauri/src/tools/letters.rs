@@ -1,6 +1,7 @@
-//! Letters between bots: `bot_list` shows the user's bots, `bot_message` puts a letter into another bot's
-//! conversation as system input (a header line `Letter from bot #id name:` and the text; the transcript
-//! shows it as a letter from that bot) and returns at once. The receiver answers with `bot_message` too.
+//! Letters between bots, the `bot` group: action `list` (tool `bot_list`) shows the user's bots, `message`
+//! (`bot_message`) puts a letter into another bot's conversation as system input (a header line
+//! `Letter from bot #id name:` and the text; the transcript shows it as a letter from that bot) and returns at
+//! once. The receiver answers with `message` too.
 //!
 //! Loop cap: a letter counts one more than the letters that started the sender's turn (`bots::turn_chain`;
 //! a user message in that turn's batch starts over at 0). A letter past `letter_chain_max` is not delivered
@@ -13,18 +14,39 @@ use ioti_router::ToolDef;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::parse;
+use super::{ToolGroup, parse};
 use crate::bots::{self, Bot};
 use ioti_core::Core;
 use ioti_core::agent::{Tool, ToolCx, ToolOutput};
 
+pub const GROUP: &str = "bot";
 pub const LIST: &str = "bot_list";
 pub const MESSAGE: &str = "bot_message";
+/// The tools of the `bot` group and their lines in its description.
+pub const ACTIONS: [(&str, &str); 2] = [
+    (LIST, "List the user's bots you can write to."),
+    (
+        MESSAGE,
+        "Write a letter to another bot; you do not wait for an answer.",
+    ),
+];
 /// Setting: letters between bots in a row without a user message in between.
 pub const MAX_KEY: &str = "letter_chain_max";
 pub const DEFAULT_MAX: u32 = 10;
-/// Role lines in `bot_list` are cut to this many characters.
+/// Role lines in `list` are cut to this many characters.
 const ROLE_CHARS: usize = 120;
+
+/// The `bot` group of bot `bot_id`.
+pub fn group(core: &Arc<Core>, bot_id: i64) -> ToolGroup {
+    super::group(GROUP, "The user's other bots.", &ACTIONS, |name| {
+        let core = core.clone();
+        if name == LIST {
+            Arc::new(BotList { core, bot_id })
+        } else {
+            Arc::new(BotMessage { core, bot_id })
+        }
+    })
+}
 
 pub struct BotList {
     pub core: Arc<Core>,
@@ -35,7 +57,7 @@ impl Tool for BotList {
     fn def(&self) -> ToolDef {
         ToolDef {
             name: LIST.into(),
-            description: "List the user's bots you can write to with `bot_message`: `#id name, title — role`."
+            description: "List the user's bots you can write to with action `message`: `#id name, title — role`."
                 .into(),
             parameters: json!({ "type": "object", "properties": {} }),
         }
@@ -88,7 +110,7 @@ fn schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "to": { "type": ["integer", "string"], "description": "The bot's id or name (see `bot_list`)." },
+            "to": { "type": ["integer", "string"], "description": "The bot's id or name (see action `list`)." },
             "text": { "type": "string", "description": "The letter: self-contained, it is all the other bot sees of this conversation." }
         },
         "required": ["to", "text"]

@@ -5,7 +5,7 @@
 //! worktree as it is (uncommitted changes included) as a commit at `refs/ioti/task-<task>/fork-<id>`, a ref
 //! outside the branch namespace, and keeps a `task_forks` row with the ids of those decisions. While the task
 //! has a row, `worktree::integrate` holds its branch (`Outcome::Speculating`), at the end of a turn and on
-//! `task_merge` alike. The answers settle every row of the task (`answered`, from `reports::answered`): when
+//! `task` action `merge` alike. The answers settle every row of the task (`answered`, from `reports::answered`): when
 //! each answer is the recommendation, the rows and refs go and the turn the answers reopen ends in the merge as
 //! usual; when one differs, the earliest fork point with such a decision is kept as the one to go back to
 //! (`rewind = 1`) and the others go. The next turn of the task first puts its worktree back there (`rewind`),
@@ -273,7 +273,7 @@ pub(crate) fn closed(core: &Core, task_id: i64) {
     }
 }
 
-/// The task moves out of its repository (`task_move`): its fork points go with nothing to go back to.
+/// The task moves out of its repository (`task` action `move`): its fork points go with nothing to go back to.
 pub(crate) fn drop_all(core: &Core, task_id: i64) -> anyhow::Result<()> {
     let ids: Vec<i64> = rows(core, task_id)?.iter().map(|r| r.0).collect();
     drop_rows(core, task_id, &ids)
@@ -381,7 +381,7 @@ mod tests {
     }
 
     /// The task goes on after its `report`: the fork point (with the uncommitted file) is saved, the branch is
-    /// held, also on `task_merge`. Answers that match release it: the turn they reopen ends in the merge, and
+    /// held, also on `task` action `merge`. Answers that match release it: the turn they reopen ends in the merge, and
     /// the ref goes.
     #[tokio::test(flavor = "multi_thread")]
     async fn matching_answers_release_the_branch_and_it_is_merged() {
@@ -521,8 +521,8 @@ mod tests {
         assert!(rows(&core, t.id).unwrap().is_empty());
     }
 
-    /// `speculate: false` in `task_create` and in `report`: no fork point and the task is told not to assume the
-    /// answers. Its branch still waits for them: the end of the turn holds it while the card is open.
+    /// `speculate: false` in `task` action `create` and in `report`: no fork point and the task is told not to
+    /// assume the answers. Its branch still waits for them: the end of the turn holds it while the card is open.
     #[tokio::test(flavor = "multi_thread")]
     async fn speculate_false_in_task_create_or_report_turns_it_off() {
         let (core, _llm, _dir) = testutil::core_bots_apart(

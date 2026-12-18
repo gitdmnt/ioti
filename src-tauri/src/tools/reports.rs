@@ -534,7 +534,7 @@ impl Tool for BotReport {
                  Discord there is no form: `answer` with the report `id` and `answers` records the user's reply \
                  there as the report's answer; use it only for what the user wrote there, as `list` explains. \
                  `resolve` closes a report the user settled in the chat instead of the form (pass a task's \
-                 decision on with `task_message` first); `dismiss` closes one that is moot or that the user drops."
+                 decision on with `task` action `message` first); `dismiss` closes one that is moot or that the user drops."
             ),
             parameters: bot_report_schema(),
         }

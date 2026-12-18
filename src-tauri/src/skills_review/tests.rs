@@ -319,15 +319,7 @@ async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
         let names: Vec<&str> = review.tools.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(
             names,
-            [
-                "edit",
-                "memory_get",
-                "memory_search",
-                "read",
-                "skill",
-                "task_search",
-                "write"
-            ]
+            ["edit", "memory", "read", "skill", "task_search", "write"]
         );
         let facts = texts(review).remove(0);
         for part in [

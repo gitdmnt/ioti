@@ -205,13 +205,13 @@ fn abilities(bot: &Bot, task: bool) -> String {
         format!("A sub-agent task with these tools: {coding}; memory search; possibly MCP tools.")
     } else if bot.tools_tasks_only {
         format!(
-            "An orchestrating bot with memory and task tools; it can start sub-agent tasks (task_create) that \
+            "An orchestrating bot with memory and task tools; it can start sub-agent tasks (`task` action `create`) that \
              have these tools: {coding}."
         )
     } else {
         format!(
             "A bot with these tools: {coding}; memory and task tools; it can also start sub-agent tasks \
-             (task_create) with the same tools."
+             (`task` action `create`) with the same tools."
         )
     }
 }

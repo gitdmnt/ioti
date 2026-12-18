@@ -1,7 +1,7 @@
-//! Orchestrator project tools (project_list, project_create, project_update), design 4.
+//! The orchestrator's `project` group (actions list, create, update; tools `project_<action>`), design 4.
 //!
 //! The project list and project memory are not in the bot's prompt: a bot sees them when it asks for them
-//! here (`project_list`) or when it registers a project (`project_create`).
+//! here (`list`) or when it registers a project (`create`).
 
 use std::sync::Arc;
 
@@ -10,16 +10,44 @@ use ioti_router::ToolDef;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::parse;
+use super::{ToolGroup, parse};
 use crate::bots;
 use crate::projects::{self, Patch, Project, ProjectRow};
 use ioti_core::Core;
 use ioti_core::agent::{Tool, ToolCx, ToolOutput};
 use ioti_core::memory;
 
-pub const NAMES: [&str; 3] = ["project_create", "project_list", "project_update"];
+pub const GROUP: &str = "project";
+/// The tools of the `project` group (`project_<action>`) and their lines in its description.
+pub const ACTIONS: [(&str, &str); 3] = [
+    (
+        "project_list",
+        "List the projects (not in your prompt), or show one with its memory.",
+    ),
+    (
+        "project_create",
+        "Register a repository, or a directory made one, as a project.",
+    ),
+    ("project_update", "Change or archive a project."),
+];
 
-/// One of the project tools (`name` in `NAMES`) for the bot's main thread.
+/// The `project` group of bot `bot_id`.
+pub fn group(core: &Arc<Core>, bot_id: i64) -> ToolGroup {
+    super::group(
+        GROUP,
+        "The registered projects: repositories tasks work in.",
+        &ACTIONS,
+        |name| {
+            Arc::new(Projects {
+                core: core.clone(),
+                bot_id,
+                name,
+            })
+        },
+    )
+}
+
+/// One of the project tools (a tool of `ACTIONS`) for the bot's main thread.
 pub struct Projects {
     pub core: Arc<Core>,
     pub bot_id: i64,
@@ -69,7 +97,7 @@ impl Projects {
                     "default_branch": { "type": "string", "description": "An existing local branch." },
                     "integrate": { "type": "string", "enum": projects::INTEGRATE, "description": "How finished tasks are integrated: `local` (rebase and fast-forward) or `pr` (needs a GitHub remote and `gh auth`)." },
                     "carry": { "type": "array", "items": { "type": "string" }, "description": "Relative paths cloned into each new task worktree (e.g. `target`, `node_modules`). Empty = detected." },
-                    "archived": { "type": "boolean", "description": "true hides the project from project_list; false brings it back." }
+                    "archived": { "type": "boolean", "description": "true hides the project from `project` action `list`; false brings it back." }
                 },
                 "required": ["id"]
             }),
@@ -109,7 +137,7 @@ impl Projects {
                     Some(id) => match rows.iter().find(|r| r.project.id == id) {
                         Some(r) => details(&self.core, self.bot_id, r).map_err(fail),
                         None => Err(ToolOutput::error(format!(
-                            "Project #{id} does not exist. Call project_list without arguments for the ids."
+                            "Project #{id} does not exist. Call `project` action `list` without arguments for the ids."
                         ))),
                     },
                     None => {
@@ -120,11 +148,11 @@ impl Projects {
                             .collect();
                         if lines.is_empty() {
                             return Ok(
-                                "No projects. Register a repository with project_create.".into()
+                                "No projects. Register a repository with `project` action `create`.".into()
                             );
                         }
                         Ok(format!(
-                            "{}\n\nCall project_list with an id for a project's details and memory.",
+                            "{}\n\nCall `project` action `list` with an id for a project's details and memory.",
                             lines.join("\n")
                         ))
                     }
@@ -154,7 +182,7 @@ impl Projects {
                 };
                 Ok(format!(
                     "Registered project #{} {} at {} (branch {}, {}).{init} The user was notified. Pass project {} \
-                     to task_create to work in it.",
+                     to `task` action `create` to work in it.",
                     p.id, p.name, p.path, p.default_branch, p.integrate, p.id
                 ))
             }
@@ -215,12 +243,12 @@ fn details(core: &Core, bot_id: i64, r: &ProjectRow) -> anyhow::Result<String> {
         mem
     } else {
         format!(
-            "{mem}\n(memory_search and memory_get reach this memory only in projects you lead.)"
+            "{mem}\n(`memory` actions `search` and `get` reach this memory only in projects you lead.)"
         )
     };
     Ok(format!(
         "{}\nremote: {remote}\nbranches left behind: {}\ncarried into worktrees: {carry}\nmemory held by: {lead}\n\
-         Pass project {} to task_create to work in it.\n\n# Project memory\n\n{mem}",
+         Pass project {} to `task` action `create` to work in it.\n\n# Project memory\n\n{mem}",
         line(r),
         r.branches,
         p.id
@@ -260,7 +288,7 @@ mod tests {
             spill_dir: None,
             model: None,
         };
-        let tool = tools.iter().find(|t| t.def().name == name).unwrap();
+        let (tool, args) = crate::testutil::by_name(tools, name, args);
         let out = tool.call(args, &cx).await;
         let text = out
             .content

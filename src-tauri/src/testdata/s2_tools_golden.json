@@ -4,226 +4,134 @@
       "names": [
         "ask_user",
         "bash",
-        "bot_list",
-        "bot_message",
+        "bot",
         "conversation_search",
-        "dev_server_list",
-        "dev_server_log",
-        "dev_server_start",
-        "dev_server_stop",
+        "dev_server",
         "edit",
         "glob",
         "grep",
         "image_generate",
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
-        "project_create",
-        "project_list",
-        "project_update",
+        "memory",
+        "project",
         "read",
         "report",
-        "routine_create",
-        "routine_delete",
-        "routine_list",
-        "routine_run",
-        "routine_update",
+        "routine",
         "skill",
-        "task_cancel",
-        "task_create",
-        "task_get",
-        "task_list",
-        "task_merge",
-        "task_message",
-        "task_move",
-        "task_start",
+        "task",
         "web_fetch",
         "web_search",
         "write"
       ],
-      "hash": "f2d433677444fb72"
+      "hash": "a18017caf66fe644"
     },
     "channel_listed": {
       "names": [
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
+        "memory",
         "skill",
         "web_fetch",
         "web_search"
       ],
-      "hash": "e0cbcae85ec3f62d"
+      "hash": "e87c7f447c518351"
     },
     "channel_full": {
       "names": [
         "ask_user",
         "bash",
-        "bot_list",
-        "bot_message",
+        "bot",
         "conversation_search",
-        "dev_server_list",
-        "dev_server_log",
-        "dev_server_start",
-        "dev_server_stop",
+        "dev_server",
         "edit",
         "glob",
         "grep",
         "image_generate",
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
-        "project_create",
-        "project_list",
-        "project_update",
+        "memory",
+        "project",
         "read",
         "report",
-        "routine_create",
-        "routine_delete",
-        "routine_list",
-        "routine_run",
-        "routine_update",
+        "routine",
         "skill",
-        "task_cancel",
-        "task_create",
-        "task_get",
-        "task_list",
-        "task_merge",
-        "task_message",
-        "task_move",
-        "task_start",
+        "task",
         "web_fetch",
         "web_search",
         "write"
       ],
-      "hash": "573c61781e32820a"
+      "hash": "a14d229de0ea5bb3"
     },
     "channel_narrowed": {
       "names": [
         "bash",
-        "memory_get",
-        "task_list",
+        "memory",
+        "task",
         "web_fetch"
       ],
-      "hash": "b96ee330cbc8f675"
+      "hash": "c6982a655060c99b"
     },
     "default_narrowed": {
       "names": [
         "bash",
-        "memory_get",
-        "task_list",
+        "memory",
+        "task",
         "web_fetch"
       ],
-      "hash": "b96ee330cbc8f675"
+      "hash": "c6982a655060c99b"
     }
   },
   "tasks_only": {
     "default": {
       "names": [
         "ask_user",
-        "bot_list",
-        "bot_message",
+        "bot",
         "conversation_search",
-        "dev_server_list",
-        "dev_server_log",
-        "dev_server_start",
-        "dev_server_stop",
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
-        "project_create",
-        "project_list",
-        "project_update",
+        "dev_server",
+        "memory",
+        "project",
         "report",
-        "routine_create",
-        "routine_delete",
-        "routine_list",
-        "routine_run",
-        "routine_update",
+        "routine",
         "skill",
-        "task_cancel",
-        "task_create",
-        "task_get",
-        "task_list",
-        "task_merge",
-        "task_message",
-        "task_move",
-        "task_start"
+        "task"
       ],
-      "hash": "8c9a8e6e36311589"
+      "hash": "d773d5616016ecf7"
     },
     "channel_listed": {
       "names": [
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
+        "memory",
         "skill",
         "web_fetch",
         "web_search"
       ],
-      "hash": "e0cbcae85ec3f62d"
+      "hash": "e87c7f447c518351"
     },
     "channel_full": {
       "names": [
         "ask_user",
-        "bot_list",
-        "bot_message",
+        "bot",
         "conversation_search",
-        "dev_server_list",
-        "dev_server_log",
-        "dev_server_start",
-        "dev_server_stop",
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
-        "project_create",
-        "project_list",
-        "project_update",
+        "dev_server",
+        "memory",
+        "project",
         "report",
-        "routine_create",
-        "routine_delete",
-        "routine_list",
-        "routine_run",
-        "routine_update",
+        "routine",
         "skill",
-        "task_cancel",
-        "task_create",
-        "task_get",
-        "task_list",
-        "task_merge",
-        "task_message",
-        "task_move",
-        "task_start",
+        "task",
         "web_fetch",
         "web_search"
       ],
-      "hash": "b5dcbc6183af1917"
+      "hash": "ab7af2387c1039b8"
     },
     "channel_narrowed": {
       "names": [
-        "memory_get",
-        "task_list",
+        "memory",
+        "task",
         "web_fetch"
       ],
-      "hash": "bfcf6bf16a03caf4"
+      "hash": "3484231e08eed100"
     },
     "default_narrowed": {
       "names": [
-        "memory_get",
-        "task_list"
+        "memory",
+        "task"
       ],
-      "hash": "1a4a645c19f46fdd"
+      "hash": "925f92e7f695e761"
     }
   },
   "some": {
@@ -231,321 +139,183 @@
       "names": [
         "ask_user",
         "bash",
-        "bot_list",
-        "bot_message",
+        "bot",
         "conversation_search",
-        "dev_server_list",
-        "dev_server_log",
-        "dev_server_start",
-        "dev_server_stop",
+        "dev_server",
         "edit",
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
-        "project_create",
-        "project_list",
-        "project_update",
+        "memory",
+        "project",
         "report",
-        "routine_create",
-        "routine_delete",
-        "routine_list",
-        "routine_run",
-        "routine_update",
+        "routine",
         "skill",
-        "task_cancel",
-        "task_create",
-        "task_get",
-        "task_list",
-        "task_merge",
-        "task_message",
-        "task_move",
-        "task_start",
+        "task",
         "web_fetch"
       ],
-      "hash": "a34958f25af5325f"
+      "hash": "bb16a7cca64605a3"
     },
     "channel_listed": {
       "names": [
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
+        "memory",
         "skill",
         "web_fetch",
         "web_search"
       ],
-      "hash": "e0cbcae85ec3f62d"
+      "hash": "e87c7f447c518351"
     },
     "channel_full": {
       "names": [
         "ask_user",
         "bash",
-        "bot_list",
-        "bot_message",
+        "bot",
         "conversation_search",
-        "dev_server_list",
-        "dev_server_log",
-        "dev_server_start",
-        "dev_server_stop",
+        "dev_server",
         "edit",
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
-        "project_create",
-        "project_list",
-        "project_update",
+        "memory",
+        "project",
         "report",
-        "routine_create",
-        "routine_delete",
-        "routine_list",
-        "routine_run",
-        "routine_update",
+        "routine",
         "skill",
-        "task_cancel",
-        "task_create",
-        "task_get",
-        "task_list",
-        "task_merge",
-        "task_message",
-        "task_move",
-        "task_start",
+        "task",
         "web_fetch",
         "web_search"
       ],
-      "hash": "d2aa4b801e3cd3d8"
+      "hash": "17474228f6a75e4d"
     },
     "channel_narrowed": {
       "names": [
         "bash",
-        "memory_get",
-        "task_list",
+        "memory",
+        "task",
         "web_fetch"
       ],
-      "hash": "b96ee330cbc8f675"
+      "hash": "c6982a655060c99b"
     },
     "default_narrowed": {
       "names": [
         "bash",
-        "memory_get",
-        "task_list",
+        "memory",
+        "task",
         "web_fetch"
       ],
-      "hash": "b96ee330cbc8f675"
+      "hash": "c6982a655060c99b"
     }
   },
   "image_only": {
     "default": {
       "names": [
         "ask_user",
-        "bot_list",
-        "bot_message",
+        "bot",
         "conversation_search",
-        "dev_server_list",
-        "dev_server_log",
-        "dev_server_start",
-        "dev_server_stop",
+        "dev_server",
         "image_generate",
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
-        "project_create",
-        "project_list",
-        "project_update",
+        "memory",
+        "project",
         "report",
-        "routine_create",
-        "routine_delete",
-        "routine_list",
-        "routine_run",
-        "routine_update",
+        "routine",
         "skill",
-        "task_cancel",
-        "task_create",
-        "task_get",
-        "task_list",
-        "task_merge",
-        "task_message",
-        "task_move",
-        "task_start"
+        "task"
       ],
-      "hash": "0e7a5713232cd171"
+      "hash": "d7604b3dbc698bcf"
     },
     "channel_listed": {
       "names": [
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
+        "memory",
         "skill",
         "web_fetch",
         "web_search"
       ],
-      "hash": "e0cbcae85ec3f62d"
+      "hash": "e87c7f447c518351"
     },
     "channel_full": {
       "names": [
         "ask_user",
-        "bot_list",
-        "bot_message",
+        "bot",
         "conversation_search",
-        "dev_server_list",
-        "dev_server_log",
-        "dev_server_start",
-        "dev_server_stop",
+        "dev_server",
         "image_generate",
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
-        "project_create",
-        "project_list",
-        "project_update",
+        "memory",
+        "project",
         "report",
-        "routine_create",
-        "routine_delete",
-        "routine_list",
-        "routine_run",
-        "routine_update",
+        "routine",
         "skill",
-        "task_cancel",
-        "task_create",
-        "task_get",
-        "task_list",
-        "task_merge",
-        "task_message",
-        "task_move",
-        "task_start",
+        "task",
         "web_fetch",
         "web_search"
       ],
-      "hash": "36f5b80c59b629ff"
+      "hash": "949ba7f4396f0eb0"
     },
     "channel_narrowed": {
       "names": [
-        "memory_get",
-        "task_list",
+        "memory",
+        "task",
         "web_fetch"
       ],
-      "hash": "bfcf6bf16a03caf4"
+      "hash": "3484231e08eed100"
     },
     "default_narrowed": {
       "names": [
-        "memory_get",
-        "task_list"
+        "memory",
+        "task"
       ],
-      "hash": "1a4a645c19f46fdd"
+      "hash": "925f92e7f695e761"
     }
   },
   "some_tasks_only": {
     "default": {
       "names": [
         "ask_user",
-        "bot_list",
-        "bot_message",
+        "bot",
         "conversation_search",
-        "dev_server_list",
-        "dev_server_log",
-        "dev_server_start",
-        "dev_server_stop",
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
-        "project_create",
-        "project_list",
-        "project_update",
+        "dev_server",
+        "memory",
+        "project",
         "report",
-        "routine_create",
-        "routine_delete",
-        "routine_list",
-        "routine_run",
-        "routine_update",
+        "routine",
         "skill",
-        "task_cancel",
-        "task_create",
-        "task_get",
-        "task_list",
-        "task_merge",
-        "task_message",
-        "task_move",
-        "task_start"
+        "task"
       ],
-      "hash": "8c9a8e6e36311589"
+      "hash": "d773d5616016ecf7"
     },
     "channel_listed": {
       "names": [
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
+        "memory",
         "skill",
         "web_fetch",
         "web_search"
       ],
-      "hash": "e0cbcae85ec3f62d"
+      "hash": "e87c7f447c518351"
     },
     "channel_full": {
       "names": [
         "ask_user",
-        "bot_list",
-        "bot_message",
+        "bot",
         "conversation_search",
-        "dev_server_list",
-        "dev_server_log",
-        "dev_server_start",
-        "dev_server_stop",
-        "memory_add",
-        "memory_get",
-        "memory_remove",
-        "memory_search",
-        "memory_update",
-        "project_create",
-        "project_list",
-        "project_update",
+        "dev_server",
+        "memory",
+        "project",
         "report",
-        "routine_create",
-        "routine_delete",
-        "routine_list",
-        "routine_run",
-        "routine_update",
+        "routine",
         "skill",
-        "task_cancel",
-        "task_create",
-        "task_get",
-        "task_list",
-        "task_merge",
-        "task_message",
-        "task_move",
-        "task_start",
+        "task",
         "web_fetch",
         "web_search"
       ],
-      "hash": "b5dcbc6183af1917"
+      "hash": "ab7af2387c1039b8"
     },
     "channel_narrowed": {
       "names": [
-        "memory_get",
-        "task_list",
+        "memory",
+        "task",
         "web_fetch"
       ],
-      "hash": "bfcf6bf16a03caf4"
+      "hash": "3484231e08eed100"
     },
     "default_narrowed": {
       "names": [
-        "memory_get",
-        "task_list"
+        "memory",
+        "task"
       ],
-      "hash": "1a4a645c19f46fdd"
+      "hash": "925f92e7f695e761"
     }
   }
 }

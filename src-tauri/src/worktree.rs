@@ -996,7 +996,7 @@ fn discard(core: &Core, path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Tasks whose worktree `task_merge` is making again and integrating (`merging`), by app data dir and task
+/// Tasks whose worktree `task` action `merge` is making again and integrating (`merging`), by app data dir and task
 /// id: the clean-up leaves them.
 static MERGING: LazyLock<Mutex<HashSet<(PathBuf, i64)>>> = LazyLock::new(Mutex::default);
 
@@ -1012,7 +1012,7 @@ impl Drop for Merging {
     }
 }
 
-/// `task_merge` holds it over `ensure` and `integrate` of a finished task.
+/// `task` action `merge` holds it over `ensure` and `integrate` of a finished task.
 pub fn merging(core: &Core, task_id: i64) -> Merging {
     let key = (core.data_dir.clone(), task_id);
     MERGING
@@ -1030,9 +1030,9 @@ fn is_merging(core: &Core, task_id: i64) -> bool {
 }
 
 /// Some(keep_branch) when the task is finished with its worktree (5.6): `done`, no open queue entry and no
-/// `task_merge` under way. How the integration stands does not matter: commits not integrated yet (`held`,
+/// `task` action `merge` under way. How the integration stands does not matter: commits not integrated yet (`held`,
 /// `blocked`, `conflict`...) stay on the branch (`remove_locked` keeps a branch its base lacks commits of),
-/// and `task_merge` or the next turn makes the worktree again from it. Uncommitted changes go with the
+/// and `task` action `merge` or the next turn makes the worktree again from it. Uncommitted changes go with the
 /// worktree (D12).
 fn finished_with(core: &Core, row: &Row) -> anyhow::Result<Option<bool>> {
     if row.status != "done" || row.worktree.is_none() || is_merging(core, row.task_id) {
@@ -1055,7 +1055,7 @@ fn finished_with(core: &Core, row: &Row) -> anyhow::Result<Option<bool>> {
 }
 
 /// Removes the worktree of a task that is finished with it (`finished_with`); the branch stays when it has
-/// commits its base lacks or waits on a pull request. Called after a turn's handover, after `task_merge`,
+/// commits its base lacks or waits on a pull request. Called after a turn's handover, after `task` action `merge`,
 /// when a queue entry closes and at app start. Returns whether it removed the worktree.
 pub fn settle(core: &Core, task_id: i64) -> anyhow::Result<bool> {
     let Some(first) = load(core, task_id)? else {
@@ -1110,7 +1110,7 @@ fn releasable(row: &Row) -> anyhow::Result<()> {
         let n = ahead(repo, row.base(), &branch)?;
         if n > 0 {
             bail!(
-                "branch `{branch}` has {n} commit(s) not merged into `{}`. Merge them first (task_merge) or \
+                "branch `{branch}` has {n} commit(s) not merged into `{}`. Merge them first (`task` action `merge`) or \
                  have the task drop them; commits do not move to another repository",
                 row.base()
             );
@@ -1119,7 +1119,7 @@ fn releasable(row: &Row) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `task_move` (4.2): removes the task's worktree and branch after `check_release`'s checks.
+/// `task` action `move` (4.2): removes the task's worktree and branch after `check_release`'s checks.
 pub fn release(core: &Core, task_id: i64) -> anyhow::Result<()> {
     let Some(row) = load(core, task_id)? else {
         return Ok(());
@@ -1128,7 +1128,7 @@ pub fn release(core: &Core, task_id: i64) -> anyhow::Result<()> {
     remove(core, &row, false)
 }
 
-/// How a task's branch stands against its base, for `task_get` (5.9).
+/// How a task's branch stands against its base, for `task` action `get` (5.9).
 #[derive(Debug, PartialEq, serde::Serialize)]
 pub struct Diff {
     /// Commits on the branch that the base lacks.
@@ -1431,7 +1431,7 @@ pub(crate) mod tests {
                 .outcome
         }
 
-        /// What `task_merge` does: the worktree again from the branch, the integration, the clean-up.
+        /// What `task` action `merge` does: the worktree again from the branch, the integration, the clean-up.
         async fn merge_again(&self, id: i64) -> Outcome {
             let held = merging(&self.core, id);
             ensure(&self.core, id).unwrap();
@@ -1583,7 +1583,7 @@ pub(crate) mod tests {
             ("blocked".into(), "mine".into())
         );
         assert_eq!(f.log("main"), ["init"]);
-        // The worktree goes; the next try makes it again from the branch (`task_merge`).
+        // The worktree goes; the next try makes it again from the branch (`task` action `merge`).
         assert!(settle(&f.core, a).unwrap() && !tree.exists());
         // Another branch checked out in the main checkout.
         sh(
@@ -1921,7 +1921,7 @@ pub(crate) mod tests {
             assert!(f.row(id).worktree.is_none());
             assert_eq!(unmerged(id).len(), 1);
         }
-        // `task_merge` makes it again from the branch and merges; nothing stays behind.
+        // `task` action `merge` makes it again from the branch and merges; nothing stays behind.
         assert!(merged(&f.merge_again(h).await));
         assert_eq!(read(f.main(), "h.txt"), "x");
         assert!(!tree_h.exists() && f.row(h).worktree.is_none());
@@ -1936,15 +1936,15 @@ pub(crate) mod tests {
         assert!(merged(&f.merge_again(p).await));
         assert!(!tree_p.exists());
 
-        // While `task_merge` holds a task, the clean-up leaves its worktree alone.
+        // While `task` action `merge` holds a task, the clean-up leaves its worktree alone.
         let (m, tree_m) = f.task("done");
         let merging_m = merging(&f.core, m);
         assert!(!settle(&f.core, m).unwrap() && tree_m.exists());
         drop(merging_m);
         assert!(settle(&f.core, m).unwrap() && !tree_m.exists());
 
-        // Deleted by hand (2026-12): the row names a directory that is gone. `task_get`'s diff reads the
-        // branch, and `task_merge` makes the worktree again.
+        // Deleted by hand (2026-12): the row names a directory that is gone. `task` action `get`'s diff reads the
+        // branch, and `task` action `merge` makes the worktree again.
         let (g, tree_g) = held(&f, "g.txt").await;
         std::fs::remove_dir_all(&tree_g).unwrap();
         git(f.main(), &["worktree", "prune"]).unwrap();

@@ -14,6 +14,7 @@ import { noteOf } from "../forms";
 import { ReportCard } from "./Forms";
 import { attempt, errText, fmtTime, formatCostSum, useCoreEvent } from "../util";
 import { headEdge, tailEdge, toolGroups, type Group, type Kind } from "../toolGroups";
+import { toolCall } from "../toolCall";
 
 type Assistant = Extract<Message, { role: "assistant" }>;
 type ToolResult = Extract<Message, { role: "tool_result" }>;
@@ -450,19 +451,21 @@ function preview(args: unknown): string {
   return v == null ? "" : String(v).split("\n")[0].slice(0, 120);
 }
 
-/** A tool call and its result, collapsed to a one-line summary. */
+/** A tool call and its result, collapsed to a one-line summary. A group's call reads as its action (`toolCall`). */
 function ToolBlock({ name, args, rawArgs, result, running, group }: { name: string; args?: unknown; rawArgs?: string; result?: ToolResult; running?: boolean; group?: Group }) {
-  const a = args as { command?: unknown; text?: unknown } | undefined;
+  const call = toolCall(name, args);
+  const a = call.args as { command?: unknown; text?: unknown } | undefined;
   // A letter to another bot shows as written; the result names its recipient.
-  const plain = typeof a?.command === "string" ? a.command : name === "bot_message" && typeof a?.text === "string" ? a.text : null;
-  const shown = plain ?? rawArgs ?? (args === undefined ? null : JSON.stringify(args, null, 2));
+  const letter = call.label === "bot message" || call.label === "bot_message";
+  const plain = typeof a?.command === "string" ? a.command : letter && typeof a?.text === "string" ? a.text : null;
+  const shown = plain ?? rawArgs ?? (call.args === undefined ? null : JSON.stringify(call.args, null, 2));
   const out = result?.content.map((c) => (c.type === "text" ? c.text : `[${c.type}]`)).join("\n");
   const icon = name === "bash" ? "terminal" : name === "image_generate" ? "picture" : "tools";
   return (
     <>
       <details className={`block tool ${result?.is_error ? "err" : ""}`} data-group={group}>
         <summary>
-          <Icon name={icon} /> <b>{name}</b> <code className="ellipsis">{preview(args)}</code>
+          <Icon name={icon} /> <b>{call.label}</b> <code className="ellipsis">{preview(call.args)}</code>
           {result?.is_error && <span className="tag bad">{t.transcript.toolError}</span>}
           {running && <span className="muted">…</span>}
         </summary>
