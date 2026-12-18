@@ -293,6 +293,10 @@ function botQueue(id: number, ui: { error: (message: string) => void }) {
 const botFields = (b: Bot): BotInput => ({ name: b.name, title: b.title, avatar: b.avatar, role_prompt: b.role_prompt, model: b.model, effort: b.effort, tools: b.tools, tools_tasks_only: b.tools_tasks_only, model_roles: b.model_roles });
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** Settings key (src-tauri KEYS): the model fields a new bot's form starts with (Settings > Custom models). */
+export const DEFAULT_BOT_MODEL_KEY = "default_bot_model";
+export type BotModelDefault = Pick<BotInput, "model" | "effort" | "model_roles">;
+
 // ---------- editor ----------
 /** Without `bot`: the form of a new bot and its create button. With it: every change is saved, the name when
  *  it is left, the free text once typing pauses, the rest at once. */
@@ -303,6 +307,16 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
   const tools = useAsync(api.toolNames, []);
   const ui = useUi();
   const latest = useRef(f);
+  // A new bot's form starts with the default model fields, unless they were already picked.
+  useEffect(() => {
+    if (bot) return;
+    api.settingsGet<BotModelDefault>(DEFAULT_BOT_MODEL_KEY).then((d) => {
+      const cur = latest.current;
+      if (!d || cur.model || cur.effort || Object.keys(cur.model_roles).length) return;
+      latest.current = { ...cur, model: d.model, effort: d.effort ?? null, model_roles: d.model_roles ?? {} };
+      setF(latest.current);
+    }, (e) => ui.error(errText(e)));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   /** The bot as last loaded: a field still equal to it has no edit here. */
   const base = useRef(bot && botFields(bot));
   // A change made elsewhere (a drawn icon, the header's model picker, a save landing) shows in each field with no edit here.
@@ -400,7 +414,7 @@ const isBuiltin = (n: string) => (BUILTIN_ROLES as readonly string[]).includes(n
  * `off` where the model can stop thinking. A stored level the model does not serve stays listed; the router
  * steps it down to a served one, and runs `off` at the lowest level on a model that always reasons. Not shown
  * where the row takes no effort (`roleTakesEffort`: the image role, a judge-only model). */
-function EffortSelect({ role, modelRef, value, label, unset, onChange }: {
+export function EffortSelect({ role, modelRef, value, label, unset, onChange }: {
   role: string; modelRef: string; value: Effort | null; label: string; unset: string; onChange: (e: Effort | null) => void;
 }) {
   const { data } = useAsync(() => (modelRef ? api.catalogGet(modelRef) : Promise.resolve(null)), [modelRef]);
@@ -429,7 +443,7 @@ function effortLabel(e: Effort, served: boolean): string {
   return served ? e : t.bot.effortNotServed(e);
 }
 
-function RolesEditor({ model, roles, onRoles }: { model: string; roles: ModelRoles; onRoles: (r: ModelRoles) => void }) {
+export function RolesEditor({ model, roles, onRoles }: { model: string; roles: ModelRoles; onRoles: (r: ModelRoles) => void }) {
   const [name, setName] = useState("");
   const names = [...BUILTIN_ROLES, ...Object.keys(roles).filter((n) => !isBuiltin(n))];
   const update = (n: string, patch: { model?: string | null; effort?: Effort | null }) => {

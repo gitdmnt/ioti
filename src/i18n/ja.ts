@@ -188,6 +188,7 @@ export const ja: Messages = {
     colAccount: "アカウント",
     colExpires: "期限",
     removeCredential: (provider) => `${provider} の認証情報を削除`,
+    defaultBotModel: "新しいボットのモデル",
     customModels: "カスタムモデル",
     colRef: "参照名",
     colName: "名前",

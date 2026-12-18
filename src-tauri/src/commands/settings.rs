@@ -60,9 +60,24 @@ const KEYS: &[&str] = &[
     // Bot ids left out of the sidebar (list of integers, unset = none); display only, read by the webview
     // (src/hiddenBots.ts)
     HIDDEN_BOTS_KEY,
+    // The model fields a new bot's form starts with ({model, effort, model_roles}, unset = an empty form);
+    // read by the webview (src/views/BotView.tsx)
+    DEFAULT_BOT_MODEL_KEY,
 ];
 
 const HIDDEN_BOTS_KEY: &str = "hidden_bots";
+const DEFAULT_BOT_MODEL_KEY: &str = "default_bot_model";
+
+/// The value of `default_bot_model`: the model fields of `bots::BotInput`.
+#[derive(serde::Deserialize)]
+#[allow(dead_code)]
+struct BotModelDefault {
+    model: String,
+    #[serde(default)]
+    effort: Option<ioti_router::Effort>,
+    #[serde(default)]
+    model_roles: crate::roles::Roles,
+}
 
 fn check(key: &str) -> anyhow::Result<()> {
     anyhow::ensure!(KEYS.contains(&key), "unknown setting {key:?}");
@@ -74,6 +89,11 @@ fn validate(key: &str, value: &Value) -> anyhow::Result<()> {
     if key == HIDDEN_BOTS_KEY {
         serde_json::from_value::<Vec<i64>>(value.clone())
             .map_err(|e| anyhow::anyhow!("hidden bots must be a list of bot ids: {e}"))?;
+        return Ok(());
+    }
+    if key == DEFAULT_BOT_MODEL_KEY {
+        serde_json::from_value::<Option<BotModelDefault>>(value.clone())
+            .map_err(|e| anyhow::anyhow!("invalid default bot model: {e}"))?;
         return Ok(());
     }
     if key == crate::build_env::LIMITS_KEY {
@@ -180,6 +200,19 @@ mod tests {
         assert!(super::KEYS.contains(&ioti_discord::CONFIG_KEY));
         assert!(super::KEYS.contains(&crate::scope::CHECK_KEY));
         assert!(super::KEYS.contains(&ioti_core::sandbox::KEY));
+    }
+
+    #[test]
+    fn default_bot_model_values_are_validated() {
+        use serde_json::json;
+        let ok = |v| super::validate(super::DEFAULT_BOT_MODEL_KEY, &v).is_ok();
+        assert!(ok(json!(null)));
+        assert!(ok(json!({"model": "", "effort": null, "model_roles": {}})));
+        assert!(ok(
+            json!({"model": "anthropic/claude-opus-4", "effort": "high", "model_roles": {"smol": {"model": "openai/gpt-5-mini"}}})
+        ));
+        assert!(!ok(json!({"model": "a/b", "effort": "lots"})));
+        assert!(!ok(json!("a/b")));
     }
 
     #[test]

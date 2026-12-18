@@ -190,6 +190,7 @@ export const en = {
     colAccount: "account",
     colExpires: "expires",
     removeCredential: (provider: string) => `Remove ${provider} credential`,
+    defaultBotModel: "New bot model",
     customModels: "Custom models",
     colRef: "ref",
     colName: "name",

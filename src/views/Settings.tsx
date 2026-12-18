@@ -10,6 +10,7 @@ import { UserMdEditor } from "./Persona";
 import { ProjectsSettings } from "./Projects";
 import { SkillsSettings } from "./Skills";
 import { McpSettings } from "./McpSettings";
+import { DEFAULT_BOT_MODEL_KEY, EffortSelect, RolesEditor, type BotModelDefault } from "./BotView";
 
 const TABS = ["providers", "custom models", "user", "notifications", "projects", "mcp", "skills", "budgets & tasks", "telemetry", "appearance", "about"] as const;
 const TAB_ICON: Record<(typeof TABS)[number], string> = {
@@ -39,7 +40,7 @@ export function SettingsView({ onProjectsChanged, bots, hiddenBots, onUnhideBot 
       </header>
       <div className="page">
         {tab === "providers" && <Providers />}
-        {tab === "custom models" && <CustomModels />}
+        {tab === "custom models" && <><DefaultBotModel /><CustomModels /></>}
         {tab === "user" && <UserProfile />}
         {tab === "notifications" && <Notifications />}
         {tab === "projects" && <ProjectsSettings onChanged={onProjectsChanged} />}
@@ -172,6 +173,25 @@ const emptyModel = (): Model => ({
 });
 
 const modelRef = (m: Model) => `${m.provider}/${m.id}`;
+
+/** The model fields a new bot's form starts with; unset = an empty form. */
+function DefaultBotModel() {
+  const [d, save] = useSetting<BotModelDefault | null>(DEFAULT_BOT_MODEL_KEY, null);
+  const v: BotModelDefault = d ?? { model: "", effort: null, model_roles: {} };
+  const set = (patch: Partial<BotModelDefault>) => save({ ...v, ...patch });
+  return (
+    <div className="card form">
+      <h4>{t.settings.defaultBotModel}</h4>
+      <div className="row role-row">
+        <div className="role-name"><b>{t.bot.botModel}</b></div>
+        <ModelPicker value={v.model || null} placeholder={t.bot.pickBotModel} onChange={(model) => set({ model })} />
+        <EffortSelect role="default" modelRef={v.model} value={v.effort} label={t.bot.botEffort} unset={t.bot.effortUnset} onChange={(effort) => set({ effort })} />
+        {d && <button type="button" className="ghost small" onClick={() => save(null)}><Icon name="undo" /> {t.settings.resetLook}</button>}
+      </div>
+      <RolesEditor model={v.model} roles={v.model_roles} onRoles={(model_roles) => set({ model_roles })} />
+    </div>
+  );
+}
 
 /** The form adds a model with its button; a model opened from the list saves each change (its provider and id
  *  are what bots refer to it by, so they stay as they are: remove it and add it again to change them). */
