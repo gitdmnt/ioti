@@ -88,7 +88,7 @@ table.nw td:first-child{white-space:nowrap}
 <p class="lead">タスクの 1 ターンを Worker という別プロセスで動かし、Command server (以下 CS) が落ちてもターンが最後まで走るようにする設計の解説である。
 Worker は harness.db を開かず、書くべき内容を手元の送信待ちキューにためて CS へ送る。
 CS が壊れたときは、同じ実行ファイルを <code>--standalone</code> で起動し、いまと同じ 1 プロセスの形で harness.db を直接開いて復旧の作業をする。</p>
-<p class="meta">本文: <code>docs/design-worker-separation.md</code> (task #957)。読んだコードの版: my-harness <code>main</code> c1cb9d2、ioti-core 4762d8b。コードは変えていない。</p>
+<p class="meta">本文: <code>docs/design-worker-separation.md</code> (task #957)。読んだコードの版: my-harness <code>main</code> c1cb9d2、ioti-core 4762d8b。コードは変えていない。複数拠点での LLM 通信の出口は task #965 で足し、task #975 で CS の機能にする形に改めた。クロスプラットフォーム対応と拡張用の境界は task #975 で足した。</p>
 
 <nav class="toc">
 <a href="#layers">3 層の概要</a>
@@ -108,6 +108,7 @@ CS が壊れたときは、同じ実行ファイルを <code>--standalone</code>
 <a href="#options">案の比較</a>
 <a href="#risks">未確定の点とリスク</a>
 <a href="#egress">複数拠点での LLM 通信の出口</a>
+<a href="#crossplat">クロスプラットフォームと境界</a>
 </nav>
 
 <h2 id="layers">3 層の概要</h2>
@@ -143,7 +144,7 @@ CS が壊れたときは、同じ実行ファイルを <code>--standalone</code>
     </ul>
   </div>
 </div>
-<div class="key">決まっている方針: LLM 通信とエージェントループは Worker が持ち、LLM 通信だけを中継するプロキシは置かない。タスクは <code>task_create</code> を単位に Worker へ逃がす。DB は単一の SQLite (harness.db、WAL) を正本にし、分散 DB は使わない。CS が壊れたら同じコードベースのスタンドアローン復旧モードで直接開く。チャットは Worker に乗せず、当面は CS に残す (方針 1 の例外)。</div>
+<div class="key">決まっている方針: LLM 通信とエージェントループは Worker が持つ。Mac 単体 (ステップ 1 から 3) では CS も含めて LLM 通信を中継するものは置かず、複数拠点で自宅から出すと選んだ提供元だけ CS の出口の機能を通す (方針 1 の例外、<a href="#egress">出口の節</a>)。タスクは <code>task_create</code> を単位に Worker へ逃がす。DB は単一の SQLite (harness.db、WAL) を正本にし、分散 DB は使わない。CS が壊れたら同じコードベースのスタンドアローン復旧モードで直接開く。チャットは Worker に乗せず、当面は CS に残す (方針 1 の例外)。Linux と Windows でも CS、Worker、Frontend client を動かせる形を崩さず、OS で違うものは決まった境界に閉じ込める (方針 6、<a href="#crossplat">境界の節</a>)。</div>
 
 <h3 id="terms">言葉</h3>
 <table class="nw">
@@ -754,6 +755,7 @@ launchctl bootout gui/$(id -u)/net.udama.ioti.server
 # 3. 直したら、スタンドアローン復旧モードを終わらせてから CS を戻す
 launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/net.udama.ioti.server.plist"</code></pre>
 <p>画面のボタンは、<code>db-owner.lock</code> を取れるかを先に確かめ、取れないときは持っている pid を示して止める。</p>
+<p>上の手順は macOS のものである。Linux で systemd の user unit から動かす場合は、1 を <code>systemctl --user stop ioti-server.service</code>、3 を <code>systemctl --user start ioti-server.service</code> に置き換える (<a href="#crossplat">読み替えの表</a>)。</p>
 
 <h3>防げることと防げないこと</h3>
 <table>
@@ -860,7 +862,7 @@ launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/net.udama.ioti.serv
 
 <section class="pane" data-pane="3" role="tabpanel">
 <h3>ステップ 3: Frontend client と CS の HTTP と WebSocket での分離</h3>
-<p>CS を画面のない <code>ioti server</code> にして launchd で動かし、画面は HTTP と WebSocket で CS と話す。</p>
+<p>CS を画面のない <code>ioti server</code> にして OS の常駐の仕組み (macOS は launchd、Linux は systemd) で動かし、画面は HTTP と WebSocket で CS と話す。CS 本体は launchd に依存しない。</p>
 <figure>
 <svg viewBox="0 0 1000 220" role="img" aria-label="ステップ 3 のプロセス構成">
   <defs>
@@ -874,7 +876,7 @@ launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/net.udama.ioti.serv
   <text x="230" y="94" font-size="11" text-anchor="middle">WebSocket</text>
   <rect class="cs" x="270" y="25" width="250" height="100" rx="6"/>
   <text x="284" y="50" font-size="13" class="b">ioti server (CS)</text>
-  <text x="284" y="73" font-size="12">launchd の LaunchAgent</text>
+  <text x="284" y="73" font-size="12">launchd か systemd が起動</text>
   <text x="284" y="96" font-size="12" class="sub">キュー、割り当て、取り込み、Discord</text>
   <line class="ln" x1="395" y1="125" x2="395" y2="148" marker-end="url(#m8)"/>
   <path class="db" d="M330,160 a65,9 0 0,1 130,0 v40 a65,9 0 0,1 -130,0 z"/>
@@ -899,7 +901,7 @@ launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/net.udama.ioti.serv
 <li>バイナリを返す <code>tool_output_image</code> は、<code>GET /api/tool_output_image?path=...</code> で画像のバイト列をそのまま返す。</li>
 <li>イベント (<code>core-event</code>、<code>core-resync</code>、<code>login-ui</code>、<code>navigate</code>) は <code>/api/events</code> の WebSocket で流す。<code>src/api.ts</code> の <code>invoke</code> は fetch に、<code>listen</code> は WebSocket に置き換える。窓、OS 通知、リンクを開く操作、フォントは Frontend client の Tauri コマンドに残す。</li>
 <li>Frontend client は起動時に <code>server.json</code> からポートとトークンを読む。WebSocket が切れたら「CS に繋がっていません」と出して繋ぎ直しを続け、30 秒続いたら「スタンドアローン復旧モードで起動」のボタンを足す。Tauri の CSP の <code>connect-src</code> に 127.0.0.1 の http と ws を足す。</li>
-<li>LaunchAgent (<code>~/Library/LaunchAgents/net.udama.ioti.server.plist</code>、<code>KeepAlive</code> あり) を置く手順を足す。</li>
+<li>常駐の定義ファイルを置く手順を足す。macOS は LaunchAgent (<code>~/Library/LaunchAgents/net.udama.ioti.server.plist</code>、<code>KeepAlive</code> あり)、Linux は systemd の user unit の雛形である。CS 本体は launchd に固有の仕様を使わず、<code>ioti server --identifier &lt;識別子&gt;</code> の 1 行で前景で動き、止める要求で片付けて終わる。</li>
 </ul>
 <p><b>終わりの条件</b>: 窓を閉じても、Frontend client を <code>kill -9</code> で落としても、タスクと Discord が動き続ける。Frontend client を起動し直すと、繋ぎ直して同じ画面に戻る。CS を <code>kill -9</code> で落とすと、launchd が起動し直し、画面が繋ぎ直し、Worker の結果が入る。</p>
 </section>
@@ -1025,15 +1027,20 @@ launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/net.udama.ioti.serv
 <li>スタンドアローン復旧モードは同じコードを使うので、共通の部分の不具合からは復旧できない。</li>
 <li>送信待ちキューの形式を変えるときは、古い Worker が残っている間は古い <code>v</code> も入れられるようにしておく。</li>
 <li>複数拠点に広げると、同じ OAuth のセッションが自宅と外出先の二つの IP アドレスから使われ、提供元に検知されて失効するおそれがある。LLM 通信の出口を提供元ごとに設定する仕組みが要る (<a href="#egress">次の節</a>)。Mac 単体のステップ 1 から 3 では要らない。</li>
+<li>出口を CS の機能にすると、CS が再起動する間は、自宅を通すと選んだ提供元の LLM のリクエストが止まり、流れている途中の応答は切れる。ステップの境目で止めて <code>journal</code> から再開する形で吸収するが、CS の再起動の多さは測っていない。</li>
+<li>自宅を通す提供元が API 以外にどのホストへ繋ぐか (OAuth のトークンの交換など) は確かめていない。CS の宛先の許可の一覧に漏れがあると、その提供元の通信が断られる。</li>
+<li>Secret Service のない Linux (画面のない Debian のサーバーなど) では、MCP のサインインのトークンを保管できない (ioti-router の <code>signin_store</code> が失敗を返す。確認済み)。CS を Debian に置く前に、権限 0600 のファイルに置く保管の実装を足す。</li>
+<li>いまの <code>ioti</code> は Tauri をリンクするので、Linux では画面を使わない <code>ioti server</code> でも webkit2gtk などがないと起動しない見込みである (推論)。CS と Worker の経路を Tauri に依存しない形でビルドできるようにする。</li>
+<li>Windows で Worker に止める要求を送る手段 (Unix の TERM に当たるもの) は確かめていない。<code>process::ask_to_quit</code> の Windows の実装で決める。</li>
 </ul>
 
 <h2 id="egress">複数拠点に広げるときの LLM 通信の出口 (将来の拡張)</h2>
-<p>ステップ 1 から 3 の範囲の外である。自宅の Debian で CS を動かし、外出先の Mac などで Worker を動かすような構成に広げるときに要る設定を整理した。ステップ 1 から 3 では何も足さず、「LLM 通信だけを中継する別のプロキシは置かない」方針もそのまま守る。</p>
+<p>ステップ 1 から 3 の範囲の外である。自宅の Debian で CS を動かし、外出先の Mac などで Worker を動かすような構成に広げるときに要る設定を整理した。ステップ 1 から 3 では何も足さず、Mac 単体では CS も含めて LLM 通信を中継するものは置かない。</p>
 
-<div class="key">複数拠点では、OAuth の更新は CS (自宅の IP アドレス) から、そのアクセストークンを使う LLM のリクエストは Worker (外出先の IP アドレス) から出る。同じセッションが二つの IP アドレスから使われるので、提供元に不正利用の疑いとして検知され、セッションの失効やアカウントの制限が起きるおそれがある (どの程度で検知されるかは未検証)。そこで、Worker の LLM 通信を提供元ごとに「直接出す」か「自宅の拠点を通して出す」かを設定できるようにする。</div>
+<div class="key">複数拠点では、OAuth の更新は CS (自宅の IP アドレス) から、そのアクセストークンを使う LLM のリクエストは Worker (外出先の IP アドレス) から出る。同じセッションが二つの IP アドレスから使われるので、提供元に不正利用の疑いとして検知され、セッションの失効やアカウントの制限が起きるおそれがある (どの程度で検知されるかは未検証)。そこで、Worker の LLM 通信を提供元ごとに「直接出す」か「自宅の拠点を通して出す」かを設定できるようにし、自宅を通す出口は CS の機能として持たせる。</div>
 
 <figure>
-<svg viewBox="0 0 1060 300" role="img" aria-label="複数拠点での LLM 通信の出口の図">
+<svg viewBox="0 0 1060 320" role="img" aria-label="複数拠点での LLM 通信の出口の図">
   <defs>
     <marker id="m13" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker>
   </defs>
@@ -1041,55 +1048,196 @@ launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/net.udama.ioti.serv
   <text x="530" y="45" font-size="14" text-anchor="middle" class="b">提供元 (OAuth)</text>
   <text x="530" y="65" font-size="11.5" text-anchor="middle" class="sub">更新も利用も IP アドレス A に見える</text>
 
-  <rect class="pnl" x="20" y="130" width="500" height="150" rx="6"/>
-  <text x="34" y="154" font-size="13" class="b">自宅の拠点 (例: Debian)</text>
-  <rect class="cs" x="40" y="180" width="200" height="70" rx="6"/>
-  <text x="140" y="208" font-size="13" text-anchor="middle" class="b">Command server</text>
-  <text x="140" y="228" font-size="11.5" text-anchor="middle" class="sub">OAuth の更新はここだけ</text>
-  <rect class="wh" x="290" y="180" width="210" height="70" rx="6"/>
-  <text x="395" y="208" font-size="13" text-anchor="middle" class="b">転送用のプロキシ</text>
-  <text x="395" y="228" font-size="11.5" text-anchor="middle" class="sub">CS とは別のプロセス</text>
-  <text x="34" y="272" font-size="11.5" class="sub">回線の IP アドレス A</text>
+  <rect class="pnl" x="20" y="130" width="500" height="175" rx="6"/>
+  <text x="34" y="152" font-size="13" class="b">自宅の拠点 (例: Debian)</text>
+  <rect class="cs" x="40" y="165" width="460" height="110" rx="6"/>
+  <text x="58" y="192" font-size="13" class="b">Command server</text>
+  <text x="58" y="214" font-size="11.5" class="sub">OAuth の更新はここだけ</text>
+  <text x="58" y="234" font-size="11.5" class="sub">待ち受けは一つ (VPN の中)</text>
+  <rect class="whcs" x="262" y="178" width="224" height="84" rx="6"/>
+  <text x="374" y="202" font-size="13" text-anchor="middle" class="b">出口の機能 (CONNECT)</text>
+  <text x="374" y="223" font-size="11.5" text-anchor="middle" class="sub">割り当てのトークンで認証</text>
+  <text x="374" y="243" font-size="11.5" text-anchor="middle" class="sub">許可したホストだけ通す</text>
+  <text x="34" y="295" font-size="11.5" class="sub">回線の IP アドレス A</text>
 
-  <rect class="pnl" x="560" y="130" width="480" height="150" rx="6"/>
-  <text x="574" y="154" font-size="13" class="b">外出先 (例: Mac)</text>
-  <rect class="wk" x="600" y="180" width="200" height="70" rx="6"/>
-  <text x="700" y="208" font-size="13" text-anchor="middle" class="b">Worker</text>
-  <text x="700" y="228" font-size="11.5" text-anchor="middle" class="sub">anthropic は home を通す</text>
-  <text x="574" y="272" font-size="11.5" class="sub">回線の IP アドレス B</text>
+  <rect class="pnl" x="560" y="130" width="480" height="175" rx="6"/>
+  <text x="574" y="152" font-size="13" class="b">外出先 (例: Mac)</text>
+  <rect class="wk" x="600" y="185" width="200" height="70" rx="6"/>
+  <text x="700" y="213" font-size="13" text-anchor="middle" class="b">Worker</text>
+  <text x="700" y="233" font-size="11.5" text-anchor="middle" class="sub">anthropic は home を通す</text>
+  <text x="574" y="295" font-size="11.5" class="sub">回線の IP アドレス B</text>
 
-  <line class="ln" x1="140" y1="180" x2="420" y2="82" marker-end="url(#m13)"/>
-  <text x="250" y="118" font-size="11.5" text-anchor="middle">更新 (A)</text>
-  <line class="ln" x1="395" y1="180" x2="500" y2="82" marker-end="url(#m13)"/>
-  <text x="480" y="112" font-size="11.5">LLM のリクエスト (A)</text>
-  <line class="ln" x1="600" y1="215" x2="502" y2="215" marker-end="url(#m13)"/>
-  <text x="551" y="207" font-size="11" text-anchor="middle">VPN</text>
-  <line class="ln2" x1="740" y1="180" x2="640" y2="82" marker-end="url(#m13)"/>
-  <text x="760" y="120" font-size="11.5">直接 (B) だと A と食い違う</text>
+  <line class="ln" x1="130" y1="165" x2="420" y2="82" marker-end="url(#m13)"/>
+  <text x="240" y="114" font-size="11.5" text-anchor="middle">更新 (A)</text>
+  <line class="ln" x1="420" y1="178" x2="500" y2="82" marker-end="url(#m13)"/>
+  <text x="474" y="118" font-size="11.5">LLM のリクエスト (A)</text>
+  <line class="ln" x1="600" y1="220" x2="488" y2="220" marker-end="url(#m13)"/>
+  <text x="544" y="211" font-size="11" text-anchor="middle">CONNECT</text>
+  <text x="544" y="237" font-size="11" text-anchor="middle">VPN</text>
+  <line class="ln2" x1="740" y1="185" x2="640" y2="82" marker-end="url(#m13)"/>
+  <text x="760" y="125" font-size="11.5">直接 (B) だと A と食い違う</text>
 </svg>
-<figcaption>実線が自宅を通す設定 (home)、破線が直接出す設定 (direct) である。API キーの提供元は直接のままでよいことが多い。</figcaption>
+<figcaption>出口は CS とは別のプロセスにせず、CS の中の機能として持つ。実線が自宅を通す設定 (home)、破線が直接出す設定 (direct) である。Worker は CS への接続先と割り当て専用のトークンをそのまま使う。API キーの提供元は直接のままでよいことが多い。</figcaption>
 </figure>
 
 <h3>出口の置き方の案</h3>
-<p>色の付いた行が、複数拠点の設計に入るときの出発点として推す案である。</p>
+<p>色の付いた行が、複数拠点の設計に入るときの出発点として推す案である。task #965 の版では b を推していたが、c に改めた。</p>
 <table>
 <tr><th>案</th><th>良い点</th><th>悪い点</th></tr>
 <tr><td>a: すべて直接出す (いまのまま)</td><td>何も足さない。自宅の拠点が落ちても LLM と話せる</td><td>IP アドレスの食い違いが起きる</td></tr>
-<tr class="pick"><td>b: 自宅の拠点に CS とは別のプロセスで転送用のプロキシを置き、提供元ごとに通すかを選ぶ</td><td>TLS を CONNECT でそのまま通すので、プロキシは中身もトークンも見ない。CS が落ちても通信は続く。API キーの提供元は直接のままにできる</td><td>自宅の回線とプロキシが、通すと決めた提供元の通信の単一障害点になる。Worker からプロキシへの経路 (Tailscale などの VPN) が要る</td></tr>
-<tr><td>c: CS のプロセスの中にプロキシを持たせる</td><td>置くものが一つで済む</td><td>CS が落ちると LLM 通信も止まり、CS を LLM 通信の単一障害点にしない方針に反する</td></tr>
+<tr><td>b: 自宅の拠点に CS とは別のプロセスで転送用のプロキシを置く (task #965 の版で推した案)</td><td>CS のプロセスの再起動に引きずられない</td><td>起動と監視、待ち受けのポート、プロキシの認証の秘密を一つずつ増やす。Worker は CS とは別の接続先と秘密を機械ごとに持つ。宛先を絞るには許可の一覧を別に持たせる。自宅の回線や機械が止まれば結局止まる</td></tr>
+<tr class="pick"><td>c: CS の機能としてプロキシを持たせる</td><td>置くものが増えない。Worker がすでに持つ CS への接続先と割り当て専用のトークンでそのまま繋がる。OAuth の更新元と利用の出口が同じプロセスなので IP アドレスが揃う。CS はどの提供元を自宅から出すかを知っているので宛先を絞れる</td><td>CS が再起動する間は、自宅を通す提供元の通信が止まる (下の節の手順で吸収する)。CS にトンネルの転送が乗る (量は小さい見込み)</td></tr>
 <tr><td>d: Worker の環境変数 <code>HTTPS_PROXY</code> で通す</td><td>コードの変更が要らない (reqwest が環境変数を読む)</td><td>プロセス全体に効くので提供元ごとに分けられず、bash や MCP などの道具の通信まで自宅を通る</td></tr>
+<tr><td>e: CS が API のリクエストを受けて提供元へ送り直す (中継型)</td><td>Worker にアクセストークンを渡さずに済む</td><td>提供元ごとの API の形とストリーミングを CS が扱い、ioti-router の送信の部分が二重になる。外部の CLI (antigravity-cli) に使えない。CS が中身とトークンをすべて見る</td></tr>
 </table>
-<p>b は Mac 単体では置かず、複数拠点の構成で利用者が提供元ごとに選んだときだけ使う。中身を読まない汎用の転送で CS とは別のプロセスなので、CS の停止や更新に引きずられない。</p>
+<p>b で CS と分けて得られるのは「自宅の機械は動いていて CS のプロセスだけが止まっている間」の差だけである。その差と引き換えに、起動、監視、ポート、秘密、宛先の一覧を CS と別に持つことになるので、c の方が見合う。</p>
+
+<h3>単一障害点と方針 1 の整理</h3>
+<p>方針 1 の「CS を LLM 通信の単一障害点にしない」は、Mac 単体 (ステップ 1 から 3) で CS の落下や再起動が実行中のタスクの LLM 通信を巻き込まないためのものである。ステップ 1 から 3 では CS は LLM 通信を中継せず、c を採ってもこれは変わらない。複数拠点で自宅から出すと選んだ提供元は、どの案でも自宅の回線と機械に依存する。ステップ 3 以降の CS は画面とも Worker とも分かれた常駐のサーバーで、再起動はアプリの本体の更新と不具合のときに限られる (推論)。方針 1 には、複数拠点で自宅から出すと選んだ提供元に限って CS の出口を通すことを例外として書き足した。</p>
+<table class="nw">
+<tr><th>CS の再起動の間</th><th>扱い</th></tr>
+<tr><td>流れている途中の応答</td><td>トンネルが切れて失敗する。途中まで受けた応答は捨てる</td></tr>
+<tr><td>繋ぎ直し</td><td>WebSocket の繋ぎ直しと同じ間隔 (1 秒から最大 10 秒) で試し、繋がったら同じリクエストを送り直す。ioti-router にいま送り直しの仕組みがあるかは未検証で、なければ Worker の側で足す</td></tr>
+<tr><td>戻らないとき</td><td>認証情報の期限切れと同じく、ステップの境目で止まり、送信待ちキューを閉じて終わる。戻った CS が <code>journal</code> から続ける。どれだけ待つかは複数拠点の設計で決める</td></tr>
+<tr><td>影響を受けないもの</td><td><code>direct</code> の提供元の通信、bash などの道具の実行、送信待ちキューの扱い</td></tr>
+</table>
+
+<h3>プロキシの方式と待ち受け</h3>
+<p>方式は HTTP CONNECT のトンネルを軸にする。Worker が <code>CONNECT api.anthropic.com:443</code> を CS に送り、CS は提供元へ TCP で繋いでバイト列をそのまま流す。TLS は Worker と提供元の間で張られ、CS は宛先とポートと量しか見ない。API の形にも OS にも依存しないので、提供元の追加や <code>HTTPS_PROXY</code> を読む外部の CLI にも同じ仕組みで効く。reqwest は https の宛先に http のプロキシを指定すると CONNECT でトンネルを張り、<code>Proxy::custom_http_auth</code> の値を <code>Proxy-Authorization</code> に付ける (reqwest 0.13.5 のソースで確認済み)。</p>
+<table>
+<tr><th>待ち受けの案</th><th>良い点</th><th>悪い点</th></tr>
+<tr class="pick"><td>CS の既存の待ち受けで CONNECT を分ける</td><td>ポートも Worker が知る接続先も一つのまま。WebSocket と同じ upgrade の仕組みで足りる</td><td>CS の HTTP の入口に CONNECT の分岐が入る</td></tr>
+<tr><td>CS の中で別のポートを開く</td><td>API とプロキシの入口を分けて書け、待ち受けの範囲も別に絞れる</td><td>ポートが二つになり、<code>server.json</code> と Worker の設定に項目が増える</td></tr>
+</table>
+<p>axum の <code>Router</code> は CONNECT の宛先の形 (<code>host:port</code>) を経路として扱わないので、hyper の <code>service_fn</code> で CONNECT を先に分け、残りを <code>Router</code> に渡す。CONNECT は <code>hyper::upgrade::on</code> で取り出した接続と提供元への TCP を <code>copy_bidirectional</code> で繋ぎ、接続は <code>serve_connection(...).with_upgrades()</code> で受ける。axum の公式の例 <code>examples/http-proxy</code> がこの形である (確認済み)。</p>
+
+<h3>CS の機能だから掛けられる守り</h3>
+<table class="nw">
+<tr><th>守り</th><th>中身</th></tr>
+<tr><td>認証</td><td>CONNECT の <code>Proxy-Authorization</code> に割り当て専用のトークンを入れる。CS は <code>task_leases</code> のハッシュと照らし、<code>running</code> か <code>cancelled</code> の割り当てのものだけ通す。使える期間はターンの間に限られ、プロキシ用の秘密を新しく作らない</td></tr>
+<tr><td>宛先の許可の一覧</td><td>割り当てで <code>home</code> にした提供元の API のホスト (カタログの base URL) と MCP サーバーのホストだけを通し、それ以外と 443 以外のポートは 403 で断る。オープンプロキシにならず、トークンが漏れても任意の宛先には使えない。API 以外に要るホストは未検証</td></tr>
+<tr><td>待ち受けの範囲</td><td>VPN (Tailscale など) のアドレスに限り、インターネットには開かない。CS の API と WebSocket に要る条件と同じ</td></tr>
+</table>
 
 <h3>設定の論点</h3>
 <table class="nw">
 <tr><th>論点</th><th>案</th></tr>
 <tr><td>設定の単位</td><td>提供元と認証方式の組で決め、既定は直接にする。OAuth の提供元 (anthropic、openai-codex、github-copilot、antigravity-cli、xai-oauth) が自宅を通す候補になる。OAuth と API キーの両方がある提供元は認証方式ごとに分けて選ぶ</td></tr>
-<tr><td>設定の置き場所</td><td>どの出口から出すか (<code>direct</code> か <code>home</code>) は CS が持ち、割り当ての認証情報の表の各行に <code>egress</code> として入れる。出口へどう繋ぐか (プロキシの URL) は Worker の機械ごとの設定にする。自宅の LAN の中の Worker は <code>home</code> を直接と同じに扱える。欄がなければ直接として読む</td></tr>
+<tr><td>設定の置き場所</td><td>どの出口から出すか (<code>direct</code> か <code>home</code>) は CS が持ち、割り当ての認証情報の表の各行に <code>egress</code> として入れる。欄がなければ直接として読む。Worker は別のプロキシの URL も秘密も持たず、<code>home</code> は「いま繋いでいる CS をプロキシとして、割り当て専用のトークンで使う」と読む。自宅の LAN の中の Worker で <code>home</code> を直接と同じに扱うのは機械ごとの任意の設定にし、既定は CS を通す</td></tr>
 <tr><td>対象の通信</td><td>同じ認証情報を使う通信は同じ出口から出す。LLM のリクエスト、<code>image_generate</code>、提供元の web_search、MCP のサインインのトークンを含める。OAuth の更新は CS が行う。bash、web_fetch、git などの道具の通信は対象にしない</td></tr>
-<tr><td>繋がらないとき</td><td>直接に切り替えると食い違いを自分で起こすので、切り替えずにリクエストの失敗として扱う。失敗が続くときは、期限切れのときと同じくステップの境目で止まって送信待ちキューを閉じる</td></tr>
-<tr><td>実装の場所</td><td>ioti-router は LLM のリクエストに共有の <code>reqwest::Client</code> を一つ使っている (確認済み)。出口ごとにクライアントを作って <code>reqwest::Proxy</code> で指定する変更が要る。antigravity-cli は CLI のプロセスなので環境変数で渡すことになり、従うかは未検証</td></tr>
-<tr><td>プロキシの守り</td><td>VPN の中だけで待ち受ける。プロキシの認証の秘密は Worker の機械に置き、割り当てには入れない。SOCKS (<code>ssh -D</code> など) を使うなら ioti-router の reqwest の機能 <code>socks</code> を有効にする (いまは無効)</td></tr>
+<tr><td>繋がらないとき</td><td>直接に切り替えると食い違いを自分で起こすので切り替えない。上の手順で送り直し、戻らなければステップの境目で止まって送信待ちキューを閉じる</td></tr>
+<tr><td>実装の場所</td><td>ioti-router の共有の <code>reqwest::Client</code> (確認済み) を <code>direct</code> と <code>home</code> の二つに分け、<code>home</code> は <code>Proxy::all(&lt;CS の URL&gt;)</code> に <code>custom_http_auth(&lt;割り当てのトークン&gt;)</code> を付ける。CS の側は CONNECT の分岐と、トークンと許可の一覧の照合を足す。antigravity-cli は CLI の環境変数でトークン付きの URL を渡すことになり、従うかは未検証</td></tr>
+<tr><td>SOCKS</td><td>CS が CONNECT を受けるので使わない。ioti-router の reqwest の機能 <code>socks</code> も無効のままでよい</td></tr>
+</table>
+
+<h2 id="crossplat">クロスプラットフォーム対応と拡張のための境界</h2>
+<p>ステップ 1 から 3 は Mac 単体で組むが、CS、Worker、Frontend client を Linux (自宅の Debian など) と Windows でも動かせる形は崩さない (方針 6)。OS で違うものと、拡張 (他の OS への対応、複数拠点化) で差し替えるものは、次の五つの境界の内側に閉じ込める。境界の外の実行部分は、どの OS で動くかも、拠点がいくつあるかも知らない。この区分はステップ 1 から適用する。</p>
+
+<div class="note">いまの土台 (確認済み): ioti-core の <code>ioti-platform</code> が OS で違うものを一つの API にまとめ、ほかの crate は <code>cfg(unix)</code> などを持たない規則である。<code>clippy.toml</code> の <code>disallowed-methods</code> が <code>Command::new</code> などの直接の呼び出しを禁じ、CI は macOS、Windows、Ubuntu の三つで clippy とテストを回している。アプリで <code>cfg(target_os)</code> を持つのは <code>src-tauri/src/os.rs</code> という規則だが、<code>src-tauri/src/projects.rs</code> にも Windows 用の定数が一つある。</div>
+
+<figure>
+<svg viewBox="0 0 1060 340" role="img" aria-label="クロスプラットフォーム対応のための境界の図">
+  <defs>
+    <marker id="m14" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker>
+  </defs>
+  <rect class="pnl" x="20" y="16" width="1020" height="62" rx="6"/>
+  <text x="530" y="41" font-size="13.5" text-anchor="middle" class="b">境界の外: OS も拠点の数も知らない</text>
+  <text x="530" y="63" font-size="12" text-anchor="middle" class="sub">tasks::exec::execute、エージェントループ、送信待ちキュー、取り込み</text>
+
+  <line class="ln" x1="118" y1="78" x2="118" y2="106" marker-end="url(#m14)"/>
+  <line class="ln" x1="324" y1="78" x2="324" y2="106" marker-end="url(#m14)"/>
+  <line class="ln" x1="530" y1="78" x2="530" y2="106" marker-end="url(#m14)"/>
+  <line class="ln" x1="736" y1="78" x2="736" y2="106" marker-end="url(#m14)"/>
+  <line class="ln" x1="942" y1="78" x2="942" y2="106" marker-end="url(#m14)"/>
+
+  <rect class="dec" x="20" y="108" width="196" height="118" rx="6"/>
+  <text x="118" y="132" font-size="13" text-anchor="middle" class="b">1. OS に固有の抽象</text>
+  <text x="118" y="152" font-size="11.5" text-anchor="middle">ioti-platform</text>
+  <text x="118" y="174" font-size="11" text-anchor="middle" class="sub">spawn_tied、spawn_detached</text>
+  <text x="118" y="192" font-size="11" text-anchor="middle" class="sub">ask_to_quit、File::lock</text>
+  <text x="118" y="210" font-size="11" text-anchor="middle" class="sub">dirs::data、fs::private</text>
+
+  <rect class="dec" x="226" y="108" width="196" height="118" rx="6"/>
+  <text x="324" y="132" font-size="13" text-anchor="middle" class="b">2. 常駐の起動管理</text>
+  <text x="324" y="152" font-size="11.5" text-anchor="middle">ioti server の 1 行</text>
+  <text x="324" y="174" font-size="11" text-anchor="middle" class="sub">前景で動き、Quit で終わる</text>
+  <text x="324" y="192" font-size="11" text-anchor="middle" class="sub">launchd にも Tauri にも</text>
+  <text x="324" y="210" font-size="11" text-anchor="middle" class="sub">依存しない</text>
+
+  <rect class="dec" x="432" y="108" width="196" height="118" rx="6"/>
+  <text x="530" y="132" font-size="13" text-anchor="middle" class="b">3. 認証情報</text>
+  <text x="530" y="152" font-size="11.5" text-anchor="middle">保管と更新を分ける</text>
+  <text x="530" y="174" font-size="11" text-anchor="middle" class="sub">保管: Secrets trait</text>
+  <text x="530" y="192" font-size="11" text-anchor="middle" class="sub">更新: AuthStore の</text>
+  <text x="530" y="210" font-size="11" text-anchor="middle" class="sub">更新を外に頼む trait</text>
+
+  <rect class="dec" x="638" y="108" width="196" height="118" rx="6"/>
+  <text x="736" y="132" font-size="13" text-anchor="middle" class="b">4. 通信</text>
+  <text x="736" y="152" font-size="11.5" text-anchor="middle">TCP のアドレスとトークン</text>
+  <text x="736" y="174" font-size="11" text-anchor="middle" class="sub">HTTP と WebSocket</text>
+  <text x="736" y="192" font-size="11" text-anchor="middle" class="sub">出口は HTTP CONNECT</text>
+  <text x="736" y="210" font-size="11" text-anchor="middle" class="sub">ソケットのファイルは使わない</text>
+
+  <rect class="dec" x="844" y="108" width="196" height="118" rx="6"/>
+  <text x="942" y="132" font-size="13" text-anchor="middle" class="b">5. 永続化と実行ループ</text>
+  <text x="942" y="152" font-size="11.5" text-anchor="middle">DB か送信待ちキューか</text>
+  <text x="942" y="174" font-size="11" text-anchor="middle" class="sub">LoopStore (ioti-core)</text>
+  <text x="942" y="192" font-size="11" text-anchor="middle" class="sub">TaskStore (アプリ)</text>
+
+  <line class="ln2" x1="118" y1="226" x2="118" y2="252" marker-end="url(#m14)"/>
+  <line class="ln2" x1="324" y1="226" x2="324" y2="252" marker-end="url(#m14)"/>
+  <line class="ln2" x1="530" y1="226" x2="530" y2="252" marker-end="url(#m14)"/>
+  <line class="ln2" x1="736" y1="226" x2="736" y2="252" marker-end="url(#m14)"/>
+  <line class="ln2" x1="942" y1="226" x2="942" y2="252" marker-end="url(#m14)"/>
+
+  <rect class="ex" x="20" y="254" width="196" height="70" rx="6"/>
+  <text x="118" y="280" font-size="11.5" text-anchor="middle">unix.rs と windows.rs</text>
+  <text x="118" y="300" font-size="11" text-anchor="middle" class="sub">ロックは std が OS ごとに選ぶ</text>
+  <rect class="ex" x="226" y="254" width="196" height="70" rx="6"/>
+  <text x="324" y="280" font-size="11.5" text-anchor="middle">LaunchAgent の plist</text>
+  <text x="324" y="300" font-size="11.5" text-anchor="middle">systemd の user unit</text>
+  <rect class="ex" x="432" y="254" width="196" height="70" rx="6"/>
+  <text x="530" y="276" font-size="11" text-anchor="middle">Keychain、Credential Manager</text>
+  <text x="530" y="294" font-size="11" text-anchor="middle">Secret Service</text>
+  <text x="530" y="312" font-size="11" text-anchor="middle">0600 のファイル (足す)</text>
+  <rect class="ex" x="638" y="254" width="196" height="70" rx="6"/>
+  <text x="736" y="280" font-size="11.5" text-anchor="middle">127.0.0.1 (Mac 単体)</text>
+  <text x="736" y="300" font-size="11.5" text-anchor="middle">VPN のアドレス (複数拠点)</text>
+  <rect class="ex" x="844" y="254" width="196" height="70" rx="6"/>
+  <text x="942" y="276" font-size="11" text-anchor="middle">DbStore、DirectTaskStore</text>
+  <text x="942" y="294" font-size="11" text-anchor="middle">RemoteTaskStore</text>
+</svg>
+<figcaption>上の段の実行部分は、真ん中の段の境界 (青い枠) だけを通して OS と拠点に触れる。下の段が OS や構成ごとに差し替える実装である。</figcaption>
+</figure>
+
+<h3>境界の区分</h3>
+<table>
+<tr><th>境界</th><th>内側に閉じ込めるもの</th><th>外から見える形</th><th>この設計で足すもの</th><th>入る段階</th></tr>
+<tr><td>1. OS に固有の抽象 (<code>ioti-platform</code>)</td><td>プロセスツリー、止める要求、データと設定の場所、ファイルロック</td><td><code>Tree::spawn_tied</code>、<code>Tree::spawn_detached</code>、<code>AsyncTree::spawn_tied</code>、<code>process::ask_to_quit</code>、<code>signal::Quit</code>、<code>dirs::data</code>、<code>fs::private</code>。ロックは std の <code>File::lock</code> (Unix は flock、Windows は LockFileEx)</td><td><code>spawn_detached</code>、<code>AsyncTree::spawn_tied</code>、<code>ask_to_quit</code> (Windows の手段は未検証)。worktree のロック、<code>db-owner.lock</code>、Worker の <code>lock</code> は std の関数で取る。Worker の生死は pid でなくロックで見る</td><td>ステップ 1 と 2</td></tr>
+<tr><td>2. 常駐サービスの起動管理</td><td>macOS の launchd、Linux の systemd、Windows の常駐の仕組み (未定)</td><td><code>ioti server --identifier &lt;識別子&gt;</code> の 1 行。前景で動き、止める要求で片付けて終わる。再起動は管理する側に任せる</td><td>launchd のソケットの受け渡しや <code>KeepAlive</code> に依存しない。定義ファイルは OS ごとの雛形として分けて置く。CS と Worker の経路は Tauri なしでビルドでき、画面の部品のない Linux でも起動できるようにする</td><td>ステップ 3</td></tr>
+<tr><td>3. 認証情報の保管と更新</td><td>保管: ioti-router の <code>Secrets</code> trait。更新: <code>AuthStore</code> の更新を外に頼む trait</td><td>Worker は保管に触れず、割り当てで受け取り、更新は <code>fresh_credential</code> で CS に頼む</td><td>更新の trait。複数拠点の前に、Secret Service のない Linux 向けに、サインインのトークンも 0600 のファイルに置ける実装</td><td>ステップ 1 (更新)、複数拠点 (保管)</td></tr>
+<tr><td>4. 通信</td><td>CS と Worker、Frontend client と CS、LLM 通信の出口</td><td>HTTP と WebSocket、HTTP CONNECT。TCP のアドレスとトークンだけで繋がる</td><td>Unix ドメインソケット、名前付きパイプ、XPC は使わない。Mac 単体は 127.0.0.1、複数拠点は VPN のアドレスに変えるだけ。<code>server.json</code> は <code>fs::private</code> で書く</td><td>ステップ 2 と 3、複数拠点</td></tr>
+<tr><td>5. 永続化と実行ループ</td><td>DB に書くか、送信待ちキューに書くか</td><td><code>LoopStore</code> と <code>TaskStore</code>。実装は <code>DbStore</code>、<code>DirectTaskStore</code>、<code>RemoteTaskStore</code></td><td><a href="#store">Store の境界</a>のとおり</td><td>ステップ 1</td></tr>
+</table>
+<p>拡張するときに替えるのは境界の内側だけである。Debian で CS を動かすときは、境界 2 の systemd の unit と境界 3 の保管の実装を足し、境界 4 の待ち受けのアドレスを変える。Windows で Worker を動かすときは、境界 1 の Windows の実装を足す。どちらでも <code>tasks::exec::execute</code> と送信待ちキューのコードは変えない。</p>
+
+<h3>境界を守る仕組み</h3>
+<ul>
+<li>直接呼ぶと OS の差が漏れる関数は、<code>ioti-platform</code> に置いたうえで <code>clippy.toml</code> の <code>disallowed-methods</code> (型なら <code>disallowed-types</code>) に足し、CI の clippy で止める。</li>
+<li>Worker と CS のテスト (送信待ちキュー、取り込み、送り直し、<code>ioti worker</code> の 1 ターン) は CI の三つの OS すべてで回す。</li>
+<li>Linux の CI で、画面の部品を使わずに <code>ioti server</code> が起動して <code>/worker/v1/claim</code> に答えることを確かめる (ステップ 3)。</li>
+</ul>
+
+<h3>macOS に固有の書き方の読み替え</h3>
+<table class="nw">
+<tr><th>本文の書き方</th><th>境界</th><th>Linux</th><th>Windows</th></tr>
+<tr><td>launchd、LaunchAgent、<code>launchctl</code></td><td>2</td><td>systemd の user unit と <code>systemctl --user</code>。ログインなしで動かすには <code>loginctl enable-linger</code></td><td>未定 (タスク スケジューラかサービス)</td></tr>
+<tr><td>pid に TERM を送る</td><td>1</td><td>TERM</td><td><code>process::ask_to_quit</code> の実装 (未検証)</td></tr>
+<tr><td><code>flock</code></td><td>1</td><td>flock</td><td>LockFileEx (std が選ぶ)</td></tr>
+<tr><td>権限 0600</td><td>4</td><td>0600</td><td><code>fs::private</code> (利用者のプロファイルのアクセス権を受け継ぐ)</td></tr>
+<tr><td>Keychain</td><td>3</td><td>Secret Service、なければ私用のファイル (MCP のサインインは除く)</td><td>Credential Manager</td></tr>
+<tr><td><code>~/Library/...</code> の <code>data_dir</code></td><td>1</td><td><code>dirs::data</code> (XDG)</td><td><code>dirs::data</code> (Known Folders)</td></tr>
+<tr><td>画面を持たない CS からの OS 通知</td><td>2</td><td>セッションのない常駐では出せない見込み (推論)。Discord に任せる</td><td>未検証</td></tr>
 </table>
 
 </main>

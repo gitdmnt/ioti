@@ -2,7 +2,8 @@
 
 task #957 の成果物である。
 コードは変えていない。
-13 章 (複数拠点に広げるときの LLM 通信の出口) は task #965 で足した。
+13 章 (複数拠点に広げるときの LLM 通信の出口) は task #965 で足し、task #975 で出口を CS の機能にする形に改めた。
+14 章 (クロスプラットフォーム対応と拡張のための境界) は task #975 で足した。
 解説用の図と表は `docs/design-worker-separation.html` にまとめた (ブラウザで単体で開ける)。
 
 読んだコードの版は次のとおりである。
@@ -30,11 +31,12 @@ task #957 の成果物である。
 ユーザーと合意済みの方針である。
 本文はこれに従い、問い直さない。
 
-1. LLM 通信とエージェントループは Worker が持つ。CS は DB (SQLite)、タスクキュー、状態の管理、認証情報の配布、Discord や画面との中継に徹し、LLM 通信やツールの実行の単一障害点にならない。LLM 通信だけを中継する別のプロキシは置かない。
+1. LLM 通信とエージェントループは Worker が持つ。CS は DB (SQLite)、タスクキュー、状態の管理、認証情報の配布、Discord や画面との中継に徹し、LLM 通信やツールの実行の単一障害点にならない。Mac 単体のステップ 1 から 3 では、LLM 通信を中継するものは CS も含めて置かない。複数拠点に広げたときだけ、利用者が自宅から出すと選んだ提供元の通信は CS の出口の機能 (HTTP CONNECT のプロキシ) を通す。これは方針 1 の例外として扱い、理由と影響を 13 章に書いた。
 2. 最初の目標は、`task_create` で作ったタスクを単位に Worker (別プロセス、将来は別マシン) へ逃がすことである。Worker は開始時に必要な文脈と認証情報を受け取る。CS が落ちても実行中のターンは最後まで走り、送れない結果は手元に残して、繋ぎ直したときに送る。
 3. DB は分散 DB (Cloudflare D1 など) にしない。単一の SQLite (harness.db、WAL モード) を正本にする。CS が壊れても、同じコードベースのスタンドアローン復旧モードで harness.db を直接開いて起動し、Selfupgrade などで復旧の作業をすぐ始められるようにする。
 4. 段階的に移す。ステップ 1 で Store と実行ループの境界を整理し、ステップ 2 で Task Worker を別プロセスにし、ステップ 3 で Frontend と CS を HTTP と WebSocket で分ける。
 5. チャット (ボットの会話のターン) は Worker に乗せない。最初は CS のプロセスに残す (記憶 #2030 による)。これは方針 1 の例外として扱い、11 章に影響を書いた。
+6. クロスプラットフォーム対応を崩さない。Mac 単体のステップ 1 から 3 を先に組むが、CS、Worker、Frontend client は Linux (自宅の Debian など) と Windows でも動かせる形を保つ。OS で違うものと、拡張 (他の OS への対応、複数拠点化) で差し替えるものは、14 章で区分した境界の内側に閉じ込める。境界の外のコードは、どの OS で動くかも、拠点がいくつあるかも知らない形にする。
 
 ## 1. 要約
 
@@ -62,6 +64,10 @@ CS とスタンドアローン復旧モードが同時に DB の持ち主にな�
 ステップ 1 は 1 プロセスのまま、タスクのターンの実行部分が DB に直接触れない形に直す (Store の境界)。
 ステップ 2 で、その実行部分を `ioti worker` として別プロセスにする。
 ステップ 3 で、CS を画面のない `ioti server` にし、画面は HTTP と WebSocket で CS と話す。
+
+どの段階でも、OS で違う部分は `ioti-platform` などの決まった境界の内側に置き、Linux と Windows でも動かせる形を保つ (方針 6)。
+境界の一覧と、文中の macOS に固有の書き方の読み替えは 14 章にまとめた。
+複数拠点に広げるときの LLM 通信の出口は、別のプロセスを置かず、CS の機能として持たせる (13 章)。
 
 ## 2. 現状 (すべて確認済み)
 
@@ -192,6 +198,7 @@ C は取り込みの側の負担が A の問題を形を変えて抱え込むの
 | gRPC | 型が付く | 依存が増える (tonic、prost)。webview から直接使いにくい |
 
 HTTP と WebSocket を選ぶ。
+TCP のアドレスとトークンだけで繋がり、Unix ドメインソケットや名前付きパイプのような OS に固有の通信を使わないので、Linux と Windows にもそのまま持っていける (方針 6、14 章)。
 サーバーの部品には axum を足す (hyper 1 と tower の上に載るので、新しく入るのは axum 本体と WebSocket の部分だけである。推論)。
 待ち受けは `127.0.0.1` のランダムなポートにし、ポートは `data_dir/server.json` (権限 0600) に書く。
 CS は起動のたびにポートが変わるので、Worker は繋ぎ直すたびに `server.json` を読み直す。
@@ -268,7 +275,7 @@ SQLite のファイルを選ぶ。
 | `ioti` | ステップ 2 までは Frontend client と CS を一つのプロセスで動かす。ステップ 3 からは Frontend client だけ | いま |
 | `ioti worker` | Worker。標準入力から 1 行を読み、CS から割り当てを受け取って 1 ターンを動かす | ステップ 2 |
 | `ioti --standalone` | スタンドアローン復旧モード。DB の持ち主と Frontend client と、タスクのターンの実行を一つのプロセスで動かす。CS の待ち受けは開かない | ステップ 2 |
-| `ioti server` | 画面を持たない CS。launchd の LaunchAgent から起動する | ステップ 3 |
+| `ioti server` | 画面を持たない CS。OS の常駐サービスの仕組み (macOS は launchd の LaunchAgent、Linux は systemd の user unit) から起動する。CS 本体はその仕組みに依存しない (14.2) | ステップ 3 |
 
 `main.rs` の振り分けは、いまの `shim::run_if_shim()` と同じ形にする。
 
@@ -722,6 +729,7 @@ CS が落ちていれば、いまのコードがエラーのときにする扱�
 - イベントは `GET /api/events` の WebSocket で流す。いまの `core-event`、`core-resync`、`login-ui`、`navigate` をそのまま載せる。
 - Frontend client は起動時に `data_dir/server.json` からポートとトークンを読む。WebSocket が切れたら画面の上に「CS に繋がっていません」と出し、繋ぎ直しを続ける。30 秒続いたら「スタンドアローン復旧モードで起動」のボタンを足す。
 - CS は `~/Library/LaunchAgents/net.udama.ioti.server.plist` の LaunchAgent (`KeepAlive` あり) で動かす。窓を閉じても、Frontend client が落ちても、タスクと Discord は止まらない。
+- LaunchAgent は macOS での置き方である。CS 本体は launchd に固有の仕様 (ソケットの受け渡しなど) を使わず、`ioti server --identifier <識別子>` の 1 行で前景で動き、止める要求で片付けて終わる形にする。Linux では同じ 1 行を systemd の user unit に書く (14.2)。
 - Tauri の CSP に `connect-src http://127.0.0.1:* ws://127.0.0.1:*` を足す。
 
 ## 6. DB と単一の正本
@@ -805,6 +813,8 @@ launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/net.udama.ioti.serv
 
 画面のボタンは、`db-owner.lock` を取れるかを先に確かめ、取れないときは持っている pid を示して止める。
 
+上の手順は macOS のものである。Linux で systemd の user unit から動かす場合は、1 を `systemctl --user stop ioti-server.service`、3 を `systemctl --user start ioti-server.service` に置き換える (unit の名前は 14.2 の雛形で決める)。
+
 ### 7.4 防げることと防げないこと
 
 | 壊れたところ | スタンドアローン復旧モードで復旧できるか |
@@ -860,7 +870,7 @@ launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/net.udama.ioti.serv
 - Tauri コマンドを `POST /api/<コマンド名>` に載せ替え、イベントを `/api/events` の WebSocket で流す (5.13)。
 - `src/api.ts` の `invoke` は fetch に、`listen` は WebSocket に置き換える。
 - Frontend client に、繋がっていないときの表示とスタンドアローン復旧モードのボタンを足す。
-- LaunchAgent の plist を置く手順を足す。
+- 常駐の定義ファイルを置く手順を足す。macOS は LaunchAgent の plist、Linux は systemd の user unit の雛形である (14.2)。
 
 終わりの条件は次のとおりである。
 
@@ -916,7 +926,7 @@ launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/net.udama.ioti.serv
 | WK-3a | `ioti server` と Tauri を使わない起動 | `lib.rs` | ステップ 2 |
 | WK-3b | Tauri コマンドの HTTP への載せ替えとイベントの WebSocket | `commands/`、`server/` | WK-3a |
 | WK-3c | `src/api.ts` の置き換え、繋がっていないときの表示 | `src/` | WK-3b |
-| WK-3d | Frontend client の Tauri の部分、LaunchAgent | `shell.rs`、`tauri.conf.json` | WK-3b |
+| WK-3d | Frontend client の Tauri の部分、常駐の定義ファイル (LaunchAgent の plist と systemd の user unit の雛形) | `shell.rs`、`tauri.conf.json` | WK-3b |
 
 WK-1a、WK-1c、WK-1d、WK-2c は互いに独立しているので、最初に並行して進められる。
 
@@ -936,19 +946,26 @@ WK-1a、WK-1c、WK-1d、WK-2c は互いに独立しているので、最初に�
 - 送信待ちキューの形式を変えるときは、古い Worker が残っている間は古い `v` も入れられるようにしておく必要がある。
 - 道具の定義のうち、DB から作る部分 (`skill` の説明文の一覧など) が CS と Worker で一致するかは、`tools_hash` の確かめで初めて分かる (推論)。一致しない道具は、割り当てに定義の材料を足して直す。
 - 複数拠点に広げると、同じ OAuth のセッションが自宅と外出先の二つの IP アドレスから使われ、提供元に検知されて失効するおそれがある。LLM 通信の出口を提供元ごとに設定する仕組みが要る (13 章)。Mac 単体のステップ 1 から 3 では要らない。
+- 13 章の出口を CS の機能にすると、CS が再起動する間は、自宅を通すと選んだ提供元の LLM のリクエストが止まり、流れている途中の応答は切れる (13.4)。ステップの境目で止めて `journal` から再開する形で吸収するが、CS の再起動の多さは測っていない (未検証)。
+- 自宅を通す提供元が API 以外にどのホストへ繋ぐか (OAuth のトークンの交換など) は確かめていない (未検証)。CS の宛先の許可の一覧 (13.6) に漏れがあると、その提供元の通信が断られる。
+- Secret Service のない Linux (画面のない Debian のサーバーなど) では、MCP のサインインのトークンを保管できない。ioti-router の `signin_store` は OS の保管の仕組みがないと失敗を返す (確認済み)。CS を Debian に置く前に、保管の境界 (14.2) に権限 0600 のファイルの実装を足す必要がある。
+- いまの `ioti` は Tauri をリンクするので、Linux では画面を使わない `ioti server` でも webkit2gtk などの共有ライブラリがないと起動しない見込みである (推論)。画面のない機械で CS を動かすには、CS と Worker の経路を Tauri に依存しない形でビルドできるようにする (14.2)。
+- Windows で Worker に止める要求を送る手段 (Unix の TERM に当たるもの) は確かめていない (未検証)。14.2 の `process::ask_to_quit` の Windows の実装で決める。
 
 ## 12. 決めること
 
 ユーザーに残す選択はない。
 比べて決められるものは、4 章で理由を添えて決めた。
-13 章の論点は、ステップ 1 から 3 の範囲の外なので、複数拠点の設計に入るときに決める。
+13 章と 14 章の論点のうち、複数拠点と他の OS に固有のものは、ステップ 1 から 3 の範囲の外なので、その設計に入るときに決める。
+14 章の境界の区分と、それを守る仕組み (14.3) はステップ 1 から適用する。
 
 ## 13. 複数拠点に広げるときの LLM 通信の出口 (将来の拡張)
 
 この章はステップ 1 から 3 の範囲の外である。
 自宅の Debian で CS を動かし、外出先の Mac などで Worker を動かすような複数拠点の構成に広げるとき、LLM 通信をどこから出すかの設定が要る。
-その理由と論点を書いておく。
-ステップ 1 から 3 では何も足さず、方針 1 の「LLM 通信だけを中継する別のプロキシは置かない」もそのまま守る。
+その理由と、出口の置き方、方式、設定の論点を書いておく。
+ステップ 1 から 3 では何も足さない。
+方針 1 のとおり、Mac 単体では CS も含めて LLM 通信を中継するものは置かない。
 
 ### 13.1 なぜ要るか
 
@@ -975,21 +992,134 @@ Worker が自宅と外出先の両方で動けば、同じトークンが使わ�
 | 案 | 良い点 | 悪い点 |
 |---|---|---|
 | a: すべて直接出す (いまのまま) | 何も足さない。自宅の拠点が落ちても LLM と話せる | 13.1 の IP アドレスの食い違いが起きる |
-| **b: 自宅の拠点に CS とは別のプロセスで転送用のプロキシを置き、提供元ごとに通すかを選ぶ (推す)** | TLS を CONNECT でそのまま通すので、プロキシは中身もトークンも見ない。CS が落ちても、更新しても、通信は続く。API キーの提供元は直接のままにできる | 自宅の回線とプロキシが、通すと決めた提供元の通信の単一障害点になる。Worker からプロキシへの経路 (Tailscale などの VPN) が要る |
-| c: CS のプロセスの中にプロキシを持たせる | 置くものが一つで済む | CS が落ちると LLM 通信も止まり、方針 1 に反する |
+| b: 自宅の拠点に CS とは別のプロセスで転送用のプロキシを置く (task #965 の版で推した案) | CS のプロセスの再起動に引きずられない | プロセスの起動と監視、待ち受けのポート、プロキシの認証の秘密を一つずつ増やす。Worker は CS とは別の接続先と秘密を機械ごとに持つ。どの宛先を通してよいかを知らないので、宛先を絞るには許可の一覧を別に持たせる。自宅の回線や自宅の機械が止まれば結局止まる |
+| **c: CS の機能としてプロキシを持たせる (推す)** | 置くものが増えない (起動、監視、ポート、秘密)。Worker がすでに持つ CS への接続先と割り当て専用のトークン (5.5) でそのまま繋がる。OAuth の更新元と利用の出口が同じプロセスなので、IP アドレスが揃うことが構成で決まる。CS は割り当てでどの提供元を自宅から出すかを知っているので、宛先を絞れる (13.6) | CS が再起動する間は、自宅を通す提供元の通信が止まる (13.4 で吸収する)。CS のプロセスにトンネルの転送が乗る (LLM の通信の量は小さいので負荷は小さい見込み。推論) |
 | d: Worker のプロセスの環境変数 `HTTPS_PROXY` で通す | コードの変更が要らない (13.2) | 提供元ごとに分けられず、道具の通信まで自宅を通る |
+| e: CS が API のリクエストを受けて提供元へ送り直す (中継型) | Worker にアクセストークンを渡さずに済む | 提供元ごとの API の形とストリーミングを CS が扱う。ioti-router の送信の部分を CS 側にも持つ二重の作りになる。外部の CLI (antigravity-cli) には使えない。CS が中身とトークンをすべて見る |
 
-複数拠点の設計に入るときの出発点として b を推す。
-方針 1 の「LLM 通信だけを中継する別のプロキシは置かない」は、Mac 単体で CS などの中継が LLM 通信の単一障害点にならないようにするためのものである。
-b はステップ 1 から 3 では置かず、複数拠点の構成で、利用者が提供元ごとに選んだときだけ使う。
-中身を読まない汎用の転送で、CS とは別のプロセスなので、CS の停止や更新に引きずられない。
-自宅の回線が落ちれば通す提供元の通信は止まるが、これは IP アドレスを揃えることと引き換えに、利用者が提供元ごとに選んで受け入れるものである。
+複数拠点の設計に入るときの出発点として c を推す。
+task #965 の版では、CS が落ちても通信が続く点を重く見て b を推していた。
+しかし、b で CS と分けて得られるのは「CS のプロセスだけが止まっている間」の差だけである (13.4)。
+その差と引き換えに、起動、監視、ポート、秘密、宛先の一覧を CS と別に持つことになるので、c の方が見合う。
 
-### 13.4 設定の論点
+### 13.4 単一障害点と方針 1 の整理
+
+方針 1 の「CS を LLM 通信の単一障害点にしない」は、Mac 単体 (ステップ 1 から 3) で、CS の落下や再起動が実行中のタスクの LLM 通信を巻き込まないようにするためのものである。
+ステップ 1 から 3 では、CS は LLM 通信を中継しない。
+これは c を採っても変わらない。
+
+複数拠点で「自宅から出す」と選んだ提供元は、どの案でも自宅の回線と自宅の機械に依存する。
+別のプロセスにしても、自宅の停電、回線の断、機械の再起動で通信は止まる。
+b と c で差が出るのは、自宅の機械は動いていて CS のプロセスだけが止まる場合に限られる。
+ステップ 3 以降の CS は、画面とも Worker とも分かれた常駐のサーバーで、画面の更新では再起動しない。
+再起動はアプリの本体の更新と不具合のときに限られる (推論)。
+
+CS が再起動する間の扱いは次のとおりにする。
+
+1. CS を通るトンネルが切れ、流れている途中の LLM の応答は失敗する。途中まで受けた応答は捨てる。
+2. Worker は、5.8 の WebSocket の繋ぎ直しと同じ間隔 (1 秒から最大 10 秒) で CS に繋ぎ直しを試し、繋がったら同じリクエストを送り直す。
+3. 繋がらないまま次の LLM のリクエストが要る状態が続くときは、5.7 の期限切れと同じく、ステップの境目で止まり、送信待ちキューを閉じて終わる。戻った CS が `journal` からそのタスクを続ける。どれだけ待ってから止めるかは、複数拠点の設計で決める。
+4. `direct` (直接出す) と決めた提供元の通信と、bash などの道具の実行は、CS の再起動の影響を受けない。送信待ちキューの扱いも 5.8 と同じである。
+
+いまの ioti-router に、通信の失敗の後でリクエストを送り直す仕組みがあるかは確かめていない (未検証)。
+なければ、2 の送り直しは Worker の側で足す。
+
+この整理に合わせ、方針 1 に「複数拠点で利用者が自宅から出すと選んだ提供元に限り、CS の出口の機能を通す」を例外として書き足した (方針 5 のチャットと同じ扱い)。
+
+### 13.5 プロキシの方式と待ち受け
+
+方式は HTTP CONNECT のトンネルを軸にする。
+Worker が `CONNECT api.anthropic.com:443` を CS に送り、CS は提供元へ TCP で繋いで、あとはバイト列をそのまま両方向に流す。
+TLS は Worker と提供元の間で張られ、CS は復号しない。
+CS に見えるのは宛先のホストとポートと量だけで、中身もトークンも見えない。
+API の形に依存しないので、提供元の追加や API の変更にも、`HTTPS_PROXY` を読む外部の CLI にも同じ仕組みで効く。
+標準の HTTP の仕組みなので、OS にも依存しない (方針 6)。
+
+reqwest は、https の宛先に http のプロキシを指定すると CONNECT でトンネルを張り、`Proxy::custom_http_auth` で指定した値を CONNECT の `Proxy-Authorization` に付ける (reqwest 0.13.5 の `proxy.rs` と `connect.rs` で確認済み)。
+
+待ち受けは次の二つを比べる。
+
+| 案 | 良い点 | 悪い点 |
+|---|---|---|
+| **CS の既存の待ち受けで CONNECT を分ける (推す)** | ポートも Worker が知る接続先も一つのままである。WebSocket と同じ upgrade の仕組みを使うので、足すものが少ない | CS の HTTP の入口に CONNECT の分岐が入る |
+| CS の中で別のポートを開く | API とプロキシの入口を分けて書ける。待ち受けの範囲を別に絞れる | ポートが二つになり、`server.json` と Worker の設定に項目が一つ増える |
+
+axum の `Router` は CONNECT の宛先の形 (`host:port`) を経路として扱わない。
+そこで、hyper の `service_fn` で CONNECT を先に分け、残りを `Router` に渡す。
+CONNECT は `hyper::upgrade::on` で取り出した接続と提供元への TCP を `tokio::io::copy_bidirectional` で繋ぐ。
+接続は `http1::Builder` の `serve_connection(...).with_upgrades()` で受ける。
+axum の公式の例 `examples/http-proxy` がこの形である (確認済み)。
+待ち受けを HTTP/2 にする場合は CONNECT の扱いが違うので、プロキシの分岐は HTTP/1.1 の接続で受ける。
+
+中継型 (13.3 の e) は、API の形とストリーミングを CS が扱う分だけ作りが重く、外部の CLI に使えないので採らない。
+
+### 13.6 CS の機能だから掛けられる守り
+
+1. **認証は割り当て専用のトークンを流用する**：Worker は CONNECT の `Proxy-Authorization` に割り当て専用のトークン (5.5) を入れる。CS は `task_leases` に残したハッシュと照らし、`running` か `cancelled` の割り当てのトークンだけを通す。割り当てが終わったトークンは断るので、使える期間はターンの間に限られる。プロキシのための秘密を新しく作らず、Worker の機械にも置かない。
+2. **宛先を許可の一覧で絞る**：CS は割り当てを作るとき、どの提供元とどの MCP サーバーを `home` (自宅から出す) にしたかを知っている。その提供元の API のホスト (カタログの base URL から取る) と、`home` にした MCP サーバーのホストだけで、割り当てごとの許可の一覧を作る。一覧にない宛先と 443 以外のポートへの CONNECT は 403 で断る。これでオープンプロキシにならず、割り当てのトークンが漏れても、任意の宛先や道具の通信には使えない。API 以外のホストが要る提供元は、カタログに出口用のホストを書き足す (どのホストが要るかは未検証。11 章)。
+3. **待ち受けの範囲**：複数拠点では、CS の待ち受けを VPN (Tailscale など) のアドレスに限り、インターネットには開かない。これは CS の API と WebSocket に要る条件と同じで、プロキシのために足すものはない。
+
+### 13.7 設定の論点
 
 1. **設定の単位**：提供元と認証方式の組で決め、既定は直接にする。OAuth の提供元 (anthropic、openai-codex、github-copilot、antigravity-cli、xai-oauth) は一つのセッションを使い回すので、自宅を通す候補になる。API キーの提供元は直接で足りることが多い。anthropic のように OAuth と API キーの両方がある提供元は、認証方式ごとに分けて選べるようにする。
-2. **設定の置き場所**：「どの出口から出すか」は CS が持つ方針とし、提供元ごとに `direct` (直接) か `home` (自宅の拠点を通す) かを決める。「その出口へどう繋ぐか」(プロキシの URL) は Worker の機械ごとの設定にする。自宅の LAN の中で動く Worker は `home` を直接と同じに扱え、外出先の Worker は VPN 越しのプロキシの URL を使う。CS は割り当ての認証情報の表 (5.3) の各行に出口を入れて渡す。たとえば `"anthropic": { "kind": "oauth", "access": "…", "expires": 1766000000000, "egress": "home" }` である。欄がないときは直接として読めば、出口を知らない古い CS と新しい Worker の組でも動く。
+2. **設定の置き場所**：「どの出口から出すか」は CS が持つ方針とし、提供元ごとに `direct` (直接) か `home` (自宅の拠点を通す) かを決める。CS は割り当ての認証情報の表 (5.3) の各行に出口を入れて渡す。たとえば `"anthropic": { "kind": "oauth", "access": "…", "expires": 1766000000000, "egress": "home" }` である。欄がないときは直接として読めば、出口を知らない古い CS と新しい Worker の組でも動く。Worker は別のプロキシの URL も秘密も持たず、`home` の行は「いま繋いでいる CS をプロキシとして、割り当て専用のトークンで使う」と読む。自宅の LAN の中で動く Worker では、`home` を直接と同じに扱ってよい (回線の IP アドレスが同じため)。これは Worker の機械ごとの任意の設定にし、既定は CS を通す。
 3. **対象の通信**：同じ認証情報を使う通信は同じ出口から出す。LLM のリクエストのほか、`image_generate`、提供元の web_search、Worker で行うなら利用上限の問い合わせも含める。MCP のサインインのトークン (`mcp:<名前>`) にも同じ問題があるので、サーバーごとに選べるようにする。OAuth の更新は CS が行うので、CS が自宅にあれば自宅の IP アドレスから出る。bash、web_fetch、git などの道具の通信は対象にしない。
-4. **繋がらないときの扱い**：自宅を通す提供元でプロキシに繋がらないとき、直接に切り替えると 13.1 の食い違いを自分で起こす。そのため直接には切り替えず、そのリクエストの失敗として扱う。失敗が続くときは、5.7 の期限切れと同じく、ステップの境目で止まって送信待ちキューを閉じる形を案にする。
-5. **実装の場所**：ioti-router の共有のクライアントを出口ごとに分ける変更が要る (出口の URL ごとに `reqwest::Client` を作り、`reqwest::Proxy` で指定する)。`Net` と Bedrock のクライアントも同じである。antigravity-cli は提供元の CLI のプロセスを動かすので、子プロセスの環境変数 `HTTPS_PROXY` で渡すことになるが、その CLI が従うかは確かめていない (未検証)。
-6. **プロキシ自体の守り**：プロキシは VPN の中だけで待ち受け、インターネットには開かない。プロキシに認証を掛けるなら、その秘密は Worker の機械の設定に置き、割り当てには入れない。SOCKS のプロキシを使うなら、ioti-router の `reqwest` の機能 `socks` を有効にする。
+4. **繋がらないときの扱い**：自宅を通す提供元で CS に繋がらないとき、直接に切り替えると 13.1 の食い違いを自分で起こす。そのため直接には切り替えず、13.4 の手順で送り直し、戻らなければステップの境目で止まって送信待ちキューを閉じる。
+5. **実装の場所**：ioti-router の共有のクライアントを出口ごとに分ける (`direct` と `home` の二つの `reqwest::Client`)。`home` のクライアントは `reqwest::Proxy::all(<CS の URL>)` に `custom_http_auth(<割り当て専用のトークン>)` を付けて作る。Worker のプロセスは一つの割り当てだけを動かすので、`home` のクライアントはプロセスに一つで足りる。`Net` と Bedrock のクライアントも同じである。CS の側は、待ち受けに CONNECT の分岐と、トークンと許可の一覧の照合を足す。antigravity-cli は提供元の CLI のプロセスを動かすので、子プロセスの環境変数 `HTTPS_PROXY` にトークン付きの URL を入れて渡すことになる。その CLI が従うかと、同じ利用者の他のプロセスから環境変数が見える点の扱いは確かめていない (未検証)。
+6. **SOCKS は要らない**：CS が CONNECT を受けるので、SSH の動的転送 (`ssh -D`) のような SOCKS のプロキシは使わない。ioti-router の `reqwest` の機能 `socks` も無効のままでよい。
+
+## 14. クロスプラットフォーム対応と拡張のための境界
+
+方針 6 の中身である。
+ステップ 1 から 3 は Mac 単体で組むが、CS、Worker、Frontend client を Linux (自宅の Debian など) と Windows でも動かせる形は崩さない。
+そのため、OS で違うものと、拡張 (他の OS への対応、複数拠点化) で差し替えるものは、次の五つの境界の内側に閉じ込める。
+境界の外にある実行部分 (`tasks::exec::execute`、エージェントループ、送信待ちキュー、取り込み) は、どの OS で動くかも、拠点がいくつあるかも知らない。
+この章の区分は、ステップ 1 から適用する。
+
+### 14.1 いまの土台 (確認済み)
+
+- ioti-core の `ioti-platform` は、OS で違うものを一つの API にまとめる crate である。`platform/src/lib.rs` の規則で、ほかの crate (ioti-router、ioti-core、ioti-discord、アプリ) は `cfg(unix)`、`cfg(windows)`、`cfg(target_os)` を持たず、`std::os::unix` と `std::os::windows` も名指ししない。
+- 中身は `dirs` (ホーム、データ、キャッシュの場所)、`fs` (権限、リンク、利用者だけが読める私用のファイル)、`process` (`unix.rs` と `windows.rs`、プロセスツリー、`alive`)、`signal` (Unix の INT、TERM、HUP と Windows の Ctrl+C などを `Quit` にまとめる)、`secrets` (macOS の Keychain、Windows の Credential Manager、それ以外の Secret Service) などである。
+- `clippy.toml` の `disallowed-methods` が、`std::process::Command::new` や `std::fs::canonicalize` を直接呼ぶことを禁じ、`ioti-platform` の関数へ誘導する。
+- アプリで `cfg(target_os)` を持つのは、Tauri の API の差を扱う `src-tauri/src/os.rs` だけという規則である。ただし `src-tauri/src/projects.rs` にも Windows 用の定数が一つ `cfg(windows)` で置かれている。
+- CI (`.github/workflows/ci.yml`) は macOS、Windows、Ubuntu の三つで `cargo clippy` と `cargo test` を回している。
+
+この設計で足すものは、すべてこの規則と CI の下に置く。
+
+### 14.2 境界の区分
+
+| 境界 | 内側に閉じ込めるもの | 外から見える形 | この設計で足すもの | 入る段階 |
+|---|---|---|---|---|
+| 1. OS に固有の抽象 (`ioti-platform`) | プロセスツリーの扱い、止める要求、データと設定の場所の解決、ファイルロック | `Tree::spawn_tied`、`Tree::spawn_detached`、`AsyncTree::spawn_tied`、`process::alive`、`process::ask_to_quit`、`signal::Quit`、`dirs::data`、`fs::private`。ロックは std の `File::lock` と `File::try_lock` (Unix は `flock`、Windows は `LockFileEx`) | `spawn_detached` と `AsyncTree::spawn_tied` (5.4、8.2)。Worker に止める要求を送る `ask_to_quit` (Unix は TERM、Windows の手段は未検証)。worktree のロック (`worktree.rs`)、`db-owner.lock`、Worker の `lock` は std の関数で取り、OS の関数を直接呼ばない。Worker の生死は pid でなくロックで見る (pid の再利用にも OS の差にも影響されない) | ステップ 1 と 2 |
+| 2. 常駐サービスの起動管理 | macOS の launchd (LaunchAgent の plist)、Linux の systemd (user unit)、Windows の常駐の仕組み (未定) | `ioti server --identifier <識別子>` の 1 行。前景で動き、`signal::Quit` の要求で片付けて終わる。ログはファイルに書く。再起動は管理する側に任せる | CS 本体は launchd のソケットの受け渡しや `KeepAlive` の仕様に依存しない。定義ファイルは OS ごとの雛形として本体と分けて置く (WK-3d)。CS と Worker の経路は Tauri に依存しない形でビルドできるようにし、画面の部品のない Linux でも起動できるようにする | ステップ 3 |
+| 3. 認証情報の保管と更新 | 保管：ioti-router の `Secrets` trait (Keychain、Credential Manager、Secret Service、私用のファイル)。更新：`AuthStore` の更新を外に頼む trait (WK-1d) | Worker は保管に触れず、割り当てで受け取り、更新は `fresh_credential` で CS に頼む (5.7) | 更新の trait。複数拠点の前に、Secret Service のない Linux 向けに、サインインのトークンも権限 0600 のファイルに置ける `Secrets` の実装 (11 章) | ステップ 1 (更新)、複数拠点 (保管) |
+| 4. 通信 | CS と Worker、Frontend client と CS、LLM 通信の出口 | HTTP と WebSocket (4.2、5.5、5.13)、HTTP CONNECT (13.5)。TCP のアドレスとトークンだけで繋がる | Unix ドメインソケット、名前付きパイプ、XPC は使わない。Mac 単体は `127.0.0.1`、複数拠点は VPN のアドレスに変えるだけにする。`server.json` は `fs::private` で書く (Unix は 0600、Windows では利用者のプロファイルのアクセス権を受け継ぎ、利用者だけが読める) | ステップ 2 と 3、複数拠点 |
+| 5. 永続化と実行ループ | DB に書くか、送信待ちキューに書くか | `LoopStore` (ioti-core) と `TaskStore` (アプリ)。実装は `DbStore`、`DirectTaskStore`、`RemoteTaskStore` | 5.2 のとおり。実行部分は DB もプロセスの形も知らない | ステップ 1 |
+
+拡張するときに替えるのは、それぞれの境界の内側だけである。
+たとえば Debian で CS を動かすときは、境界 2 の定義ファイル (systemd の user unit) と、境界 3 の保管の実装を足し、境界 4 の待ち受けのアドレスを変える。
+Windows で Worker を動かすときは、境界 1 の Windows の実装 (`ask_to_quit` と `spawn_detached`) を足す。
+どちらの場合も、`tasks::exec::execute` と送信待ちキューのコードは変えない。
+
+### 14.3 境界を守る仕組み
+
+注意書きでなく、ツールで強制する。
+
+- 新しく足す OS の関数で、直接呼ぶと OS の差が漏れるものは、`ioti-platform` に置いたうえで `clippy.toml` の `disallowed-methods` (型なら `disallowed-types`) に足す。CI の `cargo clippy -- -D warnings` で止まる。
+- 9.1 の Worker と CS のテスト (送信待ちキュー、取り込み、送り直し、`ioti worker` の 1 ターン) は、CI の三つの OS すべてで回す。
+- Linux の CI で、画面の部品を使わずに `ioti server` が起動して `/worker/v1/claim` に答えることを確かめるテストを足す (ステップ 3)。境界 2 の「CS を Tauri と launchd に依存させない」を確かめるためである。
+
+### 14.4 文中の macOS に固有の書き方の読み替え
+
+この設計は Mac 単体で書いたので、本文には macOS の名前が出てくる。
+他の OS では次のとおり読み替える。
+
+| 本文の書き方 | 境界 | Linux | Windows |
+|---|---|---|---|
+| launchd、LaunchAgent、`launchctl` (5.13、7.3、8.3) | 2 | systemd の user unit と `systemctl --user`。ログインしていなくても動かすには `loginctl enable-linger` | 未定 (タスク スケジューラかサービス) |
+| pid に TERM を送る (5.8、5.10、7.1) | 1 | TERM | `process::ask_to_quit` の Windows の実装 (未検証) |
+| `flock` (5.4、5.12) | 1 | `flock` | `LockFileEx` (std が選ぶ) |
+| 権限 0600 (4.2) | 4 | 0600 | `fs::private` (利用者のプロファイルの中のアクセス権を受け継ぐ) |
+| Keychain (2.4、4.3) | 3 | Secret Service、なければ私用のファイル (MCP のサインインは除く。11 章) | Credential Manager |
+| `~/Library/...` の `data_dir` | 1 | `dirs::data` (XDG) | `dirs::data` (Known Folders) |
+| 画面を持たない CS からの OS 通知 (11 章) | 2 | セッションのない常駐では出せない見込み (推論)。Discord に任せる | 未検証 |
