@@ -60,7 +60,7 @@ function SkillsList() {
     if (s.locked) out.push(t.skills.stateLocked);
     if (s.patch_count > 0 && s.updated_at != null) out.push(t.skills.statePatched(s.patch_count, fmtDate(s.updated_at)));
     for (const id of s.overridden_by) { const o = byId.get(id); if (o) out.push(t.skills.stateOverridden(where(o))); }
-    return <span className="small cell-wrap">{out.join(" / ")}{s.state === "stale" && <> / {stale(s)}</>}</span>;
+    return <>{out.join(" / ")}{s.state === "stale" && <> / {stale(s)}</>}</>;
   };
   // 8.4: a repository skill is only "unused"; the user's skills (external ones too) that will be or would be put away
   // stand out; the rest stay grey.
@@ -168,13 +168,16 @@ function SkillsList() {
         <div key={g.key}>
           <div className="card">
             <h4>{g.title}</h4>
-            <Table rows={g.rows} onRow={(s) => { setNewName(""); setOpen(open === s.id ? null : s.id); }} rowClass={(s) => (s.id === open ? "selected" : "")} cols={[
-              { h: t.skills.colName, mono: true, f: (s) => <b>{s.name}</b> },
-              { h: t.skills.colDescription, f: (s) => <span className="small cell-wrap">{s.description}</span> },
-              { h: t.skills.colReads, num: true, f: (s) => s.read_count },
-              { h: t.skills.colLast, mono: true, f: (s) => (s.last_read_at ? fmtDate(s.last_read_at) : "") },
-              { h: t.skills.colState, f: state },
-            ]} />
+            <div className="skill-list">
+              {g.rows.map((s) => (
+                <div key={s.id} className={`skill-item clickable${s.id === open ? " selected" : ""}`} onClick={() => { setNewName(""); setOpen(open === s.id ? null : s.id); }}>
+                  <b className="mono">{s.name}</b>
+                  <span className="muted small">{t.skills.reads(s.read_count)}{s.last_read_at ? ` / ${t.skills.lastRead(fmtDate(s.last_read_at))}` : ""}</span>
+                  {s.description && <span className="small">{s.description}</span>}
+                  <span className="muted small">{state(s)}</span>
+                </div>
+              ))}
+            </div>
           </div>
           {g.rows.some((s) => s.id === open) && panel(byId.get(open!)!)}
         </div>
@@ -182,18 +185,22 @@ function SkillsList() {
       {archived.length > 0 && (
         <details className="card">
           <summary><b>{t.skills.archivedTitle(archived.length)}</b></summary>
-          <Table rows={archived} cols={[
-            { h: t.skills.colName, f: (s) => <b title={s.origin_dir ?? ""}>{s.name}</b> },
-            { h: t.skills.colWhere, f: where },
-            { h: t.skills.colArchivedAt, f: (s) => (s.archived_at ? fmtTime(s.archived_at) : "") },
-            { h: t.skills.colReason, f: (s) => (s.archive_reason ? t.skills.reasons[s.archive_reason] ?? s.archive_reason : "") },
-            { h: "", f: (s) => (
-              <span className="row end">
-                <button className="ghost small" onClick={() => act(() => api.skillRestore(s.id))}>{t.skills.restore}</button>
-                <button className="ghost small" onClick={() => purge(s)}>{t.skills.purge}</button>
-              </span>
-            ) },
-          ]} />
+          <div className="skill-list">
+            {archived.map((s) => (
+              <div key={s.id} className="skill-item">
+                <b className="mono" title={s.origin_dir ?? ""}>{s.name}</b>
+                <span className="row">
+                  <button className="ghost small" onClick={() => act(() => api.skillRestore(s.id))}>{t.skills.restore}</button>
+                  <button className="ghost small" onClick={() => purge(s)}>{t.skills.purge}</button>
+                </span>
+                <span className="muted small">{[
+                  where(s),
+                  s.archived_at ? `${t.skills.colArchivedAt} ${fmtTime(s.archived_at)}` : "",
+                  s.archive_reason ? `${t.skills.colReason} ${t.skills.reasons[s.archive_reason] ?? s.archive_reason}` : "",
+                ].filter(Boolean).join(" / ")}</span>
+              </div>
+            ))}
+          </div>
         </details>
       )}
       <div className="card form">

@@ -571,6 +571,14 @@ select[multiple] { min-height: 92px; padding: var(--s1); }
 /* ---------- skills ---------- */
 /* The band of the user's skills soon put away (8.4): the attention fill with a full thin edge. */
 .card.skills-band { background: var(--now-soft); box-shadow: inset 0 0 0 1px var(--now-line); border-radius: var(--r2); padding: var(--s3); display: grid; gap: var(--s2); }
+/* One skill per item: name and counts on the first line, then the description and the state, wrapping in full. */
+.skill-list { display: grid; gap: 2px; }
+.skill-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--s3); padding: var(--s2); border-radius: var(--r2); }
+.skill-item > :nth-child(n + 3) { grid-column: 1 / -1; }
+.skill-item > b { overflow-wrap: anywhere; }
+.skill-item.clickable { cursor: pointer; }
+.skill-item.clickable:hover { background: var(--fill); }
+.skill-item.selected { background: var(--sel); }
 
 /* ---------- forget ---------- */
 .forget-body { display: flex; gap: var(--s4); padding: 0 var(--s5) var(--s5); min-height: 0; }
