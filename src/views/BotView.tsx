@@ -305,6 +305,7 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
     bot ? botFields(bot) : { name: "", title: "", avatar: "", role_prompt: "", model: "", effort: null, tools: [], tools_tasks_only: false, model_roles: {} },
   );
   const tools = useAsync(api.toolNames, []);
+  const mcp = useAsync(api.mcpServers, []);
   const ui = useUi();
   const latest = useRef(f);
   // A new bot's form starts with the default model fields, unless they were already picked.
@@ -400,6 +401,14 @@ export function BotEditor({ bot, onSaved }: { bot?: Bot; onSaved: (b: Bot) => vo
         </div>
         <label className="check"><input type="checkbox" checked={f.tools_tasks_only} onChange={(e) => set({ tools_tasks_only: e.target.checked })} /> {t.bot.tasksOnly}</label>
       </div>
+      {bot && mcp.data && <div>
+        <div className="muted small">{t.bot.mcpHead}</div>
+        <div className="row wrap">
+          {mcp.data.length === 0 ? <span className="muted small">{t.bot.noMcp}</span> : mcp.data.map((s) => (
+            <label key={s.name} className="check"><input type="checkbox" checked={s.bot_ids.includes(bot.id)} onChange={(e) => attempt(() => api.mcpBotServerSet(bot.id, s.name, e.target.checked), ui.error).finally(mcp.reload)} /> {s.name}</label>
+          ))}
+        </div>
+      </div>}
       {!bot && <div className="row end">
         <button type="submit" disabled={!f.name || !f.model}><Icon name="plus" /> {t.bot.createBot}</button>
       </div>}

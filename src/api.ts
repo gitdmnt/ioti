@@ -401,6 +401,9 @@ export const api = {
   botCancel: (id: number) => invoke<string[]>("bot_cancel", { id }),
   botPrewarm: (id: number) => invoke<void>("bot_prewarm", { id }),
   toolNames: () => invoke<string[]>("tool_names"),
+  /** Saved MCP servers by name, each with the bots that use it. */
+  mcpServers: () => invoke<{ servers: { name: string; bot_ids: number[] }[] }>("mcp_config_get").then((c) => c.servers),
+  mcpBotServerSet: (botId: number, server: string, on: boolean) => invoke<void>("mcp_bot_server_set", { botId, server, on }),
   /** Bytes of a local image: `image_generate` outputs (tool-outputs) and images in bot folders (bots), nothing else. */
   toolOutputImage: (path: string) => invoke<ArrayBuffer>("tool_output_image", { path }),
   /** Opens a local HTML file (under tool-outputs or a bot folder) in the default web browser. */

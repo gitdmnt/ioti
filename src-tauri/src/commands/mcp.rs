@@ -142,6 +142,36 @@ async fn set_renaming(
     Ok(())
 }
 
+/// Gives bot `bot_id` the saved server `server` (`on`) or takes it away, leaving the rest of the config as saved.
+#[tauri::command]
+pub fn mcp_bot_server_set(
+    state: State<'_, AppState>,
+    bot_id: i64,
+    server: String,
+    on: bool,
+) -> Res<()> {
+    Ok(set_bot_server(&state.core, bot_id, &server, on)?)
+}
+
+fn set_bot_server(
+    core: &ioti_core::Core,
+    bot_id: i64,
+    server: &str,
+    on: bool,
+) -> anyhow::Result<()> {
+    let mut config = mcp_config::get(core)?;
+    let s = config
+        .servers
+        .iter_mut()
+        .find(|s| s.name == server)
+        .ok_or_else(|| anyhow::anyhow!("MCP server `{server}` is not saved"))?;
+    s.bot_ids.retain(|id| *id != bot_id);
+    if on {
+        s.bot_ids.push(bot_id);
+    }
+    mcp_config::set(core, &config)
+}
+
 #[tauri::command]
 pub async fn mcp_test(state: State<'_, AppState>, server: ServerConfig) -> Res<Vec<String>> {
     Ok(mcp_config::test_connection(&state.core, &server).await?)
@@ -270,6 +300,41 @@ mod tests {
             Some("secret")
         );
         assert_eq!(mcp_config::get(&core).unwrap().servers[0].name, "old");
+    }
+
+    /// What the bot editor does: one bot's check changes only that bot's access, and the token stays.
+    #[tokio::test]
+    async fn a_bot_check_changes_only_that_bot() {
+        let core = core();
+        let bot = |name: &str| {
+            crate::bots::create(
+                &core,
+                &crate::bots::BotInput {
+                    name: name.into(),
+                    model: "test/m".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .id
+        };
+        let (a, b) = (bot("A"), bot("B"));
+        let mut config = http("s", Some("secret"));
+        config.servers[0].bot_ids = vec![a];
+        set_renaming(&core, config, &[]).await.unwrap();
+        let ids = || mcp_config::get(&core).unwrap().servers[0].bot_ids.clone();
+
+        set_bot_server(&core, b, "s", true).unwrap();
+        assert_eq!(ids(), vec![a, b]);
+        set_bot_server(&core, b, "s", true).unwrap();
+        assert_eq!(ids(), vec![a, b]);
+        set_bot_server(&core, a, "s", false).unwrap();
+        assert_eq!(ids(), vec![b]);
+        assert!(set_bot_server(&core, a, "gone", true).is_err());
+        assert_eq!(
+            core.auth.credential("mcp:s:token").await.as_deref(),
+            Some("secret")
+        );
     }
 
     /// A stand-in authorization server and MCP resource at `http://127.0.0.1:<port>`: metadata, and a token

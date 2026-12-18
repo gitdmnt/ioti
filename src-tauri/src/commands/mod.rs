@@ -125,6 +125,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             mcp::mcp_default_discovery_path,
             mcp::mcp_config_get,
             mcp::mcp_config_set,
+            mcp::mcp_bot_server_set,
             mcp::mcp_test,
             mcp::mcp_sign_in,
             mcp::mcp_sign_in_status,

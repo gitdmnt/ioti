@@ -377,6 +377,8 @@ export const ja: Messages = {
     toolsTasksOnly: "対象: このボットのタスク (サブエージェント) だけ。ボット自身のチャットはファイルやシェルのツールを持たずに指揮をとります。",
     toolsBoth: "対象: このボット自身のチャットと、そのタスク (サブエージェント)。",
     toolsAlways: "ボットのチャットは記憶とタスクのツールを常に持ち、タスクは memory_search と task_progress を常に持ちます。",
+    mcpHead: "MCP サーバー",
+    noMcp: "データなし",
     tasksOnly: "タスク専用: これらのツールをボット自身のチャットから外す (ファイルとシェルの作業はタスクに任せる)",
     createBot: "ボットを作成",
     roleHint: {

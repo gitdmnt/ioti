@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { api, type Bot, type ProjectRow } from "../api";
+import { api, type ProjectRow } from "../api";
 import { Icon, useUi } from "../components";
 import { useAutoSave } from "../fields";
 import { lang } from "../i18n";
@@ -33,7 +33,6 @@ export function McpSettings() {
   const [signIns, setSignIns] = useState<Record<string, SignIn | null>>({});
   /** The row whose sign-in waits for the browser. */
   const [busy, setBusy] = useState<number | null>(null);
-  const [bots, setBots] = useState<Bot[]>([]);
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [status, setStatus] = useState<Record<number, string>>({});
   const [discoveryPath, setDiscoveryPath] = useState("");
@@ -63,11 +62,11 @@ export function McpSettings() {
   };
   useEffect(() => {
     attempt(async () => {
-      const [c, b, p, path] = await Promise.all([invoke<Config>("mcp_config_get"), api.botsList(), api.projectsList(), invoke<string>("mcp_default_discovery_path")]);
+      const [c, p, path] = await Promise.all([invoke<Config>("mcp_config_get"), api.projectsList(), invoke<string>("mcp_default_discovery_path")]);
       const loaded = toForm(c);
       const save = toSave(loaded);
       written.current = save ? keyOf(save) : "";
-      setForm(loaded); setBots(b); setProjects(p); setDiscoveryPath(path);
+      setForm(loaded); setProjects(p); setDiscoveryPath(path);
       void loadSignIns(c);
     }, ui.error);
     return () => commit();
@@ -175,8 +174,6 @@ export function McpSettings() {
         <label>{ja ? "実行ファイル" : "Executable"}<input value={s.connection.command} onChange={e => server({ ...s, connection: { ...s.connection as Extract<Connection, { transport: "stdio" }>, command: e.target.value } })} /></label>
         <label>{ja ? "引数（１行に１つ）" : "Arguments (one per line)"}<textarea value={s.connection.args.join("\n")} onChange={e => server({ ...s, connection: { ...s.connection as Extract<Connection, { transport: "stdio" }>, args: e.target.value.split("\n") } })} /></label>
       </>}
-      <span>{ja ? "利用するボット" : "Bots with access"}</span>
-      <div className="row wrap">{bots.map(b => <label key={b.id}><input type="checkbox" checked={s.bot_ids.includes(b.id)} onChange={e => server({ ...s, bot_ids: e.target.checked ? [...s.bot_ids, b.id] : s.bot_ids.filter(id => id !== b.id) }, true)} /> {b.name}</label>)}</div>
       <div className="row"><button type="button" onClick={() => { setStatus({ ...status, [s.uid]: ja ? "接続中" : "Connecting" }); invoke<string[]>("mcp_test", { server: tested(s) }).then(names => setStatus(current => ({ ...current, [s.uid]: names.join(", ") || (ja ? "道具なし" : "No tools") })), error => setStatus(current => ({ ...current, [s.uid]: String(error) }))); }}>{ja ? "接続を試す" : "Test connection"}</button><span>{status[s.uid]}</span></div>
       {note(s)}
     </div>)}

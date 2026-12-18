@@ -379,6 +379,8 @@ export const en = {
     toolsTasksOnly: "Applied to: this bot's tasks (sub-agents) only. The bot's own chat orchestrates without file or shell tools.",
     toolsBoth: "Applied to: this bot's own chat and its tasks (sub-agents).",
     toolsAlways: "The bot's chat always has the memory and task tools; tasks always have memory_search and task_progress.",
+    mcpHead: "MCP servers",
+    noMcp: "No data",
     tasksOnly: "Tasks only: keep these tools out of the bot's own chat (it delegates file and shell work to tasks)",
     createBot: "Create bot",
     roleHint: {
