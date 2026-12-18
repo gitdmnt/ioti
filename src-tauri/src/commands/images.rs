@@ -20,10 +20,9 @@ pub fn tool_output_image(state: State<'_, AppState>, path: String) -> Res<Respon
 
 /// Opens a local HTML file a reply or report links in the default web browser, even when `.html` files open
 /// in an editor: `webbrowser` asks the system for the program that opens web pages, not the one for the file.
-/// Only HTML files under the image roots (`tool-outputs`, `bots`) are opened.
 #[tauri::command]
-pub fn open_local_html(state: State<'_, AppState>, path: String) -> Res<()> {
-    let path = html_in(&state.core.image_roots(), &path)?;
+pub fn open_local_html(path: String) -> Res<()> {
+    let path = existing_html(&path)?;
     let path = path
         .to_str()
         .ok_or_else(|| anyhow::anyhow!("not a Unicode path: {}", path.display()))?;
@@ -31,8 +30,8 @@ pub fn open_local_html(state: State<'_, AppState>, path: String) -> Res<()> {
     Ok(())
 }
 
-/// The real path of an existing `.html` file under one of the roots.
-fn html_in(roots: &[PathBuf], path: &str) -> anyhow::Result<PathBuf> {
+/// The real path of an existing `.html` file.
+fn existing_html(path: &str) -> anyhow::Result<PathBuf> {
     let path = ioti_platform::fs::canonicalize(path)?;
     anyhow::ensure!(
         path.is_file()
@@ -42,11 +41,6 @@ fn html_in(roots: &[PathBuf], path: &str) -> anyhow::Result<PathBuf> {
         "not an HTML file: {}",
         path.display()
     );
-    let inside = roots
-        .iter()
-        .filter_map(|r| ioti_platform::fs::canonicalize(r).ok())
-        .any(|r| path.starts_with(r));
-    anyhow::ensure!(inside, "not in an allowed folder: {}", path.display());
     Ok(path)
 }
 
@@ -57,37 +51,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn html_in_takes_only_existing_html_files_under_the_roots() {
+    fn existing_html_takes_only_existing_html_files_in_any_folder() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("tool-outputs");
-        std::fs::create_dir_all(root.join("1")).unwrap();
-        let ok = root.join("1").join("r.HTML");
-        let txt = root.join("1").join("r.txt");
-        let outside = dir.path().join("o.html");
-        for p in [&ok, &txt, &outside] {
+        let sub = dir.path().join("tool-outputs").join("1");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::create_dir_all(dir.path().join("d.html")).unwrap();
+        let upper = sub.join("r.HTML");
+        let txt = sub.join("r.txt");
+        let other = dir.path().join("o.html");
+        for p in [&upper, &txt, &other] {
             std::fs::write(p, "<p>x</p>").unwrap();
         }
-        let roots = [root.clone()];
         let s = |p: &Path| p.to_string_lossy().into_owned();
+        let real = |p: &Path| ioti_platform::fs::canonicalize(p).unwrap();
+        assert_eq!(existing_html(&s(&upper)).unwrap(), real(&upper));
+        assert_eq!(existing_html(&s(&other)).unwrap(), real(&other));
         assert_eq!(
-            html_in(&roots, &s(&ok)).unwrap(),
-            ioti_platform::fs::canonicalize(&ok).unwrap()
+            existing_html(&s(&sub.join("..").join("..").join("o.html"))).unwrap(),
+            real(&other)
         );
         // A link gives the path with `/` between its names on every system.
-        let slashed = s(&ok).replace(std::path::MAIN_SEPARATOR, "/");
-        assert_eq!(
-            html_in(&roots, &slashed).unwrap(),
-            ioti_platform::fs::canonicalize(&ok).unwrap()
-        );
+        let slashed = s(&upper).replace(std::path::MAIN_SEPARATOR, "/");
+        assert_eq!(existing_html(&slashed).unwrap(), real(&upper));
         for bad in [
             s(&txt),
-            s(&outside),
-            s(&root.join("1").join("gone.html")),
-            s(&root.join("1").join("..").join("..").join("o.html")),
-            s(&root),
+            s(&sub.join("gone.html")),
+            s(&sub),
+            s(&dir.path().join("d.html")),
         ] {
-            assert!(html_in(&roots, &bad).is_err(), "{bad}");
+            assert!(existing_html(&bad).is_err(), "{bad}");
         }
-        assert!(html_in(&[], &s(&ok)).is_err());
     }
 }
