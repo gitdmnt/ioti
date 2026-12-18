@@ -42,6 +42,7 @@ use ioti_core::agent::{self, Attribution, LoopParams, Tool, ToolCx};
 use ioti_core::slots::{Slots, TurnSlot};
 use ioti_core::{Core, CoreEvent, compaction, now_ms, prefix, thread};
 
+pub mod checklist;
 pub(crate) mod speculate;
 pub mod team;
 
@@ -51,6 +52,9 @@ const DEFAULT_CONCURRENCY: usize = 4;
 const REPORT_CHARS: usize = 4_000;
 /// How often the report step asks for `task_report` before the turn's final message is passed on as it is.
 const REPORT_REMINDERS: usize = 2;
+/// How often a turn is sent back because its checklist is missing or not finished (`checklist::reminder`)
+/// before the report step runs anyway.
+const CHECKLIST_REMINDERS: usize = 2;
 /// How often a turn is sent back to its task because the integration failed (rebase conflict, `pre_merge`).
 const MERGE_RETRIES: usize = 2;
 /// First line of the report step's input; `hydrate` skips the replies to it when it looks for the result.
@@ -74,6 +78,8 @@ pub struct Task {
     pub status: String,
     pub note: String,
     pub percent: Option<i64>,
+    /// The sub-agent's checklist (`task_checklist`); None = not made yet. `note` and `percent` follow it.
+    pub checklist: Option<Vec<checklist::ChecklistItem>>,
     /// First user message text of the thread.
     pub instruction: String,
     /// Last assistant visible text, once a turn has ended (status done|failed|cancelled).
@@ -220,7 +226,7 @@ impl TaskInput {
     }
 }
 
-const SELECT: &str = "SELECT id, bot_id, thread_id, project_id, title, model, status, note, percent, created_at, updated_at, finished_at, role, effort, isolation, worktree, branch, base_sha, merge_state, integrate, base_ref, merged_sha, pr_number, pr_url FROM tasks";
+const SELECT: &str = "SELECT id, bot_id, thread_id, project_id, title, model, status, note, percent, created_at, updated_at, finished_at, role, effort, isolation, worktree, branch, base_sha, merge_state, integrate, base_ref, merged_sha, pr_number, pr_url, checklist FROM tasks";
 
 fn row(r: &Row) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -235,6 +241,7 @@ fn row(r: &Row) -> rusqlite::Result<Task> {
         status: r.get(6)?,
         note: r.get(7)?,
         percent: r.get(8)?,
+        checklist: checklist::parse(r.get(24)?),
         instruction: String::new(),
         result: None,
         activity: None,
@@ -1010,7 +1017,7 @@ pub fn start(core: Arc<Core>) {
     }
 }
 
-/// `task_progress`: the sub-agent's latest note and optional percent.
+/// Writes the task's note and percent (the harness's own note; `task_checklist` sets them from the checklist).
 pub(crate) fn progress(
     core: &Core,
     id: i64,
@@ -1333,11 +1340,24 @@ async fn run_turn(
                 set_turn_status(core, h, &cancel, "thinking", None)?;
                 let watcher = watch_status(core, h, &task, &cancel);
                 let mut sent_back = 0;
+                let mut checklist_back = 0;
                 let r = loop {
                     *h.filed.lock().unwrap() = None;
                     let r = agent::run(core, task.thread_id, &mut ctx, &params).await;
                     if !matches!(r, Ok(StopReason::Stop | StopReason::Length)) {
                         break r;
+                    }
+                    if checklist_back < CHECKLIST_REMINDERS
+                        && !cancel.is_cancelled()
+                        && let Some(text) = checklist_reminder(core, id)
+                    {
+                        checklist_back += 1;
+                        let msg = user(text);
+                        if let Err(e) = thread::append_input(core, task.thread_id, &msg, "system") {
+                            break Err(e);
+                        }
+                        ctx.messages.push(msg);
+                        continue;
                     }
                     report_step(core, h, &task, &mut ctx, &params).await;
                     if cancel.is_cancelled() {
@@ -1497,7 +1517,12 @@ fn task_prefix(
                 "You are a sub-agent of {name}, working on task #{} \"{}\". {name} delegated this task to you; \
              work only on it. Your working directory is {}.\n\
              Messages in this thread come from {name} or directly from the user; follow the latest instruction.\n\
-             Report progress with `task_progress` at meaningful milestones (a short note, optionally a percent).\n\
+             Start your work by making a checklist of its steps with `task_checklist` (action `set`), and keep it \
+             current as you go: mark an item `in_progress` when you start it and `done` when it is finished, or \
+             `skipped` when it turns out not to be needed; add, change or remove items with `set` when the work \
+             changes, and add the steps of a new instruction when one comes. The user and {name} see it live. \
+             When your turn ends every item must be `done` or `skipped`: the harness sends the turn back \
+             otherwise.\n\
              Your final message is the task result {name} reads: be thorough and careful rather than terse; length is fine when it helps \
              clarity (outcome, changed files, what is left undone).\n\
              After your final message the harness asks you for a structured report (`task_report`): outcome, \
@@ -1748,7 +1773,7 @@ async fn with_mcp(
 }
 
 /// Coding tools from the tool registry (filtered by `bot.tools` when non-empty), the `memory` group with `search`
-/// and `get`, `skill`, `task_progress` and the `dev_server` group.
+/// and `get`, `skill`, `task_checklist` and the `dev_server` group.
 fn task_tools(
     core: &Arc<Core>,
     bot: &bots::Bot,
@@ -1856,6 +1881,23 @@ fn watch_status(
             }
         }
     })
+}
+
+/// The input that sends a work turn back to the sub-agent because its checklist is missing or not finished
+/// (`checklist::reminder`). None while a card of the task waits for the user's answers: the task may have stopped
+/// for them. An error never holds the turn.
+fn checklist_reminder(core: &Core, id: i64) -> Option<String> {
+    let waiting = reports::open_for_task(core, id).unwrap_or_else(|e| {
+        tracing::warn!("task {id} open reports: {e:#}");
+        true
+    });
+    if waiting {
+        return None;
+    }
+    checklist::reminder(core, id)
+        .inspect_err(|e| tracing::warn!("task {id} checklist: {e:#}"))
+        .ok()
+        .flatten()
 }
 
 /// The hook after a work turn (omp's yield reminder ladder): asks, in the same thread, for `task_report` until
@@ -2447,6 +2489,7 @@ pub(super) mod tests {
     async fn the_report_feeds_the_skill_judgement() {
         let (core, llm, dir) = testutil::core_bots_apart(
             vec![
+                checklist::done_turn(),
                 ScriptedLlm::tool_call("r1", "skill", json!({"name": "greet"})),
                 ScriptedLlm::text("Greeted."),
                 ScriptedLlm::tool_call(
@@ -2493,10 +2536,10 @@ pub(super) mod tests {
                 .unwrap()
         };
         eventually(|| turns(&core).len() == 1).await;
-        // The skill call and the report: not hard, but the skill was called wrong.
+        // The checklist, the skill call and the report: not hard, but the skill was called wrong.
         assert_eq!(
             turns(&core),
-            vec![("done".into(), 2, Some(String::new()), Some(true))]
+            vec![("done".into(), 3, Some(String::new()), Some(true))]
         );
         let feedback: Vec<(String, String, Option<i64>)> = core
             .db
@@ -2514,8 +2557,8 @@ pub(super) mod tests {
             feedback,
             vec![("greet".into(), "wrong:says hello".into(), Some(t.id))]
         );
-        // The report wakes the owner bot, whose turns are scripted apart: 4 task requests and the review.
-        eventually(|| llm.seen.lock().unwrap().len() == 5).await;
+        // The report wakes the owner bot, whose turns are scripted apart: 5 task requests and the review.
+        eventually(|| llm.seen.lock().unwrap().len() == 6).await;
 
         // A direct message from the user makes the task hard, and it had read a skill; but it went to review
         // one tool call ago, far fewer than `again_after`.
@@ -2523,7 +2566,7 @@ pub(super) mod tests {
         eventually(|| turns(&core).len() == 2).await;
         assert_eq!(
             turns(&core)[1],
-            ("done".into(), 3, Some("user_messages".into()), Some(false))
+            ("done".into(), 4, Some("user_messages".into()), Some(false))
         );
     }
 
@@ -2565,6 +2608,7 @@ pub(super) mod tests {
     async fn usage_limit_holds_the_task_until_the_reset() {
         let (core, _llm, _dir) = testutil::core_limited(
             vec![
+                checklist::done_turn(),
                 ScriptedLlm::text("Did it"),
                 filed("ok"),
                 ScriptedLlm::text("Reported."),
@@ -2747,6 +2791,7 @@ pub(super) mod tests {
     async fn configured_mcp_tool_runs_in_task_turn() {
         let (core, llm, dir) = testutil::core(
             vec![
+                checklist::done_turn(),
                 ScriptedLlm::tool_call("m1", "mcp_list", json!({})),
                 ScriptedLlm::tool_call(
                     "c1",
@@ -2815,8 +2860,29 @@ done"#;
             vec![
                 ScriptedLlm::tool_call(
                     "c1",
-                    "task_progress",
-                    json!({"note": "halfway", "percent": 50}),
+                    "task_checklist",
+                    json!({"action": "set", "args": {"items": [
+                        {"text": "write", "status": "in_progress"},
+                        {"text": "test"},
+                        {"text": "docs"}
+                    ]}}),
+                ),
+                ScriptedLlm::tool_call(
+                    "c2",
+                    "task_checklist",
+                    json!({"action": "update", "args": {"item": 1, "status": "done"}}),
+                ),
+                ScriptedLlm::text("Did it"),
+                // Items are left: the turn is sent back.
+                ScriptedLlm::tool_call(
+                    "c3",
+                    "task_checklist",
+                    json!({"action": "update", "args": {"item": 2, "status": "done", "text": "test it"}}),
+                ),
+                ScriptedLlm::tool_call(
+                    "c4",
+                    "task_checklist",
+                    json!({"action": "update", "args": {"item": 3, "status": "skipped"}}),
                 ),
                 ScriptedLlm::text("Did it"),
                 // The report step.
@@ -2840,7 +2906,18 @@ done"#;
         eventually(|| status_is(&core, t.id, "done")).await;
 
         let t = get(&core, t.id).unwrap();
-        assert_eq!((t.note.as_str(), t.percent), ("halfway", Some(50)));
+        assert_eq!((t.note.as_str(), t.percent), ("", Some(100)));
+        let items: Vec<_> = (t.checklist.iter().flatten())
+            .map(|it| (it.text.as_str(), it.status))
+            .collect();
+        assert_eq!(
+            items,
+            [
+                ("write", checklist::ItemStatus::Done),
+                ("test it", checklist::ItemStatus::Done),
+                ("docs", checklist::ItemStatus::Skipped)
+            ]
+        );
         assert_eq!(t.result.as_deref(), Some("Did it"));
         assert!(t.finished_at.is_some() && t.activity.is_none());
         assert_eq!(list(&core, Some(bot.id), false).unwrap().len(), 0);
@@ -2870,11 +2947,23 @@ done"#;
                 && wake.contains("end the turn without saying anything"),
             "{wake}"
         );
-        eventually(|| llm.seen.lock().unwrap().len() == 4).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 8).await;
 
         let seen = llm.seen.lock().unwrap();
         let system: String = seen[0].system.iter().map(|b| b.text.as_str()).collect();
         assert!(system.contains("sub-agent of Ann"), "{system}");
+        assert!(
+            system.contains("Start your work by making a checklist"),
+            "{system}"
+        );
+        // The checklist's note and percent followed each write; the turn was sent back with what was left.
+        let sent_back = thread::visible_text(seen[3].messages.last().unwrap());
+        assert!(
+            sent_back
+                .starts_with("<system-input>\n[checklist] Your turn ended with items not done:\n")
+                && sent_back.contains("1. [done] write\n2. [pending] test\n3. [pending] docs"),
+            "{sent_back}"
+        );
         let tools: Vec<&str> = seen[0].tools.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(
             tools,
@@ -2889,7 +2978,7 @@ done"#;
                 "read",
                 "report",
                 "skill",
-                "task_progress",
+                "task_checklist",
                 "task_report",
                 "team_message",
                 "web_fetch",
@@ -2911,6 +3000,7 @@ done"#;
     async fn send_interrupts_and_reopens_finished_task() {
         let (core, llm, _dir) = testutil::core_hanging_bots_apart(
             vec![
+                checklist::done_turn(),
                 ScriptedLlm::text("second answer"),
                 filed("second report"),
                 ScriptedLlm::text("Reported."),
@@ -2939,12 +3029,15 @@ done"#;
             .iter()
             .map(thread::visible_text)
             .collect();
-        // Then the report step: its input, the `task_report` call, the tool result and the closing text.
+        // The checklist call and its result, the answer, then the report step: its input, the `task_report`
+        // call, the tool result and the closing text.
         assert!(texts[0].starts_with("# Goal\ninstruction for Fix\n"));
-        assert_eq!(texts[1..3], ["second", "second answer"]);
-        assert!(texts[3].starts_with(REPORT_STEP), "{}", texts[3]);
-        assert_eq!((texts.len(), texts[6].as_str()), (7, "Reported."));
-        eventually(|| llm.seen.lock().unwrap().len() == 3).await;
+        assert_eq!(texts[1], "second");
+        assert_eq!(texts[3], "1. [done] the work");
+        assert_eq!(texts[4], "second answer");
+        assert!(texts[5].starts_with(REPORT_STEP), "{}", texts[5]);
+        assert_eq!((texts.len(), texts[8].as_str()), (9, "Reported."));
+        eventually(|| llm.seen.lock().unwrap().len() == 4).await;
         eventually(|| bot_inputs(&core, &bot).len() == 2).await;
         assert!(bot_inputs(&core, &bot)[1].contains("direct instruction from the human"));
 
@@ -2961,7 +3054,7 @@ done"#;
             report.contains("outcome: third report") && !report.contains("human"),
             "{report}"
         );
-        eventually(|| llm.seen.lock().unwrap().len() == 6).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 7).await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2980,6 +3073,7 @@ done"#;
         };
         let (core, _llm, _dir) = testutil::core(
             vec![
+                checklist::done_turn(),
                 ScriptedLlm::text("Done"),
                 call("r1", &gone),
                 ScriptedLlm::text(PASS),
@@ -3032,6 +3126,7 @@ done"#;
         };
         let (core, _llm, _dir) = testutil::core(
             vec![
+                checklist::done_turn(),
                 ScriptedLlm::text("Need the user"),
                 ask("r1", "管理画面で NS を確認してください"),
                 ScriptedLlm::text(r#"{"exempt":false,"doable":true,"tried":false}"#),
@@ -3070,6 +3165,7 @@ done"#;
         // Only the task's turns: the owner bot never gets one, so nothing is scripted for it.
         let (core, llm, _dir) = testutil::core(
             vec![
+                checklist::done_turn(),
                 ScriptedLlm::text("Need a decision"),
                 decide("r1", "Compared stores"),
                 ScriptedLlm::text(PASS),
@@ -3117,7 +3213,7 @@ done"#;
             "{}",
             inputs[0]
         );
-        assert_eq!(llm.seen.lock().unwrap().len(), 4);
+        assert_eq!(llm.seen.lock().unwrap().len(), 5);
         let f = crate::forms::get(&core, form).unwrap();
         assert_eq!(
             (f.entry_id, f.task_id, f.questions[0].id.as_str()),
@@ -3181,6 +3277,7 @@ done"#;
     async fn turn_without_task_report_passes_the_final_message_on() {
         let (core, llm, _dir) = testutil::core(
             vec![
+                checklist::done_turn(),
                 ScriptedLlm::text("Did it"),
                 // Both reminders of the report step go unanswered.
                 ScriptedLlm::text("It is done."),
@@ -3197,7 +3294,139 @@ done"#;
         assert!(report.contains("done.\nResult:\nDid it\n"), "{report}");
         assert_eq!(get(&core, t.id).unwrap().result.as_deref(), Some("Did it"));
         assert!(reports::list(&core, None, 5).unwrap().is_empty());
-        eventually(|| llm.seen.lock().unwrap().len() == 5).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 6).await;
+    }
+
+    /// The task's own inputs that sent a turn back for its checklist.
+    fn checklist_backs(core: &Core, t: &Task) -> Vec<String> {
+        (thread::load_live(core, t.thread_id).unwrap().1.iter())
+            .map(thread::visible_text)
+            .filter(|text| text.starts_with("<system-input>\n[checklist]"))
+            .collect()
+    }
+
+    /// A turn that ends without a checklist is sent back twice; then the report step runs all the same.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_turn_without_a_checklist_is_sent_back_at_most_twice() {
+        let (core, llm, _dir) = testutil::core_bots_apart(
+            vec![
+                ScriptedLlm::text("Did it"),
+                ScriptedLlm::text("Still did it"),
+                ScriptedLlm::text("As I said"),
+                filed("Wrote it"),
+                ScriptedLlm::text("Reported."),
+            ],
+            vec![ScriptedLlm::text("Nothing to do.")],
+        );
+        let bot = new_bot(&core);
+        let t = new_task(&core, &bot, "Write");
+        eventually(|| status_is(&core, t.id, "done")).await;
+        let backs = checklist_backs(&core, &t);
+        assert_eq!(backs.len(), 2, "{backs:?}");
+        assert!(
+            backs[0].contains("Your turn ended without a checklist"),
+            "{backs:?}"
+        );
+        let t = get(&core, t.id).unwrap();
+        assert_eq!(t.result.as_deref(), Some("As I said"));
+        assert!(t.checklist.is_none());
+        assert_eq!(reports::get(&core, 1).unwrap().body.outcome, "Wrote it");
+        assert_eq!(llm.seen.lock().unwrap().len(), 5);
+    }
+
+    /// A task whose card waits for the user's answers may stop there: its turn is not sent back for the
+    /// checklist.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_task_waiting_for_answers_is_not_sent_back_for_its_checklist() {
+        let (core, _llm, _dir) = testutil::core_bots_apart(
+            vec![
+                ScriptedLlm::tool_call(
+                    "q1",
+                    "report",
+                    json!({"explanation": "保存先を比べました。", "decisions": [
+                        {"id": "db", "question": "Which DB?", "options": ["sqlite", "pg"], "recommended": "sqlite", "reason": "one file"}
+                    ]}),
+                ),
+                ScriptedLlm::text(PASS),
+                ScriptedLlm::text("Waiting for the answer"),
+                filed("Asked"),
+                ScriptedLlm::text("Reported."),
+            ],
+            (0..3)
+                .map(|_| ScriptedLlm::text("Nothing to do."))
+                .collect(),
+        );
+        let bot = new_bot(&core);
+        let t = new_task(&core, &bot, "Store");
+        eventually(|| status_is(&core, t.id, "done")).await;
+        assert!(reports::open_for_task(&core, t.id).unwrap());
+        assert!(checklist_backs(&core, &t).is_empty());
+    }
+
+    /// Every write of the checklist sets the note (the item in progress, else the next one) and the percent
+    /// (items done or skipped) and tells the screens; an update needs a checklist and an item that exists.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_checklist_sets_the_note_and_percent() {
+        use checklist::{ChecklistItem, ItemStatus};
+        let (core, _llm, _dir) = testutil::core_hanging(vec![], 1);
+        let bot = new_bot(&core);
+        let t = new_task(&core, &bot, "Slow");
+        eventually(|| status_is(&core, t.id, "thinking")).await;
+        assert!(get(&core, t.id).unwrap().checklist.is_none());
+        let err = checklist::update(&core, t.id, 1, ItemStatus::Done, None).unwrap_err();
+        assert!(err.to_string().contains("no checklist yet"), "{err}");
+
+        let mut events = core.events.subscribe();
+        let item = |text: &str, status| ChecklistItem {
+            text: text.into(),
+            status,
+        };
+        checklist::set(
+            &core,
+            t.id,
+            vec![
+                item(" read ", ItemStatus::Done),
+                item("write", ItemStatus::Pending),
+                item("test", ItemStatus::Pending),
+                item("docs", ItemStatus::Pending),
+            ],
+        )
+        .unwrap();
+        let got = get(&core, t.id).unwrap();
+        assert_eq!((got.note.as_str(), got.percent), ("write", Some(25)));
+        assert_eq!(got.checklist.as_ref().unwrap()[0].text, "read");
+        assert!(matches!(
+            events.try_recv(),
+            Ok(CoreEvent::TaskChanged { task_id, .. }) if task_id == t.id
+        ));
+
+        checklist::update(&core, t.id, 3, ItemStatus::InProgress, Some("test it")).unwrap();
+        checklist::update(&core, t.id, 4, ItemStatus::Skipped, None).unwrap();
+        let got = get(&core, t.id).unwrap();
+        assert_eq!((got.note.as_str(), got.percent), ("test it", Some(50)));
+        let err = checklist::update(&core, t.id, 5, ItemStatus::Done, None).unwrap_err();
+        assert!(err.to_string().contains("no item 5"), "{err}");
+        assert!(
+            checklist::reminder(&core, t.id)
+                .unwrap()
+                .unwrap()
+                .contains("2. [pending] write\n3. [in_progress] test it")
+        );
+
+        // Items removed and added midway with `set`.
+        checklist::set(
+            &core,
+            t.id,
+            vec![
+                item("read", ItemStatus::Done),
+                item("ship", ItemStatus::Done),
+            ],
+        )
+        .unwrap();
+        let got = get(&core, t.id).unwrap();
+        assert_eq!((got.note.as_str(), got.percent), ("", Some(100)));
+        assert!(checklist::reminder(&core, t.id).unwrap().is_none());
+        cancel(&core, t.id).unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -3218,6 +3447,7 @@ done"#;
     async fn concurrency_cap_keeps_extra_tasks_queued() {
         let (core, _llm, _dir) = testutil::core_hanging(
             vec![
+                checklist::done_turn(),
                 ScriptedLlm::text("B done"),
                 filed("B"),
                 ScriptedLlm::text("Reported."),
@@ -3243,6 +3473,7 @@ done"#;
     async fn start_resumes_unfinished_and_fails_stale_tasks() {
         let (core, _llm, _dir) = testutil::core(
             vec![
+                checklist::done_turn(),
                 ScriptedLlm::text("resumed"),
                 filed("resumed"),
                 ScriptedLlm::text("Reported."),
@@ -3314,6 +3545,7 @@ done"#;
     async fn conflict_sends_the_task_back_and_then_merges() {
         let (core, llm, _dir) = testutil::core_bots_apart(
             vec![
+                checklist::done_turn(),
                 // Commits, then waits until the test has moved `main` under it.
                 bash(
                     "c1",
@@ -3390,15 +3622,18 @@ done"#;
             ("done", "merged", None)
         );
         assert!(!tree.exists());
-        eventually(|| llm.seen.lock().unwrap().len() == 8).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 9).await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn conflict_left_unresolved_ends_as_conflict() {
-        let mut script = vec![bash(
-            "c1",
-            "echo task > README.md && git commit -qam task && while [ ! -f ../go ]; do sleep 0.05; done",
-        )];
+        let mut script = vec![
+            checklist::done_turn(),
+            bash(
+                "c1",
+                "echo task > README.md && git commit -qam task && while [ ! -f ../go ]; do sleep 0.05; done",
+            ),
+        ];
         // The first turn and both retries end without resolving anything.
         for n in 0..=MERGE_RETRIES {
             script.extend([
@@ -3454,6 +3689,7 @@ done"#;
     async fn reopened_task_works_in_a_worktree_made_again_after_the_clean_up() {
         let (core, llm, _dir) = testutil::core_bots_apart(
             vec![
+                checklist::done_turn(),
                 bash("c1", "echo one > a.txt && git add -A && git commit -qm one"),
                 ScriptedLlm::text("Edited"),
                 filed("edited a.txt"),
@@ -3483,7 +3719,7 @@ done"#;
             !err && v["worktree_state"] == "none" && v["branch"].is_null(),
             "{out}"
         );
-        eventually(|| llm.seen.lock().unwrap().len() == 4).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 5).await;
         // `main` moves on, then the orchestrator reopens the task.
         crate::worktree::tests::sh(main, "echo m > m.txt && git add -A && git commit -qm main");
         send_as(&core, t.id, "also add b.txt".into(), false).unwrap();
@@ -3503,13 +3739,14 @@ done"#;
             (t.status.as_str(), t.merge_state.as_str()),
             ("done", "merged")
         );
-        eventually(|| llm.seen.lock().unwrap().len() == 8).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 9).await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_message_keeps_the_worktree_when_the_queue_entry_closes_at_once() {
         let (core, llm, _dir) = testutil::core_bots_apart(
             vec![
+                checklist::done_turn(),
                 bash("c1", "echo one > a.txt && git add -A && git commit -qm one"),
                 ScriptedLlm::text("Need a decision"),
                 ScriptedLlm::tool_call(
@@ -3556,7 +3793,7 @@ done"#;
         eventually(|| bot_inputs(&core, &bot).len() == 2).await;
         assert_eq!(git(main, &["log", "--format=%s", "main"]), "two\none\ninit");
         eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
-        eventually(|| llm.seen.lock().unwrap().len() == 9).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 10).await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -3606,6 +3843,7 @@ done"#;
         let main = ioti_platform::fs::canonicalize(repo.path()).unwrap();
         let (core, llm, _dir) = testutil::core(
             vec![
+                checklist::done_turn(),
                 bash(
                     "c1",
                     "echo x > a.txt && git add -A && git commit -qm a && pwd",
@@ -3682,7 +3920,7 @@ done"#;
             "{system}"
         );
         // `bash` ran in the worktree and refused the command that names the main checkout.
-        let results: Vec<String> = seen[2].messages.iter().map(thread::visible_text).collect();
+        let results: Vec<String> = seen[3].messages.iter().map(thread::visible_text).collect();
         let results = results.join("\n");
         assert!(
             results.contains(&format!("/wt/{}/{}\n", project.id, t.id)),
@@ -3706,6 +3944,7 @@ done"#;
             json!({"id": "d", "question": "d?", "options": ["x", "y"], "recommended": "x"});
         let (core, _llm, _dir) = testutil::core_bots_apart(
             vec![
+                checklist::done_turn(),
                 bash("c1", "echo x > a.txt && git add -A && git commit -qm a"),
                 ScriptedLlm::text("Done"),
                 ScriptedLlm::tool_call(
@@ -3798,6 +4037,7 @@ done"#;
     async fn finished_task_with_its_worktree_deleted_by_hand() {
         let (core, llm, _dir) = testutil::core(
             vec![
+                checklist::done_turn(),
                 bash("c1", "echo one > a.txt && git add -A && git commit -qm one"),
                 ScriptedLlm::text("Done"),
                 ScriptedLlm::tool_call(
@@ -3838,7 +4078,7 @@ done"#;
         assert_eq!(held.body.decisions[0].id, "d");
         reports::dismiss(&core, None, held.id).unwrap();
         eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
-        eventually(|| llm.seen.lock().unwrap().len() == 5).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 6).await;
         assert!(!tree.exists());
         gone(&core);
 
@@ -3873,7 +4113,7 @@ done"#;
 
         gone(&core);
         send_as(&core, t.id, "also add b.txt".into(), false).unwrap();
-        eventually(|| llm.seen.lock().unwrap().len() == 9).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 10).await;
         eventually(|| get(&core, t.id).unwrap().worktree.is_none()).await;
         assert_eq!(git(main, &["log", "--format=%s", "main"]), "two\none\ninit");
         assert!(!tree.exists());
@@ -4104,6 +4344,7 @@ done"#;
     async fn held_task_shows_its_diff_merges_on_task_merge_and_then_moves() {
         let (core, llm, _dir) = testutil::core(
             vec![
+                checklist::done_turn(),
                 bash("c1", "echo x > a.txt && git add -A && git commit -qm a"),
                 ScriptedLlm::text("Done"),
                 ScriptedLlm::tool_call(
@@ -4133,7 +4374,7 @@ done"#;
         .await;
         assert!(!err, "{out}");
         eventually(|| bot_inputs(&core, &bot).len() == 1).await;
-        eventually(|| llm.seen.lock().unwrap().len() == 5).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 6).await;
         // Held for the card's decision. Once the user discards it, the worktree goes, and `task` action `get` reads the
         // branch.
         let held = reports::list(&core, Some(bot.id), 0).unwrap().remove(0);
@@ -4240,7 +4481,7 @@ done"#;
         // The held card, its discarding, then the completion report.
         eventually(|| bot_inputs(&core, &bot).len() == 3).await;
         let seen = llm.seen.lock().unwrap();
-        let system: String = seen[5].system.iter().map(|b| b.text.clone()).collect();
+        let system: String = seen[6].system.iter().map(|b| b.text.clone()).collect();
         assert!(
             system.contains(&format!(
                 "Your working directory is {}.",
@@ -4248,7 +4489,7 @@ done"#;
             )) && system.contains("a git worktree of project beta"),
             "{system}"
         );
-        let texts: Vec<String> = seen[5].messages.iter().map(thread::visible_text).collect();
+        let texts: Vec<String> = seen[6].messages.iter().map(thread::visible_text).collect();
         let moved = texts
             .iter()
             .find(|t| t.contains("[task_move]"))
@@ -4268,6 +4509,8 @@ done"#;
         let (core, llm, _dir) = testutil::core(
             vec![
                 bash("c1", "sleep 30"),
+                // The turn after the move.
+                checklist::done_turn(),
                 ScriptedLlm::text("Moved on"),
                 filed("moved"),
                 ScriptedLlm::text("Reported."),
@@ -4465,6 +4708,7 @@ done"#;
     async fn a_task_after_another_starts_on_task_start_from_the_merged_main_with_its_result() {
         let script = |commit: &str, said: &str, outcome: &str| {
             vec![
+                checklist::done_turn(),
                 bash("c", commit),
                 ScriptedLlm::text(said),
                 filed(outcome),
@@ -4506,7 +4750,7 @@ done"#;
         );
         assert!(status_is(&core, 2, "waiting"));
         assert!(repo.path().join("a.txt").exists());
-        eventually(|| llm.seen.lock().unwrap().len() == 6).await;
+        eventually(|| llm.seen.lock().unwrap().len() == 7).await;
         // `main` moves on before the start: the worktree is cut from it as it is then.
         crate::worktree::tests::sh(
             repo.path(),
@@ -4539,6 +4783,7 @@ done"#;
     async fn a_prerequisite_that_is_held_or_waits_for_another_keeps_the_task_waiting() {
         let (core, _llm, _dir) = testutil::core(
             vec![
+                checklist::done_turn(),
                 bash("c1", "echo x > a.txt && git add -A && git commit -qm a"),
                 ScriptedLlm::text("Done"),
                 ScriptedLlm::tool_call(
@@ -4700,6 +4945,7 @@ done"#;
     async fn changes_outside_the_scope_hold_the_merge_until_the_user_accepts_them() {
         let (core, _llm, _dir) = testutil::core(
             vec![
+                checklist::done_turn(),
                 bash("c1", OUT_OF_SCOPE_WORK),
                 ScriptedLlm::text("Edited"),
                 filed("added src/a.txt"),
@@ -4776,6 +5022,7 @@ done"#;
     async fn changes_outside_the_scope_go_back_to_the_task_when_the_user_refuses_them() {
         let (core, _llm, _dir) = testutil::core(
             vec![
+                checklist::done_turn(),
                 bash("c1", OUT_OF_SCOPE_WORK),
                 ScriptedLlm::text("Edited"),
                 filed("added src/a.txt"),
@@ -4823,6 +5070,7 @@ done"#;
     async fn with_the_scope_check_off_changes_outside_the_scope_are_merged_and_listed_to_the_bot() {
         let (core, _llm, _dir) = testutil::core(
             vec![
+                checklist::done_turn(),
                 bash("c1", OUT_OF_SCOPE_WORK),
                 ScriptedLlm::text("Edited"),
                 filed("added src/a.txt"),

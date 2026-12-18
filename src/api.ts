@@ -174,10 +174,14 @@ export interface Task {
   /** Model role named at creation (null before roles); effort null = no reasoning request. */
   role: string | null; effort: Effort | null;
   note: string; percent: number | null; instruction: string; result: string | null; activity: string | null;
+  /** The sub-agent's checklist (`task_checklist`); null = not made yet. `note` and `percent` follow it. */
+  checklist: ChecklistItem[] | null;
   /** The turn waits for a usage limit to reset and then resumes by itself (active tasks only). */
   limit_wait: LimitWait | null;
   created_at: number; updated_at: number; finished_at: number | null;
 }
+export type ChecklistStatus = "pending" | "in_progress" | "done" | "skipped";
+export interface ChecklistItem { text: string; status: ChecklistStatus }
 /** A member the task's sub-agent called (`tasks/team.rs`), with its own conversation (`thread_id`): started from a copy
  * of the sub-agent's (`fork`) or empty (`fresh`). */
 export interface TeamMember { name: string; start: "fork" | "fresh"; role: string; model: string; effort: string | null; thread_id: number; created_at: number; exchanges: TeamExchange[] }

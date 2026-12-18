@@ -50,6 +50,8 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("tasks", "hold", "INTEGER NOT NULL DEFAULT 0"),
     ("tasks", "scope", "TEXT"),
     ("tasks", "speculate", "INTEGER NOT NULL DEFAULT 1"),
+    // The sub-agent's checklist (`task_checklist`, tasks/checklist.rs).
+    ("tasks", "checklist", "TEXT"),
     ("user_forms", "answered_via", "TEXT"),
     ("bots", "avatar_subject", "TEXT NOT NULL DEFAULT ''"),
     ("bots", "unread", "INTEGER NOT NULL DEFAULT 0"),

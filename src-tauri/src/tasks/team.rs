@@ -25,10 +25,11 @@ use ioti_core::agent::ToolOutput;
 
 pub const MESSAGE: &str = "team_message";
 /// The tools that refuse to run in a member's conversation.
-pub(super) const LEAD_ONLY: [&str; 3] = [
+pub(super) const LEAD_ONLY: [&str; 4] = [
     crate::tools::reports::TASK_REPORT,
     crate::tools::reports::REPORT,
     MESSAGE,
+    crate::tools::tasks::CHECKLIST,
 ];
 /// The tag around what the lead wrote to a member, in the member's conversation.
 const TAG: &str = "<team-message to=\"";
@@ -206,10 +207,11 @@ fn rules(bot: &bots::Bot) -> String {
          final message is your reply, which the lead reads (and the user, on the task's screen). Reply with what \
          the lead needs to go on: findings, what you changed, what is left, where you disagree. The working \
          directory is the task's, shared with the lead and the other members: change only the files the lead gives \
-         you. You do not report to {name} or the user and you do not call members: `{}`, `{}` and `{MESSAGE}` refuse \
-         to run in your conversation. The lead may write to you again; you keep this conversation.",
+         you. You do not report to {name} or the user, keep the task's checklist or call members: `{}`, `{}`, `{}` \
+         and `{MESSAGE}` refuse to run in your conversation. The lead may write to you again; you keep this conversation.",
         crate::tools::reports::TASK_REPORT,
         crate::tools::reports::REPORT,
+        crate::tools::tasks::CHECKLIST,
         name = bot.name,
     )
 }
@@ -262,8 +264,8 @@ impl Tool for Refused {
         let name = self.0.name.clone();
         Box::pin(async move {
             ToolOutput::error(format!(
-                "`{name}` does not run in a member's conversation: only the lead reports and calls members. \
-                 End your turn; your final message is your reply to the lead."
+                "`{name}` does not run in a member's conversation: only the lead reports, keeps the checklist and calls \
+                 members. End your turn; your final message is your reply to the lead."
             ))
         })
     }
@@ -751,6 +753,7 @@ mod tests {
     async fn fresh_and_forked_members_reply_and_talk_on() {
         let (core, llm, _dir) = testutil::core_bots_apart(
             vec![
+                crate::tasks::checklist::done_turn(),
                 message(
                     "m1",
                     json!([{ "to": "critic", "text": "Find holes in the plan.", "files": ["plan.md"], "start": "fresh" }]),
@@ -821,39 +824,40 @@ mod tests {
         let seen = llm.seen.lock().unwrap();
         let opts = llm.seen_opts.lock().unwrap();
         let text = |m: &Message| thread::visible_text(m);
-        // Requests: 0 lead, 1 critic, 2 lead, 3 critic, 4 lead, 5 helper, 6 lead, then the report step.
+        // Requests: 0 lead (its checklist), 1 lead, 2 critic, 3 lead, 4 critic, 5 lead, 6 helper, 7 lead, then
+        // the report step.
         let system =
             |i: usize| -> String { seen[i].system.iter().map(|b| b.text.clone()).collect() };
-        assert!(system(1).contains("You are `critic`, a member of the team of task"));
-        assert!(!system(1).contains("structured report"));
-        assert_eq!(seen[1].tools, seen[0].tools);
-        assert!(seen[0].tools.iter().any(|d| d.name == MESSAGE));
+        assert!(system(2).contains("You are `critic`, a member of the team of task"));
+        assert!(!system(2).contains("structured report"));
+        assert_eq!(seen[2].tools, seen[1].tools);
+        assert!(seen[1].tools.iter().any(|d| d.name == MESSAGE));
         // The critic kept its conversation: its second request has the first exchange.
-        let critic_texts: Vec<String> = seen[3].messages.iter().map(text).collect();
+        let critic_texts: Vec<String> = seen[4].messages.iter().map(text).collect();
         assert!(
             critic_texts[0].contains("Find holes in the plan.")
                 && critic_texts[0].contains("plan.md")
         );
         assert_eq!(critic_texts[1], "Hole: the cache.");
         assert!(critic_texts[2].contains("And the names?"));
-        assert_ne!(opts[1].session_id, opts[0].session_id);
+        assert_ne!(opts[2].session_id, opts[1].session_id);
 
         // The fork's first request starts with the lead's last one, word for word.
-        assert_eq!(seen[5].tools, seen[4].tools);
-        assert_eq!(seen[5].system, seen[4].system);
+        assert_eq!(seen[6].tools, seen[5].tools);
+        assert_eq!(seen[6].system, seen[5].system);
         assert_eq!(
-            seen[5].messages[..seen[4].messages.len()],
-            seen[4].messages[..]
+            seen[6].messages[..seen[5].messages.len()],
+            seen[5].messages[..]
         );
-        assert_eq!(seen[5].messages.len(), seen[4].messages.len() + 2);
+        assert_eq!(seen[6].messages.len(), seen[5].messages.len() + 2);
         assert!(
-            matches!(&seen[5].messages[seen[4].messages.len()], Message::Assistant { content, .. } if calls_with(content, &json!({ "messages": [{ "to": "helper", "text": "Write part B.", "start": "fork" }] })))
+            matches!(&seen[6].messages[seen[5].messages.len()], Message::Assistant { content, .. } if calls_with(content, &json!({ "messages": [{ "to": "helper", "text": "Write part B.", "start": "fork" }] })))
         );
-        let first = text(seen[5].messages.last().unwrap());
+        let first = text(seen[6].messages.last().unwrap());
         assert!(first.starts_with("You are now `helper`") && first.contains("Write part B."));
-        assert_eq!(opts[5].session_id, opts[4].session_id);
-        assert_eq!(opts[5].reasoning, opts[4].reasoning);
-        assert_eq!(opts[5].message_cache, opts[4].message_cache);
+        assert_eq!(opts[6].session_id, opts[5].session_id);
+        assert_eq!(opts[6].reasoning, opts[5].reasoning);
+        assert_eq!(opts[6].message_cache, opts[5].message_cache);
         drop((seen, opts));
 
         let members = [critic.member.thread_id, helper.member.thread_id];
@@ -920,12 +924,13 @@ mod tests {
         }
     }
 
-    /// Two members written to in one call work at the same time; a member's `team_message` and report tools
-    /// refuse to run.
+    /// Two members written to in one call work at the same time; a member's `team_message`, report tools and
+    /// `task_checklist` refuse to run.
     #[tokio::test(flavor = "multi_thread")]
     async fn members_work_at_once_and_cannot_call_members() {
         let llm = Arc::new(ByMember {
             lead: ScriptedLlm::new([
+                crate::tasks::checklist::done_turn(),
                 message(
                     "m1",
                     json!([
@@ -950,6 +955,7 @@ mod tests {
                             "task_report",
                             json!({ "outcome": "x", "decisions": [] }),
                         ),
+                        crate::tasks::checklist::done_turn(),
                         ScriptedLlm::text("One is fine."),
                     ]),
                 ),
@@ -998,8 +1004,11 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-        assert_eq!(refused.len(), 2);
-        for (name, (tool, is_error, text)) in [MESSAGE, "task_report"].iter().zip(&refused) {
+        assert_eq!(refused.len(), 3);
+        for (name, (tool, is_error, text)) in [MESSAGE, "task_report", "task_checklist"]
+            .iter()
+            .zip(&refused)
+        {
             assert_eq!(tool, name);
             assert!(
                 *is_error && text.contains("does not run in a member's conversation"),

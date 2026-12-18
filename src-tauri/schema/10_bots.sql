@@ -31,8 +31,9 @@ CREATE TABLE IF NOT EXISTS tasks (
   role TEXT,                            -- model role named at creation (roles.rs); NULL = before roles
   effort TEXT,                          -- low|medium|high; NULL = no reasoning request
   status TEXT NOT NULL DEFAULT 'queued', -- waiting|queued|thinking|working|done|failed|cancelled
-  note TEXT NOT NULL DEFAULT '',        -- latest progress note from the sub-agent (task_progress)
-  percent INTEGER,                      -- 0-100 when the sub-agent reports one
+  note TEXT NOT NULL DEFAULT '',        -- latest progress note: the checklist's item in progress, or the harness's own
+  percent INTEGER,                      -- 0-100: the share of the checklist's items done or skipped
+  checklist TEXT,                       -- JSON [{text, status: pending|in_progress|done|skipped}] (tasks/checklist.rs); NULL = not made yet
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   finished_at INTEGER,

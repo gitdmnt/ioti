@@ -11,13 +11,13 @@
       "read",
       "report",
       "skill",
-      "task_progress",
+      "task_checklist",
       "task_report",
       "web_fetch",
       "web_search",
       "write"
     ],
-    "hash": "4152ea7c163ad930"
+    "hash": "d767096cdf79e959"
   },
   "some": {
     "names": [
@@ -27,11 +27,11 @@
       "memory",
       "report",
       "skill",
-      "task_progress",
+      "task_checklist",
       "task_report",
       "web_fetch"
     ],
-    "hash": "e54fb2c635fbac35"
+    "hash": "c31419dacb75c81c"
   },
   "some_tasks_only": {
     "names": [
@@ -41,9 +41,9 @@
       "memory",
       "report",
       "skill",
-      "task_progress",
+      "task_checklist",
       "task_report"
     ],
-    "hash": "17a222e99ee75306"
+    "hash": "c3f3a6e74543f661"
   }
 }

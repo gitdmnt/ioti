@@ -1335,8 +1335,11 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn reports_copy_the_local_images_they_show_into_the_data_folder() {
-        let (core, _llm, _dir) =
-            testutil::core((0..10).map(|_| ScriptedLlm::text(NOOP)).collect(), 200_000);
+        // The task's checklist first: its turn ends without being sent back.
+        let turns = std::iter::once(tasks::checklist::done_turn())
+            .chain((0..10).map(|_| ScriptedLlm::text(NOOP)))
+            .collect();
+        let (core, _llm, _dir) = testutil::core(turns, 200_000);
         let input = BotInput {
             name: "Ann".into(),
             model: "test/m".into(),

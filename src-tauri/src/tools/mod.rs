@@ -117,13 +117,10 @@ fn group(
     ToolGroup::new(name, summary, actions)
 }
 
-/// task_progress, report and task_report for its task (sub-agents).
+/// The `task_checklist` group, report and task_report for its task (sub-agents).
 pub fn sub_agent_tools(core: &Arc<Core>, task_id: i64) -> Vec<Arc<dyn Tool>> {
     vec![
-        Arc::new(tasks::Progress {
-            core: core.clone(),
-            task_id,
-        }),
+        Arc::new(tasks::checklist_group(core, task_id)),
         Arc::new(reports::TaskMidReport {
             core: core.clone(),
             task_id,

@@ -387,6 +387,7 @@ mod tests {
     async fn matching_answers_release_the_branch_and_it_is_merged() {
         let (core, _llm, _dir) = testutil::core_bots_apart(
             vec![
+                crate::tasks::checklist::done_turn(),
                 bash(
                     "c1",
                     "echo a > a.txt && git add -A && git commit -qm a && echo wip > wip.txt",
@@ -463,6 +464,7 @@ mod tests {
     async fn a_differing_answer_puts_the_worktree_back_at_the_fork_point() {
         let (core, _llm, _dir) = testutil::core_bots_apart(
             vec![
+                crate::tasks::checklist::done_turn(),
                 bash(
                     "c1",
                     "echo a > a.txt && git add -A && git commit -qm a && echo wip > wip.txt",

@@ -134,6 +134,7 @@ fn the_gate_picks_the_method() {
 async fn a_warm_review_forks_the_task_and_writes_a_skill_file() {
     let (core, llm, dir) = testutil::core(
         vec![
+            tasks::checklist::done_turn(),
             ScriptedLlm::text("Rotated."),
             learned(),
             ScriptedLlm::text("Reported."),
@@ -176,8 +177,8 @@ async fn a_warm_review_forks_the_task_and_writes_a_skill_file() {
     {
         let seen = llm.seen.lock().unwrap();
         let opts = llm.seen_opts.lock().unwrap();
-        // Request 3 is the review's first: the task's prompt, tools and conversation, one message more.
-        let (task_last, review) = (&seen[2], &seen[3]);
+        // Request 4 is the review's first: the task's prompt, tools and conversation, one message more.
+        let (task_last, review) = (&seen[3], &seen[4]);
         assert_eq!(review.system, task_last.system);
         assert_eq!(review.tools, task_last.tools);
         assert!(!review.tools.iter().any(|d| d.name == "skill_manage"));
@@ -199,12 +200,12 @@ async fn a_warm_review_forks_the_task_and_writes_a_skill_file() {
             "{told}"
         );
         // Same cache key, cache mark and effort as the task's requests.
-        assert_eq!(opts[3].session_id, Some(format!("thread-{}", t.thread_id)));
-        assert_eq!(opts[3].session_id, opts[2].session_id);
-        assert_eq!(opts[3].message_cache, opts[2].message_cache);
-        assert_eq!(opts[3].reasoning, opts[2].reasoning);
+        assert_eq!(opts[4].session_id, Some(format!("thread-{}", t.thread_id)));
+        assert_eq!(opts[4].session_id, opts[3].session_id);
+        assert_eq!(opts[4].message_cache, opts[3].message_cache);
+        assert_eq!(opts[4].reasoning, opts[3].reasoning);
         // `bash` is in the list and refused when called; a file outside the skill directories is refused.
-        let last = texts(&seen[6]);
+        let last = texts(&seen[7]);
         assert!(
             last[last.len() - 3].contains("Not available during the skill review"),
             "{last:?}"
@@ -263,6 +264,7 @@ async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
     let (core, llm, _dir) = testutil::core_bots_apart(
         vec![
             // Turn 1 at 10 % left: no review.
+            tasks::checklist::done_turn(),
             ScriptedLlm::text("Rotated."),
             learned(),
             ScriptedLlm::text("Reported."),
@@ -285,7 +287,7 @@ async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
     let bot = new_bot(&core);
     quota(&core, 0.90);
     let t = new_task(&core, &bot);
-    eventually(|| llm.seen.lock().unwrap().len() == 3).await;
+    eventually(|| llm.seen.lock().unwrap().len() == 4).await;
     // The turn record follows the last request.
     eventually(|| sent_to_review(&core, t.id).len() == 1).await;
     assert_eq!(sent_to_review(&core, t.id), [Some(true)]);
@@ -301,7 +303,7 @@ async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
 
     quota(&core, 0.75);
     tasks::send(&core, t.id, "once more".into()).unwrap();
-    eventually(|| llm.seen.lock().unwrap().len() == 8).await;
+    eventually(|| llm.seen.lock().unwrap().len() == 9).await;
     eventually(|| {
         sent_to_review(&core, t.id).len() == 2 && reviews(&core).iter().any(|r| r.1.is_some())
     })
@@ -310,7 +312,7 @@ async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
     assert_eq!(reviews(&core), [("summary".into(), Some("done".into()))]);
     {
         let seen = llm.seen.lock().unwrap();
-        let review = &seen[6];
+        let review = &seen[7];
         assert!(
             review.system[0]
                 .text
@@ -331,18 +333,18 @@ async fn low_quota_reviews_from_a_summary_and_very_low_quota_not_at_all() {
         ] {
             assert!(facts.contains(part), "{part}: {facts}");
         }
-        let found = texts(&seen[7]).pop().unwrap();
+        let found = texts(&seen[8]).pop().unwrap();
         assert!(
             found.contains("[user]\n") && found.contains("rotate the deploy keys"),
             "{found}"
         );
-        assert_eq!(llm.seen_opts.lock().unwrap()[6].session_id, None);
+        assert_eq!(llm.seen_opts.lock().unwrap()[7].session_id, None);
     }
 
     // Quota is back, so it is the once-per-task rule that stops this one.
     quota(&core, 0.0);
     tasks::send(&core, t.id, "and once more".into()).unwrap();
-    eventually(|| llm.seen.lock().unwrap().len() == 11).await;
+    eventually(|| llm.seen.lock().unwrap().len() == 12).await;
     eventually(|| sent_to_review(&core, t.id).len() == 3).await;
     assert_eq!(
         sent_to_review(&core, t.id),
@@ -525,6 +527,7 @@ impl Llm for ReviewFails {
 async fn a_failing_review_leaves_the_turn_to_end_and_merge() {
     let dir = tempfile::tempdir().unwrap();
     let inner = Arc::new(ScriptedLlm::new(vec![
+        tasks::checklist::done_turn(),
         ScriptedLlm::tool_call(
             "c1",
             "bash",
@@ -678,6 +681,7 @@ async fn a_review_fixes_a_repository_skill_in_the_worktree_and_the_merge_takes_i
     let [read, write, said] = fix_deploy();
     let (core, llm, _dir) = testutil::core(
         vec![
+            tasks::checklist::done_turn(),
             bash("c1", "echo task > README.md && git commit -qam task"),
             ScriptedLlm::text("Edited."),
             learned(),
@@ -711,7 +715,7 @@ async fn a_review_fixes_a_repository_skill_in_the_worktree_and_the_merge_takes_i
             .is_empty()
     );
     let seen = llm.seen.lock().unwrap();
-    let told = texts(&seen[4]).pop().unwrap();
+    let told = texts(&seen[5]).pop().unwrap();
     let line = told
         .lines()
         .find(|l| l.starts_with("- deploy [the repository's] "))
@@ -730,6 +734,7 @@ async fn a_review_leaves_the_repository_skill_alone_when_the_project_says_so() {
     let [read, write, said] = fix_deploy();
     let (core, llm, _dir) = testutil::core(
         vec![
+            tasks::checklist::done_turn(),
             bash("c1", "echo task > README.md && git commit -qam task"),
             ScriptedLlm::text("Edited."),
             learned(),
@@ -752,12 +757,12 @@ async fn a_review_leaves_the_repository_skill_alone_when_the_project_says_so() {
             .contains("Body.")
     );
     let seen = llm.seen.lock().unwrap();
-    let told = texts(&seen[4]);
+    let told = texts(&seen[5]);
     assert!(
         told[told.len() - 1].contains(&format!("{}: Deploying (read only here)", deploy_path())),
         "{told:?}"
     );
-    let last = texts(&seen[6]);
+    let last = texts(&seen[7]);
     assert!(
         last[last.len() - 1].contains("is not in a skill directory"),
         "the tool said why: {last:?}"

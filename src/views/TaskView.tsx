@@ -1,6 +1,6 @@
 // Sub-agent tasks: the always-visible tray (tasks, open reports, open answer forms, dev servers), a bot's task list, and the task screen.
 import { useState } from "react";
-import { api, isTaskActive, type Bot, type LimitWait, type Project, type Task, type TaskStatus } from "../api";
+import { api, isTaskActive, type Bot, type ChecklistItem, type ChecklistStatus, type LimitWait, type Project, type Task, type TaskStatus } from "../api";
 import { Avatar, Icon, providerLabel, useUi } from "../components";
 import { locale, t } from "../i18n";
 import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
@@ -18,6 +18,12 @@ const STATUS_ICON: Record<TaskStatus, string> = {
   done: "check-circle",
   failed: "cross-circle",
   cancelled: "ban",
+};
+const ITEM_ICON: Record<ChecklistStatus, string> = {
+  pending: "circle",
+  in_progress: "play-circle",
+  done: "check-circle",
+  skipped: "minus-circle",
 };
 const RECENT_MS = 10 * 60_000;
 const COLLAPSED_KEY = "taskTrayCollapsed";
@@ -46,6 +52,23 @@ function LimitWaitLine({ wait, now }: { wait: LimitWait; now: number }) {
     <span className="ellipsis attention" title={`${t.task.limitWaitTitle(what, fmtCountdown(wait.until - now))}\n${wait.error}`}>
       <Icon name="pause-circle" /> {(wait.resets_at != null ? t.task.limitWait : t.task.limitRetry)(time)}
     </span>
+  );
+}
+
+/** The sub-agent's checklist: one line per item, its state by icon and weight (in progress bold, finished muted,
+ * skipped struck through). */
+function Checklist({ items }: { items: ChecklistItem[] | null }) {
+  const finished = items?.filter((it) => it.status === "done" || it.status === "skipped").length ?? 0;
+  return (
+    <details className="card instruction" open>
+      <summary className="muted small">{t.task.checklist}{items && items.length > 0 && <>{t.common.sep}{t.task.checklistCount(finished, items.length)}</>}</summary>
+      {!items || items.length === 0 ? <div className="muted small">{t.task.noChecklist}</div> : items.map((it, i) => (
+        <div key={i} className={`row ${it.status === "done" || it.status === "skipped" ? "muted" : ""}`} title={t.task.item[it.status]}>
+          <Icon name={ITEM_ICON[it.status]} />
+          {it.status === "in_progress" ? <b>{it.text}</b> : it.status === "skipped" ? <s>{it.text}</s> : <span>{it.text}</span>}
+        </div>
+      ))}
+    </details>
   );
 }
 
@@ -240,6 +263,7 @@ export function TaskView({ taskId, bots, projects, onOpenBot }: { taskId: number
         <summary className="muted small">{t.task.instruction}</summary>
         <div className="pre">{tk.instruction}</div>
       </details>
+      <Checklist items={tk.checklist} />
       {members.length > 0 && (
         <div className="tabs pad-x team-tabs" role="tablist">
           <button role="tab" aria-selected={tab === "work"} onClick={() => setTab("work")}>{t.team.work}</button>

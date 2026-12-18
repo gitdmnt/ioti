@@ -1,5 +1,5 @@
 //! The `task` group of the orchestrator (actions create, list, get, message, cancel, move, merge, start; tools
-//! `task_<action>`) and the sub-agent's task_progress.
+//! `task_<action>`) and the sub-agent's `task_checklist` group (actions set, update, get).
 //!
 //! Projects are not in the bot's prompt: `project` takes an id or a name the bot looked up with the `project`
 //! group's `list`, or the path of a repository, which is registered on the spot.
@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use super::{ToolGroup, parse};
 use crate::projects::{self, Project};
 use crate::scope::Scope;
+use crate::tasks::checklist::{self, ChecklistItem, ItemStatus};
 use crate::tasks::{self, Task, TaskInput};
 use crate::{bots, roles, worktree};
 use ioti_core::Core;
@@ -43,7 +44,19 @@ pub const ACTIONS: [(&str, &str); 8] = [
     ("task_merge", "Merge a finished task's branch again."),
     ("task_start", "Begin a waiting task made with `after`."),
 ];
-pub const PROGRESS: &str = "task_progress";
+/// The sub-agent's checklist group and its tools (`task_checklist_<action>`) with their lines in its description.
+pub const CHECKLIST: &str = "task_checklist";
+pub const CHECKLIST_ACTIONS: [(&str, &str); 3] = [
+    (
+        "task_checklist_set",
+        "Make the checklist, or rewrite all of it (add, change, reorder or remove items).",
+    ),
+    (
+        "task_checklist_update",
+        "Set one item's status (pending, in_progress, done, skipped) and, optionally, its text.",
+    ),
+    ("task_checklist_get", "The checklist as it is now."),
+];
 
 /// The `task` group of bot `bot_id`, over its own tasks.
 pub fn group(core: &Arc<Core>, bot_id: i64) -> ToolGroup {
@@ -558,48 +571,148 @@ impl Tool for Orchestrate {
     }
 }
 
-pub struct Progress {
+/// The sub-agent's checklist group (`task_checklist`) of task `task_id`.
+pub fn checklist_group(core: &Arc<Core>, task_id: i64) -> ToolGroup {
+    super::group(
+        CHECKLIST,
+        "The checklist of your task: the steps of the work and where each stands, shown live to the user and the \
+         orchestrator. Make it first, keep it current, and finish every item (`done` or `skipped`) before your turn \
+         ends.",
+        &CHECKLIST_ACTIONS,
+        |name| {
+            Arc::new(Checklist {
+                core: core.clone(),
+                task_id,
+                name,
+            })
+        },
+    )
+}
+
+/// One tool of the checklist group (a tool of `CHECKLIST_ACTIONS`).
+pub struct Checklist {
     pub core: Arc<Core>,
     pub task_id: i64,
+    pub name: &'static str,
 }
 
 #[derive(Deserialize)]
-struct ProgressArgs {
-    note: String,
-    percent: Option<i64>,
+struct SetArgs {
+    items: Vec<SetItem>,
 }
 
-fn progress_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "note": { "type": "string", "description": "One short line: what is done, what is next." },
-            "percent": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Estimated completion, when you can tell." }
-        },
-        "required": ["note"]
-    })
+#[derive(Deserialize)]
+struct SetItem {
+    text: String,
+    #[serde(default = "pending")]
+    status: ItemStatus,
 }
 
-impl Tool for Progress {
+fn pending() -> ItemStatus {
+    ItemStatus::Pending
+}
+
+#[derive(Deserialize)]
+struct UpdateArgs {
+    item: usize,
+    status: ItemStatus,
+    #[serde(default)]
+    text: Option<String>,
+}
+
+const STATUS: &str = "pending (not started), in_progress (being worked on), done, or skipped (turned out not to be \
+    needed).";
+
+impl Checklist {
+    fn schema(&self) -> Value {
+        match self.name {
+            "task_checklist_set" => json!({
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "description": "Every item, in order: the steps of the work, each one short line.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "text": { "type": "string", "description": "The step." },
+                                "status": { "type": "string", "enum": ["pending", "in_progress", "done", "skipped"], "description": format!("{STATUS} Default pending.") }
+                            },
+                            "required": ["text"]
+                        }
+                    }
+                },
+                "required": ["items"]
+            }),
+            "task_checklist_update" => json!({
+                "type": "object",
+                "properties": {
+                    "item": { "type": "integer", "minimum": 1, "description": "The item's number (from 1, as listed)." },
+                    "status": { "type": "string", "enum": ["pending", "in_progress", "done", "skipped"], "description": STATUS },
+                    "text": { "type": "string", "description": "New text for the item. Default: unchanged." }
+                },
+                "required": ["item", "status"]
+            }),
+            _ => json!({ "type": "object", "properties": {} }),
+        }
+    }
+
+    fn description(&self) -> &'static str {
+        match self.name {
+            "task_checklist_set" => {
+                "Make the checklist, or rewrite all of it to add, change, reorder or remove items (statuses \
+                 included). Returns the checklist."
+            }
+            "task_checklist_update" => {
+                "Set one item's status (and its text, when given). Returns the checklist."
+            }
+            _ => "The checklist as it is now.",
+        }
+    }
+
+    fn run(&self, args: Value) -> Result<String, ToolOutput> {
+        let failed = |e: anyhow::Error| ToolOutput::error(format!("{} failed: {e:#}", self.name));
+        let items = match self.name {
+            "task_checklist_set" => {
+                let a: SetArgs = parse(self.name, args, &self.schema())?;
+                let items = (a.items.into_iter())
+                    .map(|it| ChecklistItem {
+                        text: it.text,
+                        status: it.status,
+                    })
+                    .collect();
+                checklist::set(&self.core, self.task_id, items).map_err(failed)?
+            }
+            "task_checklist_update" => {
+                let a: UpdateArgs = parse(self.name, args, &self.schema())?;
+                checklist::update(
+                    &self.core,
+                    self.task_id,
+                    a.item,
+                    a.status,
+                    a.text.as_deref(),
+                )
+                .map_err(failed)?
+            }
+            _ => match checklist::get(&self.core, self.task_id).map_err(failed)? {
+                Some(items) => items,
+                None => return Ok("There is no checklist yet: make one with action `set`.".into()),
+            },
+        };
+        Ok(checklist::render(&items))
+    }
+}
+
+impl Tool for Checklist {
     fn def(&self) -> ToolDef {
         ToolDef {
-            name: PROGRESS.into(),
-            description:
-                "Report progress on your task to the user and the orchestrator (shown live).".into(),
-            parameters: progress_schema(),
+            name: self.name.into(),
+            description: self.description().into(),
+            parameters: self.schema(),
         }
     }
 
     fn call<'a>(&'a self, args: Value, _cx: &'a ToolCx) -> BoxFuture<'a, ToolOutput> {
-        Box::pin(async move {
-            let a: ProgressArgs = match parse(PROGRESS, args, &progress_schema()) {
-                Ok(a) => a,
-                Err(e) => return e,
-            };
-            match tasks::progress(&self.core, self.task_id, &a.note, a.percent) {
-                Ok(()) => ToolOutput::text("Progress recorded."),
-                Err(e) => ToolOutput::error(format!("task_progress failed: {e:#}")),
-            }
-        })
+        Box::pin(async move { self.run(args).map_or_else(|e| e, ToolOutput::text) })
     }
 }
