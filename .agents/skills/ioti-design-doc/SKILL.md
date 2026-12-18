@@ -11,7 +11,7 @@ description: "IOTI (my-harness) の機能の設計だけを頼まれ、既存コ
 1. 先に `japanese-tech-writing` を読む。文書はその規範で書く（一文一行、中黒とダッシュを使わない、初出の用語は太字）。
 2. 頼んだ側の方針を記憶で確かめる（`memory_search` でタスク番号や主題を引く）。ユーザーが決めた方針は文書の冒頭の「決まっている方針」の節に書き写し、問い直さない。
 3. 読み取りで調べる。
-   - IOTI: core は `~/programs/ioti-core` の `core/src`、`router/src`、`platform/src`、`discord/src`（作業ディレクトリの外なので `bash` の `sed`、`grep` で読む）。my-harness が固定している版は、ルートの `Cargo.toml` の `rev` で確かめる。アプリ側は worktree の `src-tauri/src`。呼び出し元は `grep` で探す（例: `tasks.rs` の `run_turn`、`agent.rs` の `LoopParams`）。
+   - IOTI: core は `~/programs/ioti-core` の `core/src`、`router/src`、`platform/src`、`discord/src`（作業ディレクトリの外なので `bash` の `sed`、`grep` で読む）。my-harness が固定している版は、ルートの `Cargo.toml` の `rev` で確かめる。その版そのものは `~/.cargo/git/checkouts/ioti-core-*/<rev の先頭 7 文字>/` にあり、手元の `ioti-core` が先へ進んでいても固定版を読める。依存 crate の挙動（reqwest の既定など）は `~/.cargo/registry/src/*/<crate>-<版>/` のソースで確かめ、版は `Cargo.lock` で引く。アプリ側は worktree の `src-tauri/src`。呼び出し元は `grep` で探す（例: `tasks.rs` の `run_turn`、`agent.rs` の `LoopParams`）。
    - omp: `~/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/src`（TS のソース。CHANGELOG.md と `config/settings.ts` の移行のコメントに、消えた機能とその経緯が残っている）。作業ディレクトリの外にあるので、`read` ではなく `bash` の `sed`、`grep` で読む。
    - 本番の harness.db、ログ、プロセスは、読み取りでも先にユーザーの許可が要る（USER.md）。許可がなければ読まず、文書に「実データは読んでいない」と書く。
 4. 実現できるかが怪しい点は、小さな試行で確かめてよい（例: `sandbox-exec -f` のプロファイル）。`mktemp -d` の中で行い、終わったらすぐ消す。設定の変更と reload はしない。
