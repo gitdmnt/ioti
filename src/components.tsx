@@ -282,6 +282,43 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   );
 }
 
+// ---------- context menu ----------
+export interface MenuItem { label: string; icon: string; onSelect: () => void }
+
+/** A right-click menu at `x`, `y` (window coordinates), kept inside the window. A pick, Esc, a press outside,
+ *  a scroll or leaving the window closes it. */
+export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<CSSProperties>({ left: x, top: y, visibility: "hidden" });
+  useLayoutEffect(() => {
+    const r = ref.current!.getBoundingClientRect();
+    setPos({ left: Math.max(4, Math.min(x, window.innerWidth - r.width - 4)), top: Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) });
+    ref.current!.querySelector("button")?.focus();
+    const outside = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", key);
+    window.addEventListener("blur", onClose);
+    window.addEventListener("resize", onClose);
+    window.addEventListener("scroll", onClose, true);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", key);
+      window.removeEventListener("blur", onClose);
+      window.removeEventListener("resize", onClose);
+      window.removeEventListener("scroll", onClose, true);
+    };
+  }, [x, y]); // eslint-disable-line react-hooks/exhaustive-deps
+  return createPortal(
+    <div ref={ref} className="picker-pop context-menu" role="menu" style={pos} onContextMenu={(e) => e.preventDefault()}>
+      {items.map((it) => (
+        <button key={it.label} type="button" role="menuitem" className="ghost" onClick={() => { onClose(); it.onSelect(); }}><Icon name={it.icon} /> {it.label}</button>
+      ))}
+    </div>,
+    document.body,
+  );
+}
+
 // ---------- model picker ----------
 const modelMeta = (m: ModelInfo) =>
   t.picker.meta(fmtNum(m.context_window), formatCostSum([m.cost.input]), formatCostSum([m.cost.output]), formatCostSum([m.cost.cache_read]));

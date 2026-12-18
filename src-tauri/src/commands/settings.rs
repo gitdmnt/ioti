@@ -57,7 +57,12 @@ const KEYS: &[&str] = &[
     // UI language ("ja", "en" or "system"; unset = system), read by the webview (src/i18n) and by
     // crate::i18n (notifications, Discord, the tray menu)
     "ui_language",
+    // Bot ids left out of the sidebar (list of integers, unset = none); display only, read by the webview
+    // (src/hiddenBots.ts)
+    HIDDEN_BOTS_KEY,
 ];
+
+const HIDDEN_BOTS_KEY: &str = "hidden_bots";
 
 fn check(key: &str) -> anyhow::Result<()> {
     anyhow::ensure!(KEYS.contains(&key), "unknown setting {key:?}");
@@ -66,6 +71,11 @@ fn check(key: &str) -> anyhow::Result<()> {
 
 /// Rejects values the core would silently ignore (it falls back to the host when `sandbox` does not parse).
 fn validate(key: &str, value: &Value) -> anyhow::Result<()> {
+    if key == HIDDEN_BOTS_KEY {
+        serde_json::from_value::<Vec<i64>>(value.clone())
+            .map_err(|e| anyhow::anyhow!("hidden bots must be a list of bot ids: {e}"))?;
+        return Ok(());
+    }
     if key == crate::build_env::LIMITS_KEY {
         let limits: Vec<crate::shim::CommandLimit> = serde_json::from_value(value.clone())
             .map_err(|e| {
@@ -186,6 +196,17 @@ mod tests {
         assert!(!ok(json!({"pids": 0})));
         assert!(!ok(json!({"image": " "})));
         assert!(!ok(json!("podman")));
+    }
+
+    #[test]
+    fn hidden_bots_are_validated() {
+        use serde_json::json;
+        let ok = |v| super::validate(super::HIDDEN_BOTS_KEY, &v).is_ok();
+        assert!(ok(json!([])));
+        assert!(ok(json!([3, 1])));
+        assert!(!ok(json!(["3"])));
+        assert!(!ok(json!(3)));
+        assert!(!ok(json!(null)));
     }
 
     #[test]

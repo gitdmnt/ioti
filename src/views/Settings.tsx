@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { api, type Model, type NotificationKind } from "../api";
-import { FontPicker, Icon, ModelPicker, Table, useUi } from "../components";
+import { api, type Bot, type Model, type NotificationKind } from "../api";
+import { Avatar, FontPicker, Icon, ModelPicker, Table, useUi } from "../components";
 import { LANG_KEY, LANGS, langPref, setLangPref, t, type LangPref } from "../i18n";
 import { clearFocusLog, focusLogEnabled, focusLogText, onFocusLog, readFocusLog } from "../focuslog";
 import { appearance, attempt, fmtTime, fmtUsd, setAppearance, setThemePref, setWallpaperFile, themePref, useAsync, type ThemePref } from "../util";
@@ -27,8 +27,9 @@ const TAB_ICON: Record<(typeof TABS)[number], string> = {
 };
 type Tab = (typeof TABS)[number];
 
-/** `onProjectsChanged`: a project was added, edited or deleted here (the shell's project list reloads). */
-export function SettingsView({ onProjectsChanged }: { onProjectsChanged?: () => void }) {
+/** `onProjectsChanged`: a project was added, edited or deleted here (the shell's project list reloads).
+ *  `hiddenBots`: the ids left out of the sidebar, which `onUnhideBot` puts back. */
+export function SettingsView({ onProjectsChanged, bots, hiddenBots, onUnhideBot }: { onProjectsChanged?: () => void; bots: Bot[]; hiddenBots: number[]; onUnhideBot: (id: number) => void }) {
   const [tab, setTab] = useState<Tab>("providers");
   return (
     <div className="settings-view">
@@ -46,7 +47,7 @@ export function SettingsView({ onProjectsChanged }: { onProjectsChanged?: () => 
         {tab === "skills" && <SkillsSettings />}
         {tab === "budgets & tasks" && <BudgetsTasks />}
         {tab === "telemetry" && <Telemetry />}
-        {tab === "appearance" && <Appearance />}
+        {tab === "appearance" && <Appearance hiddenBots={bots.filter((b) => hiddenBots.includes(b.id))} onUnhideBot={onUnhideBot} />}
         {tab === "about" && <About />}
       </div>
     </div>
@@ -544,7 +545,7 @@ function TextSize({ value, onChange }: { value: number; onChange: (v: number) =>
 
 const HUES = [240, 200, 160, 110, 45, 5, 320, 280];
 const ACCENTS = [80, 45, 20, 350, 150, 190];
-function Appearance() {
+function Appearance({ hiddenBots, onUnhideBot }: { hiddenBots: Bot[]; onUnhideBot: (id: number) => void }) {
   const [theme, setTheme] = useState<ThemePref>(themePref);
   const [language, setLanguage] = useState<LangPref>(langPref);
   const [look, setLook] = useState<Look>(appearance);
@@ -624,6 +625,18 @@ function Appearance() {
           ))}
         </div>
         <p className="muted small">{t.settings.languageHint}</p>
+      </div>
+      <div className="card form">
+        <h4>{t.settings.hiddenBots}</h4>
+        {hiddenBots.length === 0 && <div className="muted small">{t.settings.noHiddenBots}</div>}
+        {hiddenBots.map((b) => (
+          <div key={b.id} className="row provider-row">
+            <Avatar avatar={b.avatar} name={b.name} size={24} />
+            <b className="grow">{b.name}</b>
+            <button onClick={() => onUnhideBot(b.id)}><Icon name="eye" /> {t.settings.unhideBot}</button>
+          </div>
+        ))}
+        <p className="muted small">{t.settings.hiddenBotsHint}</p>
       </div>
     </>
   );

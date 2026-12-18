@@ -539,6 +539,9 @@ select[multiple] { min-height: 92px; padding: var(--s1); }
 .picker-line { display: flex; align-items: center; gap: var(--s1); min-width: 0; }
 .picker-line > b { flex: 1; }
 .picker-line .tag { flex-shrink: 0; }
+/* the right-click menu: the picker's floating panel with plain rows */
+.context-menu { min-width: 160px; }
+.context-menu > button { justify-content: flex-start; color: var(--fg); font-weight: var(--w-body); }
 
 /* ---------- usage limits ---------- */
 .limit-group { padding: var(--s2) 0; box-shadow: 0 1px 0 var(--hair); display: flex; flex-direction: column; gap: var(--s1); }

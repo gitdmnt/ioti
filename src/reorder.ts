@@ -6,12 +6,9 @@ export function moveBefore(ids: number[], id: number, target: number, after = fa
   return rest;
 }
 
-/** `ids` with `id` moved one step up (-1) or down (1); unchanged at the ends. */
-export function moveStep(ids: number[], id: number, dir: -1 | 1): number[] {
-  const i = ids.indexOf(id);
-  const j = i + dir;
-  if (i < 0 || j < 0 || j >= ids.length) return ids;
-  const out = ids.slice();
-  [out[i], out[j]] = [out[j], out[i]];
-  return out;
+/** `ids` with `id` moved one step up (-1) or down (1) past its neighbour in `shown` (the ids on screen, by
+ *  default all), so ids not shown keep their place; unchanged at the ends. */
+export function moveStep(ids: number[], id: number, dir: -1 | 1, shown = ids): number[] {
+  const next = shown[shown.indexOf(id) + dir];
+  return shown.includes(id) && next != null ? moveBefore(ids, id, next, dir === 1) : ids;
 }

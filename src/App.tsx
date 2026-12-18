@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, onNavigate, type Bot } from "./api";
-import { Avatar, AlertsBar, ErrorBanner, Icon, LoginDialog, Modal, QuotaMeters, UiProvider } from "./components";
+import { Avatar, AlertsBar, ContextMenu, ErrorBanner, Icon, LoginDialog, Modal, QuotaMeters, UiProvider, useUi } from "./components";
+import { afterHide, HIDDEN_BOTS_KEY } from "./hiddenBots";
 import { moveBefore, moveStep } from "./reorder";
 import { useAsync, useCoreEvent } from "./util";
 import { BotView, BotEditor, type BotTab } from "./views/BotView";
@@ -26,6 +27,26 @@ function Shell() {
   const [newBot, setNewBot] = useState(false);
   const bots = useAsync(api.botsList, []);
   const projects = useAsync(api.projectsList, []);
+  const ui = useUi();
+  // Bots left out of the sidebar (they keep working); null until the setting is read, so they never flash in.
+  const [hidden, setHidden] = useState<number[] | null>(null);
+  useEffect(() => void api.settingsGet<number[]>(HIDDEN_BOTS_KEY).then((v) => setHidden(v ?? []), () => setHidden([])), []);
+  const saveHidden = (ids: number[]) => {
+    setHidden(ids);
+    api.settingsSet(HIDDEN_BOTS_KEY, ids).catch((e) => {
+      ui.error(String(e));
+      api.settingsGet<number[]>(HIDDEN_BOTS_KEY).then((v) => setHidden(v ?? []), () => {});
+    });
+  };
+  const shown = hidden ? (bots.data ?? []).filter((b) => !hidden.includes(b.id)) : [];
+  const [menu, setMenu] = useState<{ id: number; x: number; y: number } | null>(null);
+  const hide = (id: number) => {
+    saveHidden([...(hidden ?? []), id]);
+    if (route.view !== "bot" || route.botId !== id) return;
+    const next = afterHide(shown.map((b) => b.id), id);
+    if (next == null) setRoute({ view: "home" });
+    else setRoute({ view: "bot", botId: next });
+  };
 
   useCoreEvent((e) => {
     if (e.type === "bot_changed") bots.reload();
@@ -64,7 +85,7 @@ function Shell() {
   return (
     <div className="app">
       <nav className="sidebar">
-        {bots.data?.map((b) => (
+        {shown.map((b) => (
           <div
             key={b.id}
             tabIndex={0}
@@ -77,7 +98,7 @@ function Shell() {
               if (e.key === "Enter") setRoute({ view: "bot", botId: b.id });
               else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
                 e.preventDefault();
-                saveOrder(moveStep((bots.data ?? []).map((x) => x.id), b.id, e.key === "ArrowUp" ? -1 : 1));
+                saveOrder(moveStep((bots.data ?? []).map((x) => x.id), b.id, e.key === "ArrowUp" ? -1 : 1, shown.map((x) => x.id)));
               }
             }}
             onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(b.id)); setDrag(b.id); }}
@@ -94,6 +115,12 @@ function Shell() {
               endDrag();
             }}
             onDragEnd={endDrag}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              // The context-menu key gives no pointer position: open the menu at the row.
+              const r = e.currentTarget.getBoundingClientRect();
+              setMenu(e.clientX || e.clientY ? { id: b.id, x: e.clientX, y: e.clientY } : { id: b.id, x: r.left + r.width / 2, y: r.bottom });
+            }}
           >
             <Avatar avatar={b.avatar} name={b.name} status={b.status} unread={b.unread} size={32} />
             <div className="nav-text">
@@ -102,6 +129,7 @@ function Shell() {
             </div>
           </div>
         ))}
+        {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[{ label: t.app.hideBot, icon: "eye-crossed", onSelect: () => hide(menu.id) }]} />}
         <button className="ghost add" aria-label={t.app.newBot} title={t.app.newBot} onClick={() => setNewBot(true)}><Icon name="plus" /></button>
         {bots.error && <div className="error small">{bots.error}</div>}
         <div className="spacer" />
@@ -121,7 +149,7 @@ function Shell() {
         {route.view === "task" && <TaskView key={route.taskId} taskId={route.taskId} bots={bots.data ?? []} projects={projects.data ?? []} onOpenBot={openBotChat} />}
         {route.view === "forget" && <ForgetView bots={bots.data ?? []} initialBotId={route.botId} />}
         {route.view === "stats" && <StatsView key={route.tab ?? ""} initialTab={route.tab} bots={bots.data ?? []} projects={projects.data ?? []} onOpen={(kind, id) => kind === "task" ? setRoute({ view: "task", taskId: id }) : openBotChat(id)} />}
-        {route.view === "settings" && <SettingsView onProjectsChanged={projects.reload} />}
+        {route.view === "settings" && <SettingsView onProjectsChanged={projects.reload} bots={bots.data ?? []} hiddenBots={hidden ?? []} onUnhideBot={(id) => saveHidden((hidden ?? []).filter((x) => x !== id))} />}
       </main></div>
       <TaskTray bots={bots.data ?? []} openTaskId={route.view === "task" ? route.taskId : null} onOpen={(taskId) => setRoute({ view: "task", taskId })} onOpenBot={openBotChat} />
       {newBot && (
