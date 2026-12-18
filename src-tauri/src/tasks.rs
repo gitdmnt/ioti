@@ -670,6 +670,24 @@ pub fn get(core: &Core, id: i64) -> anyhow::Result<Task> {
     })
 }
 
+/// The task whose conversation `thread_id` is: its own, or one of its team's.
+pub(crate) fn of_thread(core: &Core, thread_id: i64) -> Option<Task> {
+    let id: i64 = core
+        .db
+        .with(|c| {
+            Ok(c.query_row(
+                "SELECT id FROM tasks WHERE thread_id = ?1
+                 UNION ALL SELECT task_id FROM task_team WHERE thread_id = ?1 LIMIT 1",
+                [thread_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+        })
+        .ok()
+        .flatten()?;
+    get(core, id).ok()
+}
+
 /// include_finished=false: waiting/queued/thinking/working only. true: all, active first then newest, max 200.
 pub fn list(core: &Core, bot_id: Option<i64>, include_finished: bool) -> anyhow::Result<Vec<Task>> {
     core.db.with(|c| {

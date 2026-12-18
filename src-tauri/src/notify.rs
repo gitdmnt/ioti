@@ -32,8 +32,8 @@ pub(crate) async fn send_once(core: &Core, n: Notification, key: String) -> anyh
     deliver(core, &n, kind_str(n.kind), &channels, Some(key)).await
 }
 
-/// Recomputes what waits on the user (open answer forms: every open report has one, plus `ask_user`'s; unread
-/// bot replies) and emits CoreEvent::Badge.
+/// Recomputes what waits on the user (open answer forms: every open report has one, plus `ask_user`'s; MCP
+/// approvals; unread bot replies) and emits CoreEvent::Badge.
 pub fn refresh_badge(core: &Core) -> anyhow::Result<()> {
     let count: i64 = core.db.with(|c| {
         Ok(c.query_row(
@@ -44,7 +44,7 @@ pub fn refresh_badge(core: &Core) -> anyhow::Result<()> {
         )?)
     })?;
     core.emit(CoreEvent::Badge {
-        count: count as u32,
+        count: count as u32 + crate::mcp_input::open_count(core) as u32,
     });
     Ok(())
 }

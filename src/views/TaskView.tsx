@@ -5,7 +5,7 @@ import { Avatar, Icon, providerLabel, useUi } from "../components";
 import { locale, t } from "../i18n";
 import { attempt, fmtCountdown, useAsync, useCoreEvent, useNow } from "../util";
 import { DevServerPanel, useDevServers } from "./DevServers";
-import { FormPanel, lastFormDone, useOpenFormRequest, useOpenForms } from "./Forms";
+import { FormPanel, lastFormDone, useApprovals, useOpenFormRequest, useOpenForms } from "./Forms";
 import { QueueRows, useOpenEntries } from "./Queue";
 import { TeamList } from "./Team";
 import { Composer, ThreadLog } from "./Transcript";
@@ -146,6 +146,7 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
   const tasks = useTasks(null);
   const entries = useOpenEntries(bots);
   const forms = useOpenForms(bots, showForm);
+  const approvals = useApprovals(() => show("forms"));
   useOpenFormRequest(showForm);
   const servers = useDevServers();
   const now = useNow();
@@ -155,7 +156,7 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
   const count: Record<TrayTab, number> = {
     tasks: shown.filter((tk) => isTaskActive(tk.status)).length,
     queue: entries.length,
-    forms: forms.length,
+    forms: forms.length + approvals.length,
     servers: (servers.data ?? []).filter((s) => s.status === "running").length,
   };
   const label: Record<TrayTab, string> = { tasks: t.task.tasks, queue: t.queue.waiting, forms: t.forms.title, servers: t.devServers.title };
@@ -179,7 +180,7 @@ export function TaskTray({ bots, openTaskId, onOpen, onOpenBot }: { bots: Bot[];
               {servers.data && <DevServerPanel servers={servers.data} bots={bots} />}
             </>
           )}
-          {tab === "forms" && <FormPanel forms={forms} focus={focus} onOpenTask={onOpen} onOpenBot={onOpenBot} onClosed={(id) => lastFormDone(forms.map(({ form }) => form.id), id) && show("queue")} />}
+          {tab === "forms" && <FormPanel forms={forms} approvals={approvals} bots={bots} focus={focus} onOpenTask={onOpen} onOpenBot={onOpenBot} onClosed={(id) => approvals.length === 0 && lastFormDone(forms.map(({ form }) => form.id), id) && show("queue")} />}
         </div>
       )}
       <div className="activity-bar" role="tablist" aria-orientation="vertical">

@@ -585,6 +585,18 @@ export const en = {
   },
   forms: {
     title: "Answer forms",
+    mcp: {
+      task: (id: number, title: string) => `Task #${id} "${title}"`,
+      bot: (bot: string) => `${bot}'s chat`,
+      args: "Arguments",
+      yes: "Yes",
+      submit: "Send",
+      submitHint: "Answer the server and let the tool call go on",
+      decline: "Decline",
+      declineHint: "Tell the server you turned the request down",
+      cancel: "Dismiss",
+      cancelHint: "Tell the server you closed it without choosing",
+    },
     none: "No form awaits your answer.",
     openForm: (n: number) => `Open the answer form (${n} question${n === 1 ? "" : "s"})`,
     readCard: (bot: string) => `Read the explanation in ${bot}'s chat`,

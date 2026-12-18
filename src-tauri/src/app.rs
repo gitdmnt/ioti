@@ -41,6 +41,7 @@ pub(crate) fn register(core: &Arc<Core>) {
     core.set_hooks(app).expect("a new Core");
     handle_events(core);
     forms::post_in_chat(core);
+    crate::mcp_input::register(core);
     // The directories whose images the transcript and Discord replies may read.
     for dir in ["tool-outputs", "bots"] {
         core.add_image_root(core.data_dir.join(dir));

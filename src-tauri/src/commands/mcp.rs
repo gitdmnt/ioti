@@ -502,3 +502,26 @@ mod tests {
         assert!(mcp_config::sign_in_status(&core, "mail").unwrap().is_some());
     }
 }
+
+/// The approvals MCP servers wait for in the middle of a tool call (`crate::mcp_input`): the form panel.
+#[tauri::command]
+pub fn mcp_approvals(state: State<'_, AppState>) -> Vec<crate::mcp_input::Approval> {
+    crate::mcp_input::list(&state.core)
+}
+
+/// The user's answer to an approval (`accept` with the filled fields keyed by elicitation, `decline`,
+/// `cancel`); the core sends the call again with it. Only the app answers: no bot tool reaches it.
+#[tauri::command]
+pub fn mcp_approval_answer(
+    state: State<'_, AppState>,
+    id: u64,
+    action: String,
+    content: serde_json::Map<String, serde_json::Value>,
+) -> Res<()> {
+    Ok(crate::mcp_input::answer(
+        &state.core,
+        id,
+        &action,
+        &content,
+    )?)
+}

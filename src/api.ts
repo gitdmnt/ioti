@@ -95,6 +95,7 @@ export type CoreEvent =
   | { type: "discord_changed"; bot_id: number }
   | { type: "queue_changed"; bot_id: number }
   | { type: "dev_servers_changed"; project_id: number }
+  | { type: "mcp_input_changed" }
   | { type: "schedule_changed"; schedule_id: number; thread_id: number };
 
 export type LoginUiEvent =
@@ -225,6 +226,15 @@ export function formClosedWhy(form: Pick<UserForm, "status" | "via">): FormClose
   if (form.status !== "answered") return "withdrawn";
   return form.via === "discord" ? "discord" : "answered";
 }
+
+/** An approval an MCP server waits for in the middle of a tool call (`mcp_input.rs`): one form elicitation per
+ * request, each with the server's message and the fields it asks for (`requestedSchema`). */
+export interface McpElicitation { key: string; message: string; schema: unknown }
+export interface McpApproval {
+  id: number; bot_id: number | null; task_id: number | null; task_title: string | null; server: string; tool: string;
+  arguments: unknown; elicitations: McpElicitation[]; created_at: number;
+}
+export type McpAction = "accept" | "decline" | "cancel";
 
 /** A bot's `model_roles`: role name → model and reasoning effort. */
 /** Least to most intensive; a model serves a subset (the router steps an unserved one down). */
@@ -471,6 +481,10 @@ export const api = {
   formGet: (id: number) => invoke<UserForm>("form_get", { id }),
   /** Open forms of the bot (null = every bot), oldest first: the form panel. */
   formsList: (botId: number | null) => invoke<UserForm[]>("forms_list", { botId }),
+  /** The approvals MCP servers wait for, oldest first: the top of the form panel. */
+  mcpApprovals: () => invoke<McpApproval[]>("mcp_approvals"),
+  /** The user's answer; `content` is keyed by elicitation (only `accept` sends it). */
+  mcpApprovalAnswer: (id: number, action: McpAction, content: Record<string, Record<string, unknown>>) => invoke<void>("mcp_approval_answer", { id, action, content }),
   /** 「破棄」 on a quick form: closes it unanswered; the bot is not told. */
   formDismiss: (id: number) => invoke<UserForm>("form_dismiss", { id }),
 

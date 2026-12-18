@@ -2,11 +2,13 @@
 // harness note is: who it is from and the author's explanation, with a button that opens its form in the form
 // panel of the task tray. The panel holds every open form: a report's (its answer goes on by itself, to the
 // task or to the bot) and a bot's quick form of `ask_user` (questions only; the answer goes to the bot).
-// 「質問を送る」 asks the bot in the user's own words. A closed card keeps its explanation folded and says what
+// Above them, the approvals MCP servers wait for in the middle of a tool call (`mcp_input.rs`): only the user
+// answers them here, and the call goes on. 「質問を送る」 asks the bot in the user's own words. A closed card keeps its explanation folded and says what
 // became of it. A task's completion report (no decisions, no form) stays open with its whole report.
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { api, cardText, type Bot, type FormAnswer, type QueueBody, type QueueEntry, type UserForm } from "../api";
+import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { api, cardText, type Bot, type FormAnswer, type McpAction, type McpApproval, type QueueBody, type QueueEntry, type UserForm } from "../api";
 import { cardClosed, enterAction, focusRequests, unanswered, type Draft } from "../forms";
+import { contentOf, fieldsOf, initialDraft, missing, type Field, type FieldDraft, type FieldValue } from "../mcpApproval";
 import { Avatar, Icon, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, errText, fmtCountdown, fmtTime, useAsync, useCoreEvent, useNow } from "../util";
@@ -135,12 +137,13 @@ export function lastFormDone(openIds: number[], doneId: number): boolean {
 
 /** The form panel of the task tray: every open form, oldest first. `focus` scrolls one into view. `onClosed(id)` fires
  * after the user submitted or closed a form here, not when it closed elsewhere (Discord, a report resolved). */
-export function FormPanel({ forms, focus, onOpenTask, onOpenBot, onClosed }: { forms: ReturnType<typeof useOpenForms>; focus: { id: number; n: number } | null; onOpenTask: (taskId: number) => void; onOpenBot: (botId: number) => void; onClosed: (formId: number) => void }) {
+export function FormPanel({ forms, approvals, bots, focus, onOpenTask, onOpenBot, onClosed }: { forms: ReturnType<typeof useOpenForms>; approvals: McpApproval[]; bots: Bot[]; focus: { id: number; n: number } | null; onOpenTask: (taskId: number) => void; onOpenBot: (botId: number) => void; onClosed: (formId: number) => void }) {
   const now = useNow(30_000);
   return (
     <>
+      {approvals.map((a) => <PanelApproval key={`mcp-${a.id}`} approval={a} bot={bots.find((b) => b.id === a.bot_id)} now={now} onOpenTask={onOpenTask} onOpenBot={onOpenBot} />)}
       {forms.map(({ form, bot }) => <PanelForm key={form.id} form={form} bot={bot} now={now} focused={focus?.id === form.id ? focus.n : 0} onOpenTask={onOpenTask} onOpenBot={onOpenBot} onClosed={() => onClosed(form.id)} />)}
-      {forms.length === 0 && <div className="muted small pad">{t.forms.none}</div>}
+      {forms.length === 0 && approvals.length === 0 && <div className="muted small pad">{t.forms.none}</div>}
     </>
   );
 }
@@ -309,5 +312,130 @@ function FormBody({ form, botName, onDismiss, onSent }: { form: UserForm; botNam
         <button type="submit" className="primary small" title={t.forms.submitHint} disabled={busy || left.length > 0}><Icon name="paper-plane" /> {t.forms.submit}</button>
       </footer>
     </form>
+  );
+}
+
+/** The approvals MCP servers wait for, oldest first, live. `onNew` fires when one opens. */
+export function useApprovals(onNew: () => void) {
+  const list = useAsync(() => api.mcpApprovals(), []);
+  const seen = useRef<Set<number> | null>(null);
+  const cb = useRef(onNew);
+  cb.current = onNew;
+  useCoreEvent((e) => e.type === "mcp_input_changed" && list.reload());
+  useEffect(() => {
+    if (!list.data) return;
+    const was = seen.current;
+    seen.current = new Set(list.data.map((a) => a.id));
+    if (was && list.data.some((a) => !was.has(a.id))) cb.current();
+  }, [list.data]);
+  return list.data ?? [];
+}
+
+// ponytail: like the forms' drafts, in memory.
+const approvalDrafts = new Map<number, Record<string, FieldDraft>>();
+
+/** One approval in the panel: the server and tool, whose call it is, the arguments, then each request's message
+ * and fields. Sending accepts with what was filled in; 拒否 and 取消 tell the server without content. */
+function PanelApproval({ approval: a, bot, now, onOpenTask, onOpenBot }: { approval: McpApproval; bot: Bot | undefined; now: number; onOpenTask: (taskId: number) => void; onOpenBot: (botId: number) => void }) {
+  const ui = useUi();
+  const m = t.forms.mcp;
+  const fields = a.elicitations.map((e) => fieldsOf(e.schema));
+  const [draft, setDraftState] = useState<Record<string, FieldDraft>>(
+    () => approvalDrafts.get(a.id) ?? Object.fromEntries(a.elicitations.map((e) => [e.key, initialDraft(e.schema)])),
+  );
+  const [busy, setBusy] = useState(false);
+  const set = (key: string, name: string, v: FieldValue) => {
+    const d = { ...draft, [key]: { ...draft[key], [name]: v } };
+    approvalDrafts.set(a.id, d);
+    setDraftState(d);
+  };
+  const left = a.elicitations.flatMap((e, i) => missing(fields[i], draft[e.key] ?? {}));
+  const send = async (action: McpAction) => {
+    if (busy || (action === "accept" && left.length > 0)) return;
+    const content = action === "accept" ? Object.fromEntries(a.elicitations.map((e, i) => [e.key, contentOf(fields[i], draft[e.key] ?? {})])) : {};
+    setBusy(true);
+    const ok = await attempt(() => api.mcpApprovalAnswer(a.id, action, content), ui.error);
+    setBusy(false);
+    if (ok) approvalDrafts.delete(a.id);
+  };
+  const submit = (ev: FormEvent) => {
+    ev.preventDefault();
+    send("accept");
+  };
+  // As in the answer forms, only the button or Ctrl/Cmd+Enter sends.
+  const onKeyDown = (ev: KeyboardEvent<HTMLFormElement>) => {
+    if (!(ev.target instanceof HTMLInputElement)) return;
+    const act = enterAction({ key: ev.key, metaKey: ev.metaKey, ctrlKey: ev.ctrlKey, isComposing: ev.nativeEvent.isComposing, keyCode: ev.keyCode });
+    if (act === "none") return;
+    ev.preventDefault();
+    if (act === "submit") send("accept");
+  };
+  return (
+    <section className="panel-form">
+      <header className="row task-line">
+        {bot ? <Avatar avatar={bot.avatar} name={bot.name} size={22} /> : <Icon name="plug-connection" />}
+        <b className="ellipsis grow">{a.server} / {a.tool}</b>
+        <span className="muted small nowrap">{fmtCountdown(now - a.created_at, true)}</span>
+      </header>
+      {a.task_id != null
+        ? <a className="link small" onClick={() => onOpenTask(a.task_id!)}>{m.task(a.task_id, a.task_title ?? "")}</a>
+        : bot && <a className="link small" onClick={() => onOpenBot(bot.id)}>{m.bot(bot.name)}</a>}
+      <details className="block" open>
+        <summary>{m.args}</summary>
+        <pre className="tool-args">{JSON.stringify(a.arguments, null, 2)}</pre>
+      </details>
+      <form className="form-card" onSubmit={submit} onKeyDown={onKeyDown}>
+        {a.elicitations.map((e, i) => (
+          <Fragment key={e.key}>
+            {e.message && <p className="approval-message">{e.message}</p>}
+            {fields[i].map((f) => <ApprovalField key={f.name} field={f} value={draft[e.key]?.[f.name]} onChange={(v) => set(e.key, f.name, v)} />)}
+          </Fragment>
+        ))}
+        <footer className="row">
+          <button type="button" className="ghost small" title={m.cancelHint} disabled={busy} onClick={() => send("cancel")}><Icon name="cross-circle" /> {m.cancel}</button>
+          <span className="spacer" />
+          <button type="button" className="ghost small" title={m.declineHint} disabled={busy} onClick={() => send("decline")}><Icon name="ban" /> {m.decline}</button>
+        </footer>
+        <footer className="row">
+          <span className="spacer" />
+          {left.length > 0 && <span className="muted small">{t.forms.left(left.length)}</span>}
+          <button type="submit" className="primary small" title={m.submitHint} disabled={busy || left.length > 0}><Icon name="paper-plane" /> {m.submit}</button>
+        </footer>
+      </form>
+    </section>
+  );
+}
+
+/** One field of a request's schema: options (one, or several) for a choice, a box for yes or no, else text. */
+function ApprovalField({ field: f, value, onChange }: { field: Field; value: FieldValue | undefined; onChange: (v: FieldValue) => void }) {
+  const isLeft = missing([f], value === undefined ? {} : { [f.name]: value }).length > 0;
+  const picked = Array.isArray(value) ? value : [];
+  return (
+    <fieldset aria-invalid={isLeft}>
+      <legend>
+        {f.label}
+        {isLeft && <span className="unanswered muted">{t.forms.unanswered}</span>}
+      </legend>
+      {f.description && <small className="muted" title={f.description}>{f.description}</small>}
+      {f.options.map((o) => {
+        const checked = f.kind === "multi" ? picked.includes(o.value) : value === o.value;
+        const next = f.kind === "multi" ? (checked ? picked.filter((x) => x !== o.value) : [...picked, o.value]) : o.value;
+        return (
+          <label key={o.value} className="option">
+            <input type={f.kind === "multi" ? "checkbox" : "radio"} checked={checked} onChange={() => onChange(next)} />
+            {o.label}
+          </label>
+        );
+      })}
+      {f.kind === "boolean" && (
+        <label className="option">
+          <input type="checkbox" checked={value === true} onChange={(ev) => onChange(ev.target.checked)} />
+          {t.forms.mcp.yes}
+        </label>
+      )}
+      {(f.kind === "text" || f.kind === "number" || f.kind === "integer") && (
+        <input type="text" inputMode={f.kind === "text" ? undefined : "decimal"} aria-label={f.label} value={typeof value === "string" ? value : ""} onChange={(ev) => onChange(ev.target.value)} />
+      )}
+    </fieldset>
   );
 }

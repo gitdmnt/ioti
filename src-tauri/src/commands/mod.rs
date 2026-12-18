@@ -132,6 +132,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             mcp::mcp_sign_in,
             mcp::mcp_sign_in_status,
             mcp::mcp_sign_out,
+            mcp::mcp_approvals,
+            mcp::mcp_approval_answer,
             forget::forget_start,
             forget::forget_list,
             forget::forget_get,

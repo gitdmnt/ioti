@@ -13,6 +13,7 @@ mod i18n;
 mod legwork;
 mod load;
 mod login;
+mod mcp_input;
 mod notify;
 mod os;
 mod project_backfill;

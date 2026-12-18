@@ -578,6 +578,18 @@ export const ja: Messages = {
   },
   forms: {
     title: "回答フォーム",
+    mcp: {
+      task: (id, title) => `タスク #${id}「${title}」`,
+      bot: (bot) => `${bot} の会話`,
+      args: "引数",
+      yes: "はい",
+      submit: "送信",
+      submitHint: "サーバーに回答して、ツールの呼び出しを続ける",
+      decline: "拒否",
+      declineHint: "要求を断ったことをサーバーに伝える",
+      cancel: "取消",
+      cancelHint: "選ばずに閉じたことをサーバーに伝える",
+    },
     none: "回答待ちのフォームはありません。",
     openForm: (n) => `回答フォームを開く (設問 ${n} 件)`,
     readCard: (bot) => `${bot} の会話で説明を読む`,
