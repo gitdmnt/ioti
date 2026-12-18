@@ -107,6 +107,7 @@ CS が壊れたときは、同じ実行ファイルを <code>--standalone</code>
 <a href="#tests">テスト</a>
 <a href="#options">案の比較</a>
 <a href="#risks">未確定の点とリスク</a>
+<a href="#egress">複数拠点での LLM 通信の出口</a>
 </nav>
 
 <h2 id="layers">3 層の概要</h2>
@@ -1023,7 +1024,73 @@ launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/net.udama.ioti.serv
 <li>shim はいまも harness.db に直接書く (失敗しても捨てる統計)。Worker の bash の中の shim も同じで、Mac 単体の間はこのままにする。</li>
 <li>スタンドアローン復旧モードは同じコードを使うので、共通の部分の不具合からは復旧できない。</li>
 <li>送信待ちキューの形式を変えるときは、古い Worker が残っている間は古い <code>v</code> も入れられるようにしておく。</li>
+<li>複数拠点に広げると、同じ OAuth のセッションが自宅と外出先の二つの IP アドレスから使われ、提供元に検知されて失効するおそれがある。LLM 通信の出口を提供元ごとに設定する仕組みが要る (<a href="#egress">次の節</a>)。Mac 単体のステップ 1 から 3 では要らない。</li>
 </ul>
+
+<h2 id="egress">複数拠点に広げるときの LLM 通信の出口 (将来の拡張)</h2>
+<p>ステップ 1 から 3 の範囲の外である。自宅の Debian で CS を動かし、外出先の Mac などで Worker を動かすような構成に広げるときに要る設定を整理した。ステップ 1 から 3 では何も足さず、「LLM 通信だけを中継する別のプロキシは置かない」方針もそのまま守る。</p>
+
+<div class="key">複数拠点では、OAuth の更新は CS (自宅の IP アドレス) から、そのアクセストークンを使う LLM のリクエストは Worker (外出先の IP アドレス) から出る。同じセッションが二つの IP アドレスから使われるので、提供元に不正利用の疑いとして検知され、セッションの失効やアカウントの制限が起きるおそれがある (どの程度で検知されるかは未検証)。そこで、Worker の LLM 通信を提供元ごとに「直接出す」か「自宅の拠点を通して出す」かを設定できるようにする。</div>
+
+<figure>
+<svg viewBox="0 0 1060 300" role="img" aria-label="複数拠点での LLM 通信の出口の図">
+  <defs>
+    <marker id="m13" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker>
+  </defs>
+  <rect class="ex" x="380" y="20" width="300" height="60" rx="6"/>
+  <text x="530" y="45" font-size="14" text-anchor="middle" class="b">提供元 (OAuth)</text>
+  <text x="530" y="65" font-size="11.5" text-anchor="middle" class="sub">更新も利用も IP アドレス A に見える</text>
+
+  <rect class="pnl" x="20" y="130" width="500" height="150" rx="6"/>
+  <text x="34" y="154" font-size="13" class="b">自宅の拠点 (例: Debian)</text>
+  <rect class="cs" x="40" y="180" width="200" height="70" rx="6"/>
+  <text x="140" y="208" font-size="13" text-anchor="middle" class="b">Command server</text>
+  <text x="140" y="228" font-size="11.5" text-anchor="middle" class="sub">OAuth の更新はここだけ</text>
+  <rect class="wh" x="290" y="180" width="210" height="70" rx="6"/>
+  <text x="395" y="208" font-size="13" text-anchor="middle" class="b">転送用のプロキシ</text>
+  <text x="395" y="228" font-size="11.5" text-anchor="middle" class="sub">CS とは別のプロセス</text>
+  <text x="34" y="272" font-size="11.5" class="sub">回線の IP アドレス A</text>
+
+  <rect class="pnl" x="560" y="130" width="480" height="150" rx="6"/>
+  <text x="574" y="154" font-size="13" class="b">外出先 (例: Mac)</text>
+  <rect class="wk" x="600" y="180" width="200" height="70" rx="6"/>
+  <text x="700" y="208" font-size="13" text-anchor="middle" class="b">Worker</text>
+  <text x="700" y="228" font-size="11.5" text-anchor="middle" class="sub">anthropic は home を通す</text>
+  <text x="574" y="272" font-size="11.5" class="sub">回線の IP アドレス B</text>
+
+  <line class="ln" x1="140" y1="180" x2="420" y2="82" marker-end="url(#m13)"/>
+  <text x="250" y="118" font-size="11.5" text-anchor="middle">更新 (A)</text>
+  <line class="ln" x1="395" y1="180" x2="500" y2="82" marker-end="url(#m13)"/>
+  <text x="480" y="112" font-size="11.5">LLM のリクエスト (A)</text>
+  <line class="ln" x1="600" y1="215" x2="502" y2="215" marker-end="url(#m13)"/>
+  <text x="551" y="207" font-size="11" text-anchor="middle">VPN</text>
+  <line class="ln2" x1="740" y1="180" x2="640" y2="82" marker-end="url(#m13)"/>
+  <text x="760" y="120" font-size="11.5">直接 (B) だと A と食い違う</text>
+</svg>
+<figcaption>実線が自宅を通す設定 (home)、破線が直接出す設定 (direct) である。API キーの提供元は直接のままでよいことが多い。</figcaption>
+</figure>
+
+<h3>出口の置き方の案</h3>
+<p>色の付いた行が、複数拠点の設計に入るときの出発点として推す案である。</p>
+<table>
+<tr><th>案</th><th>良い点</th><th>悪い点</th></tr>
+<tr><td>a: すべて直接出す (いまのまま)</td><td>何も足さない。自宅の拠点が落ちても LLM と話せる</td><td>IP アドレスの食い違いが起きる</td></tr>
+<tr class="pick"><td>b: 自宅の拠点に CS とは別のプロセスで転送用のプロキシを置き、提供元ごとに通すかを選ぶ</td><td>TLS を CONNECT でそのまま通すので、プロキシは中身もトークンも見ない。CS が落ちても通信は続く。API キーの提供元は直接のままにできる</td><td>自宅の回線とプロキシが、通すと決めた提供元の通信の単一障害点になる。Worker からプロキシへの経路 (Tailscale などの VPN) が要る</td></tr>
+<tr><td>c: CS のプロセスの中にプロキシを持たせる</td><td>置くものが一つで済む</td><td>CS が落ちると LLM 通信も止まり、CS を LLM 通信の単一障害点にしない方針に反する</td></tr>
+<tr><td>d: Worker の環境変数 <code>HTTPS_PROXY</code> で通す</td><td>コードの変更が要らない (reqwest が環境変数を読む)</td><td>プロセス全体に効くので提供元ごとに分けられず、bash や MCP などの道具の通信まで自宅を通る</td></tr>
+</table>
+<p>b は Mac 単体では置かず、複数拠点の構成で利用者が提供元ごとに選んだときだけ使う。中身を読まない汎用の転送で CS とは別のプロセスなので、CS の停止や更新に引きずられない。</p>
+
+<h3>設定の論点</h3>
+<table class="nw">
+<tr><th>論点</th><th>案</th></tr>
+<tr><td>設定の単位</td><td>提供元と認証方式の組で決め、既定は直接にする。OAuth の提供元 (anthropic、openai-codex、github-copilot、antigravity-cli、xai-oauth) が自宅を通す候補になる。OAuth と API キーの両方がある提供元は認証方式ごとに分けて選ぶ</td></tr>
+<tr><td>設定の置き場所</td><td>どの出口から出すか (<code>direct</code> か <code>home</code>) は CS が持ち、割り当ての認証情報の表の各行に <code>egress</code> として入れる。出口へどう繋ぐか (プロキシの URL) は Worker の機械ごとの設定にする。自宅の LAN の中の Worker は <code>home</code> を直接と同じに扱える。欄がなければ直接として読む</td></tr>
+<tr><td>対象の通信</td><td>同じ認証情報を使う通信は同じ出口から出す。LLM のリクエスト、<code>image_generate</code>、提供元の web_search、MCP のサインインのトークンを含める。OAuth の更新は CS が行う。bash、web_fetch、git などの道具の通信は対象にしない</td></tr>
+<tr><td>繋がらないとき</td><td>直接に切り替えると食い違いを自分で起こすので、切り替えずにリクエストの失敗として扱う。失敗が続くときは、期限切れのときと同じくステップの境目で止まって送信待ちキューを閉じる</td></tr>
+<tr><td>実装の場所</td><td>ioti-router は LLM のリクエストに共有の <code>reqwest::Client</code> を一つ使っている (確認済み)。出口ごとにクライアントを作って <code>reqwest::Proxy</code> で指定する変更が要る。antigravity-cli は CLI のプロセスなので環境変数で渡すことになり、従うかは未検証</td></tr>
+<tr><td>プロキシの守り</td><td>VPN の中だけで待ち受ける。プロキシの認証の秘密は Worker の機械に置き、割り当てには入れない。SOCKS (<code>ssh -D</code> など) を使うなら ioti-router の reqwest の機能 <code>socks</code> を有効にする (いまは無効)</td></tr>
+</table>
 
 </main>
 <script>
