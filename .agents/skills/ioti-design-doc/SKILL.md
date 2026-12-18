@@ -21,6 +21,7 @@ description: "IOTI (my-harness) の機能の設計だけを頼まれ、既存コ
 8. 書き上げたら、grep で `・`、`—`、`―`、`を、` と空句（重要なのは、正面から、包括的など）が残っていないか確かめる。コードブロックの中の罫線はかまわない。
 9. 障害、再起動、並行を扱う設計は、`team_message` の `fresh` のレビュー役に「データが消える、二重に入る、二重に動く、止まったままになる筋書きと、コードについての事実の誤り」を挙げさせる。直した後にもう一度読ませると、直したことで生じた矛盾が見つかる。それからコミットする。
 10. 解説用の HTML も頼まれたときは、md を書き終えてから `fork` のメンバーに作らせる（md と同じ用語、インラインの SVG、外部の読み込みなし）。確かめ方は、grep（禁止文字、`E6E4E0`、`border-left` などの片側の枠、`http`、`src=`）、`python3` の `html.parser` と `xml.etree`（SVG）、`node --check`（JS）、ヘッドレスのブラウザでの撮影である。撮った PNG は `read` では見えないので、`dev_server_start` で `python3 -m http.server` を立て、`web_fetch` で開いて見る。見終えたら止めて消す。
+    - ヘッドレスのブラウザは `~/Library/Caches/ms-playwright/chromium_headless_shell-*/` の `chrome-headless-shell` が使える。SVG の文字の重なりとはみ出しは目で見なくても調べられる。`/tmp` に HTML の写しを作り、`load` で各 `text` の `getBBox()` を互いに、また囲む `rect` と比べて結果を `body` の属性に書く `<script>` を足す。それを `--virtual-time-budget=2000 --dump-dom` で開き、その属性を grep する。写しは終わったら消す。
 
 ## 落とし穴
 - ツールの一覧はスレッドの間は固定という約束がある（`LoopParams::tools`、`agent::tool_defs`）。途中でツールを足し引きする案は、プロンプトのキャッシュを壊す。
