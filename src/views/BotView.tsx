@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AutoSave } from "../autosave";
 import { CommitInput, required, useAutoSave } from "../fields";
-import { api, BUILTIN_ROLES, EFFORTS, roleModelKind, roleTakesEffort, type Bot, type BotInput, type Effort, type ModelRoles, type Queued, type Routine, type RoutineInput, type Scope, type SlashBuiltin, type SlashDone } from "../api";
+import { api, BUILTIN_ROLES, EFFORTS, roleModelKind, roleTakesEffort, type Bot, type BotInput, type Effort, type ModelRoles, type Queued, type Routine, type RoutineInput, type Schedule, type Scope, type SlashBuiltin, type SlashDone } from "../api";
 import { Avatar, AvatarInput, Icon, ModelPicker, UsageBadge, useUi } from "../components";
 import { t } from "../i18n";
 import { attempt, errText, fmtTime, useAsync, useCoreEvent } from "../util";
@@ -271,7 +271,39 @@ function Routines({ botId }: { botId: number }) {
           </div>
         </div>
       )}
+      <Schedules botId={botId} />
     </div>
+  );
+}
+
+/** The bot's one-time schedules (made by its `schedule` tool, in any of its conversations): a pending one can be cancelled. */
+function Schedules({ botId }: { botId: number }) {
+  const list = useAsync(() => api.schedulesList(botId), [botId]);
+  const ui = useUi();
+  // The event names the thread only, and one may be a channel's conversation of this bot: any change reloads.
+  useCoreEvent((e) => {
+    if (e.type === "schedule_changed") list.reload();
+  });
+  const cancel = (s: Schedule) =>
+    attempt(async () => {
+      await api.scheduleCancel(s.id);
+      list.reload();
+    }, ui.error);
+  return (
+    <>
+      <h3>{t.bot.schedules}</h3>
+      {list.error && <div className="error">{list.error}</div>}
+      {list.data?.map((s) => (
+        <div key={s.id} className="card row wrap">
+          <code>{fmtTime(s.run_at)}</code>
+          <div className="grow pre">{s.prompt}</div>
+          {s.fired_at == null
+            ? <button className="ghost" onClick={() => cancel(s)}><Icon name="cross-small" /> {t.bot.cancelSchedule}</button>
+            : <span className="muted small">{t.bot.scheduleFired}</span>}
+        </div>
+      ))}
+      {list.data?.length === 0 && <p className="muted">{t.bot.noSchedules}</p>}
+    </>
   );
 }
 

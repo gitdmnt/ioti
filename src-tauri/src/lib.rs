@@ -22,6 +22,7 @@ mod report_images;
 mod reports;
 mod roles;
 mod routines;
+mod schedules;
 mod scope;
 mod shell;
 pub mod shim;

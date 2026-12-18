@@ -5,6 +5,7 @@ describe("toolCall", () => {
   test("a group call reads as its action with the action's arguments", () => {
     expect(toolCall("task", { action: "create", args: { title: "T" } })).toEqual({ label: "task create", args: { title: "T" } });
     expect(toolCall("dev_server", { action: "list" })).toEqual({ label: "dev_server list", args: {} });
+    expect(toolCall("schedule", { action: "create", args: { after: "10m", prompt: "p" } })).toEqual({ label: "schedule create", args: { after: "10m", prompt: "p" } });
   });
   test("a group call without an action, and any other tool, stay as they are", () => {
     expect(toolCall("memory", {})).toEqual({ label: "memory", args: {} });

@@ -1,7 +1,8 @@
-//! Bots, threads, memory and routines.
+//! Bots, threads, memory, routines and schedules.
 
 use crate::bots::{self, Bot, BotInput};
 use crate::routines::{self, Routine, RoutineInput};
+use crate::schedules::{self, Schedule};
 use ioti_core::memory::{self, Memory, Scope};
 use ioti_core::persona;
 use ioti_core::thread::EventRow;
@@ -417,6 +418,17 @@ pub fn routine_update(state: State<'_, AppState>, id: i64, input: RoutineInput) 
 #[tauri::command]
 pub fn routine_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
     Ok(routines::delete(&state.core, id)?)
+}
+
+#[tauri::command]
+pub fn schedules_list(state: State<'_, AppState>, bot_id: i64) -> Res<Vec<Schedule>> {
+    Ok(schedules::list(&state.core, bot_id)?)
+}
+
+/// Cancels a schedule that has not fired.
+#[tauri::command]
+pub fn schedule_cancel(state: State<'_, AppState>, id: i64) -> Res<Schedule> {
+    Ok(schedules::cancel(&state.core, id)?)
 }
 
 #[cfg(test)]

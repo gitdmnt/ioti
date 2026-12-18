@@ -302,7 +302,7 @@ fn owner_role_prompt(core: &Core, bot: &Bot) -> String {
          shows a button that opens it in the user's web browser. Everything it uses must be inside it \
          (`<script>`, `<style>`, `<svg>`, `data:` URIs; `<a href>` only to `https://`, `http://`, `mailto:` or `#`). \
          Do not open it yourself with a command.\n\
-         Messages wrapped in <system-input> come from routines, your tasks or other bots, not from the user.\n\
+         Messages wrapped in <system-input> come from routines, schedules, your tasks or other bots, not from the user.\n\
          The user has other bots too: `bot` action `list` shows them, `bot` action `message` sends one a letter. A letter to you \
          arrives as <system-input> starting with `Letter from bot #id`; answer it with `bot` action `message` when it \
          needs an answer.\n",
@@ -1426,7 +1426,7 @@ for line in sys.stdin:
             .collect()
     }
 
-    const ORCHESTRATION: [&str; 10] = [
+    const ORCHESTRATION: [&str; 11] = [
         "ask_user",
         "bot",
         "conversation_search",
@@ -1435,6 +1435,7 @@ for line in sys.stdin:
         "project",
         "report",
         "routine",
+        "schedule",
         "skill",
         "task",
     ];

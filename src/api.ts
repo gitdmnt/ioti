@@ -94,7 +94,8 @@ export type CoreEvent =
   | { type: "form_changed"; form_id: number; bot_id: number; status: UserForm["status"] }
   | { type: "discord_changed"; bot_id: number }
   | { type: "queue_changed"; bot_id: number }
-  | { type: "dev_servers_changed"; project_id: number };
+  | { type: "dev_servers_changed"; project_id: number }
+  | { type: "schedule_changed"; schedule_id: number; thread_id: number };
 
 export type LoginUiEvent =
   | { type: "open_url"; provider: string; url: string }
@@ -161,6 +162,8 @@ export interface ConsolidateReport { merged: number; rewritten: number; retitled
 export interface PersonaFile { text: string; path: string; max_chars: number | null }
 export interface MemoryPatch { text?: string; visibility?: MemoryVisibility; title?: string; invalidate_note?: string; expires_at?: number | null }
 export interface Routine { id: number; bot_id: number; cron: string; prompt: string; enabled: boolean; last_run_at: number | null; last_result: string | null }
+/** A one-time schedule: `prompt` goes to the conversation on `thread_id` at `run_at`; `fired_at` is set once it has gone. */
+export interface Schedule { id: number; thread_id: number; bot_id: number; run_at: number; prompt: string; created_at: number; fired_at: number | null }
 export interface RoutineInput { bot_id: number; cron: string; prompt: string; enabled: boolean }
 
 /** A sub-agent task delegated by a bot's orchestrator. `instruction` = first user message; `result` = last assistant text. */
@@ -439,6 +442,8 @@ export const api = {
   routineCreate: (input: RoutineInput) => invoke<Routine>("routine_create", { input }),
   routineUpdate: (id: number, input: RoutineInput) => invoke<Routine>("routine_update", { id, input }),
   routineDelete: (id: number) => invoke<void>("routine_delete", { id }),
+  schedulesList: (botId: number) => invoke<Schedule[]>("schedules_list", { botId }),
+  scheduleCancel: (id: number) => invoke<Schedule>("schedule_cancel", { id }),
   discordStatus: (botId: number) => invoke<DiscordStatus>("discord_status", { botId }),
   discordTokenSet: (botId: number, token: string) => invoke<DiscordStatus>("discord_token_set", { botId, token }),
   discordTokenRemove: (botId: number) => invoke<void>("discord_token_remove", { botId }),

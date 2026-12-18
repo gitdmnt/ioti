@@ -92,6 +92,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
             bots::routine_create,
             bots::routine_update,
             bots::routine_delete,
+            bots::schedules_list,
+            bots::schedule_cancel,
             discord::discord_status,
             discord::discord_token_set,
             discord::discord_token_remove,
