@@ -3155,7 +3155,7 @@ checksum = "b28156deaa5fb6c0f06c23351eefb194a4bc8e3a0e934c3cb13ff8496aa30481"
 [[package]]
 name = "ioti-core"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=d8c946c#d8c946c0e655ef10333067733b51737a2542819d"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=000090c#000090c679c0886d30a1dcdb4ba16b4104a5aaad"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3186,7 +3186,7 @@ dependencies = [
 [[package]]
 name = "ioti-discord"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=d8c946c#d8c946c0e655ef10333067733b51737a2542819d"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=000090c#000090c679c0886d30a1dcdb4ba16b4104a5aaad"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3210,7 +3210,7 @@ dependencies = [
 [[package]]
 name = "ioti-platform"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=d8c946c#d8c946c0e655ef10333067733b51737a2542819d"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=000090c#000090c679c0886d30a1dcdb4ba16b4104a5aaad"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -3232,7 +3232,7 @@ dependencies = [
 [[package]]
 name = "ioti-router"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=d8c946c#d8c946c0e655ef10333067733b51737a2542819d"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=000090c#000090c679c0886d30a1dcdb4ba16b4104a5aaad"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3260,7 +3260,7 @@ dependencies = [
 [[package]]
 name = "ioti-web"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=d8c946c#d8c946c0e655ef10333067733b51737a2542819d"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=000090c#000090c679c0886d30a1dcdb4ba16b4104a5aaad"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
