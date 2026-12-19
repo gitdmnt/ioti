@@ -13,10 +13,11 @@ use app_lib::shim::{self, CommandLimit};
 use ioti_platform::process::{self, Tree};
 
 /// What stands for the real `cargo` and `xcodebuild`: prints its arguments, makes a file then sleeps
-/// (`sleep <file> <s>`), or runs a cargo below it (`nest`).
+/// (`sleep <file> <s>`), or runs a cargo or an xcodebuild below it (`nest`, `nest-xcodebuild`).
 const STAND_IN: &str = r#"case $1 in
 sleep) touch "$2"; sleep "$3" ;;
 nest) cargo echo inner ;;
+nest-xcodebuild) xcodebuild echo inner ;;
 *) echo "real $*" ;;
 esac"#;
 
@@ -25,7 +26,9 @@ struct Shims {
     dir: tempfile::TempDir,
     /// The `PATH` an agent's command gets: the shims, the stand-ins, then the test's own.
     path: OsString,
-    /// The database the shims write their waits to (`command_waits`).
+    /// The file the shims append their waits to.
+    waits: PathBuf,
+    /// The database [`Shims::waits`] moves them to (`command_waits`), as the app does.
     db: PathBuf,
     runs: AtomicUsize,
 }
@@ -63,6 +66,7 @@ impl Shims {
         let path =
             std::env::join_paths(first.into_iter().chain(std::env::split_paths(&rest))).unwrap();
         Self {
+            waits: dir.path().join("command-waits.jsonl"),
             dir,
             path,
             db,
@@ -83,15 +87,14 @@ impl Shims {
     }
 
     /// `command` in bash with the `PATH` of an agent's command. The tests may themselves run under a shim, whose
-    /// variable would let every cargo through.
+    /// variable would let every command through.
     fn bash(&self, command: &str) -> Command {
         let mut c = process::command(process::bash());
         c.arg("-c")
             .arg(command)
             .env("PATH", &self.path)
-            .env(shim::WAITS_DB_VAR, &self.db)
-            .env_remove("IOTI_CARGO_LOCK_HELD")
-            .env_remove("IOTI_XCODEBUILD_LOCK_HELD");
+            .env(shim::WAITS_FILE_VAR, &self.waits)
+            .env_remove(shim::HELD_VAR);
         c
     }
 
@@ -119,8 +122,13 @@ impl Shims {
 
     /// A cargo that makes `file` once it runs, then sleeps.
     fn sleep(&self, file: &Path, seconds: u32) -> Run {
+        self.sleep_as("cargo", file, seconds)
+    }
+
+    /// A `name` that makes `file` once it runs, then sleeps.
+    fn sleep_as(&self, name: &str, file: &Path, seconds: u32) -> Run {
         // The path goes by the environment: written into the command, bash would read its `\` on Windows.
-        let mut c = self.bash(&format!("cargo sleep \"$FILE\" {seconds}"));
+        let mut c = self.bash(&format!("{name} sleep \"$FILE\" {seconds}"));
         c.env("FILE", file);
         self.start(c)
     }
@@ -129,9 +137,11 @@ impl Shims {
         self.spawn(command).output()
     }
 
-    /// (command, wait ms) of each run the shims wrote, in order.
+    /// (command, wait ms) of each run the shims wrote, in order, once moved from their file to the database.
     fn waits(&self) -> Vec<(String, i64)> {
-        let c = rusqlite::Connection::open(&self.db).unwrap();
+        let mut c = rusqlite::Connection::open(&self.db).unwrap();
+        shim::import_waits(&mut c, &self.waits).unwrap();
+        assert!(!self.waits.exists());
         let mut st = c
             .prepare("SELECT command, wait_ms FROM command_waits ORDER BY ts, rowid")
             .unwrap();
@@ -219,7 +229,7 @@ fn the_shim_runs_the_next_cargo_on_path_and_never_itself() {
     alone
         .arg("build")
         .env("PATH", std::env::join_paths(dirs).unwrap())
-        .env_remove("IOTI_CARGO_LOCK_HELD");
+        .env_remove(shim::HELD_VAR);
     let out = alone.output().unwrap();
     assert_eq!(out.status.code(), Some(127));
     assert_eq!(
@@ -308,6 +318,27 @@ fn a_cargo_under_a_cargo_does_not_wait_for_it() {
     assert_eq!(
         shims.run("cargo nest"),
         ("real echo inner\n".into(), String::new(), true)
+    );
+}
+
+#[test]
+fn a_command_under_a_shim_with_a_slot_takes_none_whatever_its_name() {
+    let shims = Shims::new(1);
+    // Another task's xcodebuild holds the only slot of xcodebuild: an xcodebuild under a cargo that holds its slot
+    // runs at once all the same.
+    let held = shims.file("held");
+    let other = shims.sleep_as("xcodebuild", &held, 60);
+    until_exists(&held);
+    let start = Instant::now();
+    let ran = shims.run("cargo nest-xcodebuild");
+    assert!(start.elapsed() < Duration::from_secs(5));
+    other.kill();
+    other.output();
+    assert_eq!(ran, ("real echo inner\n".into(), String::new(), true));
+    // Only the outer runs took a slot.
+    assert_eq!(
+        shims.waits(),
+        [("xcodebuild".into(), 0), ("cargo".into(), 0)]
     );
 }
 

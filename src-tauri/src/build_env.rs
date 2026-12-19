@@ -23,9 +23,10 @@
 //!   the machine heavy. Each name has slots of its own. The shim holds its slot on a file of its own and waits
 //!   for the command, which does not get the file: killing the command's process tree (timeout, cancel) kills the
 //!   shim and so frees the slot. The wait counts in the command's timeout. The shim sets
-//!   `IOTI_<NAME>_LOCK_HELD`, so a cargo run under a cargo (a build script, a test) does not wait for itself.
-//!   It writes each run's wait to `command_waits` of the database `IOTI_COMMAND_WAITS_DB` names (the stats
-//!   view's load tab). Dev servers and the user's `tauri dev` do not get this `PATH`.
+//!   `IOTI_COMMAND_SLOT_HELD`, so a command under a shim that holds a slot (cargo under cargo, node under npm)
+//!   takes none. It appends each run's wait to the file `IOTI_COMMAND_WAITS_FILE` names ([`WAITS_FILE`] in the
+//!   data directory), which [`start`] moves to `command_waits` (the stats view's load tab) at start and every
+//!   [`IMPORT_EVERY`]. Dev servers and the user's `tauri dev` do not get this `PATH`.
 //!
 //! A command killed on timeout or cancel loses the tokens its processes held. No command running means no
 //! token is in use, so the pool is filled again each time the last one ends.
@@ -37,7 +38,8 @@
 use std::env::consts::EXE_SUFFIX;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ioti_core::Core;
 use ioti_platform::jobserver::{self, Jobserver};
@@ -49,6 +51,9 @@ pub const LIMITS_KEY: &str = "command_limits";
 /// The setting [`LIMITS_KEY`] replaced: a list of names, each run one at a time ([`migrate_serial`]).
 const SERIAL_KEY: &str = "serial_commands";
 const SCCACHE_SIZE: &str = "4G";
+/// The file the shims append their waits to, in the data directory.
+const WAITS_FILE: &str = "command-waits.jsonl";
+const IMPORT_EVERY: Duration = Duration::from_secs(30);
 
 struct Pool {
     jobs: usize,
@@ -97,8 +102,8 @@ pub fn init(core: &Core) {
         Err(e) => tracing::warn!("command limits: {e}"),
     }
     pool.vars.push((
-        shim::WAITS_DB_VAR,
-        core.data_dir.join("harness.db").into_os_string(),
+        shim::WAITS_FILE_VAR,
+        core.data_dir.join(WAITS_FILE).into_os_string(),
     ));
     match find_sccache(core.home.as_deref()) {
         Some(sccache) => pool.vars.extend([
@@ -119,6 +124,20 @@ pub fn init(core: &Core) {
 
 fn build_dir(core: &Core) -> PathBuf {
     ioti_platform::dirs::cache_for(&core.data_dir).join("build")
+}
+
+/// Moves the waits the shims appended to [`WAITS_FILE`] into `command_waits`: now and every [`IMPORT_EVERY`].
+pub fn start(core: Arc<Core>) {
+    let file = core.data_dir.join(WAITS_FILE);
+    core.clone().spawn(async move {
+        let mut interval = tokio::time::interval(IMPORT_EVERY);
+        loop {
+            interval.tick().await;
+            if let Err(e) = core.db.with(|c| shim::import_waits(c, &file)) {
+                tracing::warn!("command waits: {e:#}");
+            }
+        }
+    });
 }
 
 /// Writes the shims of [`LIMITS_KEY`] (links of this executable, `shim::write`) and removes the others.

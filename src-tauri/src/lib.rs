@@ -218,9 +218,8 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
 }
 
 /// `Core::open` with the app's registrations, on the schemas `hosts`. Another connection may write to the database
-/// while the open's migration transaction has read and not yet written: the shims' `command_waits` rows from the
-/// commands of an app that has quit (its `bash` trees outlive it), or that app still quitting while its successor
-/// starts. The transaction (ioti-core's `Db::init_with`, deferred) then fails at its first write with
+/// while the open's migration transaction has read and not yet written: the app before it, still quitting while its
+/// successor starts. The transaction (ioti-core's `Db::init_with`, deferred) then fails at its first write with
 /// SQLITE_BUSY_SNAPSHOT, which no busy timeout waits for. It rolled back whole, and the steps before it leave
 /// what the next open finishes, so the open is tried again.
 fn open_core(
@@ -290,6 +289,7 @@ fn start_core(core: Arc<Core>) {
         crate::routines::start(core.clone());
         crate::stats::start_otlp(core.clone());
         crate::target_size::start(core.clone());
+        crate::build_env::start(core.clone());
         ioti_discord::start(core.clone());
         crate::notify::start(core);
     });
@@ -411,7 +411,7 @@ mod tests {
     static WRITER_RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     /// In the open's migration transaction, which has read and not yet written, another connection commits a
-    /// write once (a shim's `command_waits` row, the app before that is still quitting): the transaction's later
+    /// write once (the app before that, still quitting): the transaction's later
     /// write then fails with SQLITE_BUSY_SNAPSHOT (517) at once, whatever the busy timeout.
     fn write_from_another_connection(conn: &rusqlite::Connection) -> anyhow::Result<()> {
         if WRITER_RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {

@@ -1,7 +1,7 @@
 //! OWNER: StatsNotify. The stats view's load tab: what may hold many agents back when they run side by side. The
 //! app's resident memory and the agent loops running (core's process samples), the tool calls running at once and
 //! their memory (`tool_calls`), and the waits of the commands `command_limits` holds to so many runs
-//! (`command_waits`, written by the shims of `crate::shim`). All of the app: no project or bot filter.
+//! (`command_waits`, moved there from the file the shims of `crate::shim` append to). All of the app: no project or bot filter.
 
 use std::collections::BTreeMap;
 

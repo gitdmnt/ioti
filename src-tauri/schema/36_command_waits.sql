@@ -1,5 +1,5 @@
 -- OWNER: CoreProjects (the ioti app's schema, app::SCHEMA). One row per run of a command that a shim of
--- `command_limits` let through after taking a slot (shim.rs writes it, from its own process).
+-- `command_limits` let through after taking a slot (shim.rs appends it to a file, the app moves it here).
 CREATE TABLE IF NOT EXISTS command_waits (
   ts INTEGER NOT NULL,                -- when the slot was taken (unix ms)
   command TEXT NOT NULL,              -- the name the shim stands for (cargo, ...); no arguments

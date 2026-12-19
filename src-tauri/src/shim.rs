@@ -8,16 +8,20 @@
 //! app's, is a shim: it takes one of the slots `<build>/<name>-lock.1` to `.<limit>` (a file lock, tried again each
 //! second while all are taken), runs the next `<name>` on `PATH` with its own arguments, input and output, and
 //! exits with its code. The lock is on a file only the shim has open: killing the tree (timeout, cancel) kills the
-//! shim and so frees the slot. The shim sets `IOTI_<NAME>_LOCK_HELD` for the command, so a cargo run under a cargo
-//! (a build script, a test) does not wait for itself. Each run that takes a slot is written to `command_waits` of the
-//! database [`WAITS_DB_VAR`] names, with the time it waited for it ([`record_wait`]).
+//! shim and so frees the slot. The shim sets [`HELD_VAR`] for the command, so a command run under a shim that
+//! holds a slot (a build script or a test under cargo, a node under npm) takes no slot, whatever its name: it
+//! would wait for itself, or hold a second slot while its own waits for the first. Each run that takes a slot is
+//! appended to the file [`WAITS_FILE_VAR`] names, with the time it waited for it ([`record_wait`]); the app
+//! moves the lines to `command_waits` ([`import_waits`]). The shim never opens the database: its write would
+//! wait for the app's transactions and fail them (SQLITE_BUSY_SNAPSHOT).
 //!
 //! The command is started without a console window: the agents' commands have their output in pipes, and the app
 //! of a release build has no console to share on Windows.
 
 use std::env::consts::EXE_SUFFIX;
 use std::fs::File;
-use std::path::Path;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
@@ -27,8 +31,20 @@ use ioti_platform::{fs, process};
 const APP: &str = "ioti";
 /// The limits as [`write`] leaves them for the shims, beside `bin`.
 const LIMITS_FILE: &str = "limits.json";
-/// The variable naming the app's database (`harness.db`) for [`record_wait`]; `build_env` sets it for every `bash`.
-pub const WAITS_DB_VAR: &str = "IOTI_COMMAND_WAITS_DB";
+/// The variable naming the file of waits (one JSON [`Wait`] per line) for [`record_wait`]; `build_env` sets it
+/// for every `bash`.
+pub const WAITS_FILE_VAR: &str = "IOTI_COMMAND_WAITS_FILE";
+/// Set for everything that runs under a shim that holds a slot.
+pub const HELD_VAR: &str = "IOTI_COMMAND_SLOT_HELD";
+
+/// One run that took a slot: a line of the file of [`WAITS_FILE_VAR`], a row of `command_waits`.
+#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Wait {
+    /// When the slot was taken, unix ms.
+    ts: i64,
+    command: String,
+    wait_ms: i64,
+}
 
 /// At most `limit` runs of the command `name` at a time.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -161,51 +177,42 @@ fn take_slot(dir: &Path, limit: &CommandLimit) -> Option<File> {
     })
 }
 
-/// `IOTI_<NAME>_LOCK_HELD`: set for everything that runs under a shim of `name` that holds a slot.
-fn held_var(name: &str) -> String {
-    let name: String = name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_uppercase()
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    format!("IOTI_{name}_LOCK_HELD")
+/// A slot of `name` from `<dir>`, waited for while all are taken, and the run written with its wait
+/// ([`record_wait`]). None, at once, when `nested` (the shim runs under one that holds a slot) or `name` has no
+/// limit.
+fn slot_for(dir: &Path, name: &str, nested: bool) -> Option<File> {
+    if nested {
+        return None;
+    }
+    let limit = limit_of(dir, name)?;
+    let start = Instant::now();
+    let mut waited = false;
+    let slot = loop {
+        if let Some(slot) = take_slot(dir, &limit) {
+            break slot;
+        }
+        waited = true;
+        std::thread::sleep(Duration::from_secs(1));
+    };
+    let wait = if waited {
+        start.elapsed()
+    } else {
+        Duration::ZERO
+    };
+    record_wait(&limit.name, wait);
+    if waited {
+        eprintln!("{} のロックを {} 秒待った", limit.name, wait.as_secs());
+    }
+    Some(slot)
 }
 
 /// The shim of `name`, whose executable is `exe` in `<dir>/bin`: waits for a slot, runs the command, and returns
 /// the exit code to end with.
 fn run(exe: &Path, dir: &Path, name: &str) -> i32 {
-    let var = held_var(name);
     // The slot is held until this process ends. The command below does not get the file: std opens files so that
     // no child inherits them (close-on-exec on Unix, a handle that is not inheritable on Windows). So the slot
     // is free as soon as the shim is gone, whatever the command left running.
-    let mut slot = None;
-    if std::env::var_os(&var).is_none()
-        && let Some(limit) = limit_of(dir, name)
-    {
-        let start = Instant::now();
-        let mut waited = false;
-        slot = loop {
-            if let Some(slot) = take_slot(dir, &limit) {
-                break Some(slot);
-            }
-            waited = true;
-            std::thread::sleep(Duration::from_secs(1));
-        };
-        let wait = if waited {
-            start.elapsed()
-        } else {
-            Duration::ZERO
-        };
-        record_wait(&limit.name, wait);
-        if waited {
-            eprintln!("{} のロックを {} 秒待った", limit.name, wait.as_secs());
-        }
-    }
+    let slot = slot_for(dir, name, std::env::var_os(HELD_VAR).is_some());
     // The next one on `PATH` that is not this executable under any of its names (the shim's directory twice on
     // `PATH`, a link to the shim).
     let next = fs::file_id(exe).ok().and_then(|own| {
@@ -220,7 +227,7 @@ fn run(exe: &Path, dir: &Path, name: &str) -> i32 {
     let mut command = process::command(&program);
     command.args(std::env::args_os().skip(1));
     if slot.is_some() {
-        command.env(&var, "1");
+        command.env(HELD_VAR, "1");
     }
     match command.status() {
         // No code: a signal ended it, which a shell reports as 128 + the signal.
@@ -234,28 +241,70 @@ fn run(exe: &Path, dir: &Path, name: &str) -> i32 {
     }
 }
 
-/// Writes a run of `name` that waited `wait` for its slot to `command_waits` of the database [`WAITS_DB_VAR`]
-/// names. Nothing without the variable; a failure (no such database or table, a lock held too long) is dropped
-/// rather than said, so the command's output stays its own. A run killed while it waits is never written.
+/// Appends a run of `name` that waited `wait` for its slot to the file [`WAITS_FILE_VAR`] names. Nothing without
+/// the variable; a failure is dropped rather than said, so the command's output stays its own. A run killed while
+/// it waits is never written.
 fn record_wait(name: &str, wait: Duration) {
-    let Some(db) = std::env::var_os(WAITS_DB_VAR) else {
-        return;
-    };
-    let insert = || -> rusqlite::Result<()> {
-        // No create: a database that is not there is not made.
-        let c =
-            rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        c.busy_timeout(Duration::from_secs(2))?;
-        let ts = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as i64);
-        c.execute(
-            "INSERT INTO command_waits (ts, command, wait_ms) VALUES (?1, ?2, ?3)",
-            rusqlite::params![ts, name, wait.as_millis() as i64],
-        )?;
-        Ok(())
-    };
-    let _ = insert();
+    if let Some(file) = std::env::var_os(WAITS_FILE_VAR) {
+        let _ = append_wait(Path::new(&file), name, wait);
+    }
+}
+
+/// Appends the line of a run to `file`, made when missing, in one write to a file opened for appending: the
+/// lines of shims that write at once do not mix.
+fn append_wait(file: &Path, name: &str, wait: Duration) -> anyhow::Result<()> {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    let mut line = serde_json::to_vec(&Wait {
+        ts,
+        command: name.into(),
+        wait_ms: wait.as_millis() as i64,
+    })?;
+    line.push(b'\n');
+    File::options()
+        .append(true)
+        .create(true)
+        .open(file)?
+        .write_all(&line)?;
+    Ok(())
+}
+
+/// `<file>.importing`: the lines [`import_waits`] has taken from `file`.
+fn taken_of(file: &Path) -> PathBuf {
+    let mut taken = file.as_os_str().to_owned();
+    taken.push(".importing");
+    taken.into()
+}
+
+/// Moves the runs the shims appended to `file` into `command_waits` and returns how many. The file is renamed
+/// before it is read, so a shim writing meanwhile makes a new one for the next import; the renamed file is
+/// removed once its rows are committed. One an import left behind (a failure, the app ended) is read first, and
+/// `file` the next time. Lines that are not a run are skipped.
+pub fn import_waits(conn: &mut rusqlite::Connection, file: &Path) -> anyhow::Result<usize> {
+    let taken = taken_of(file);
+    if !taken.exists() {
+        match std::fs::rename(file, &taken) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            renamed => renamed?,
+        }
+    }
+    let text = std::fs::read(&taken)?;
+    let waits: Vec<Wait> = text
+        .split(|b| *b == b'\n')
+        .filter_map(|line| serde_json::from_slice(line).ok())
+        .collect();
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    {
+        let mut insert =
+            tx.prepare("INSERT INTO command_waits (ts, command, wait_ms) VALUES (?1, ?2, ?3)")?;
+        for w in &waits {
+            insert.execute(rusqlite::params![w.ts, w.command, w.wait_ms])?;
+        }
+    }
+    tx.commit()?;
+    std::fs::remove_file(&taken)?;
+    Ok(waits.len())
 }
 
 #[cfg(test)]
@@ -340,6 +389,65 @@ mod tests {
         assert_eq!(shim_of(&at("cargo")), Some((dir.as_path(), "cargo")));
         assert_eq!(shim_of(&at(APP)), None);
         assert_eq!(shim_of(&dir.join(file_name("cargo"))), None);
-        assert_eq!(held_var("swift-build"), "IOTI_SWIFT_BUILD_LOCK_HELD");
+    }
+
+    #[test]
+    fn a_command_under_a_held_slot_takes_none_whatever_its_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, exe) = (tmp.path().join("build"), tmp.path().join("app"));
+        std::fs::write(&exe, "the app").unwrap();
+        write(&dir, &limits(&[("npm", 1), ("node", 1)]), &exe).unwrap();
+        // The only slot of node is taken (another task's node): a node under an npm that holds its slot runs at
+        // once, without a slot of its own.
+        let _other = take_slot(&dir, &limits(&[("node", 1)])[0]).unwrap();
+        let start = Instant::now();
+        assert!(slot_for(&dir, "node", true).is_none());
+        assert!(start.elapsed() < Duration::from_millis(500));
+        // Not nested: npm takes its free slot, which is then taken.
+        let npm = slot_for(&dir, "npm", false);
+        assert!(npm.is_some());
+        assert!(take_slot(&dir, &limits(&[("npm", 1)])[0]).is_none());
+    }
+
+    #[test]
+    fn the_waits_appended_reach_command_waits_once() {
+        let (core, _llm, data) = crate::testutil::core(vec![], 100_000);
+        let file = data.path().join("command-waits.jsonl");
+        let rows = || {
+            core.db
+                .with(|c| {
+                    let mut s =
+                        c.prepare("SELECT command, wait_ms FROM command_waits ORDER BY rowid")?;
+                    let rows = s
+                        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+                        .collect::<Result<Vec<_>, _>>()?;
+                    Ok(rows)
+                })
+                .unwrap()
+        };
+        let import = || core.db.with(|c| import_waits(c, &file)).unwrap();
+        assert_eq!(import(), 0);
+        append_wait(&file, "cargo", Duration::ZERO).unwrap();
+        append_wait(&file, "node", Duration::from_millis(1500)).unwrap();
+        // A line cut short (a shim killed as it wrote) is skipped.
+        File::options()
+            .append(true)
+            .open(&file)
+            .unwrap()
+            .write_all(b"{\"ts\":1,\"comm\n")
+            .unwrap();
+        assert_eq!(import(), 2);
+        assert!(!file.exists() && !taken_of(&file).exists());
+        assert_eq!(rows(), [("cargo".into(), 0), ("node".into(), 1500)]);
+        assert_eq!(import(), 0);
+
+        // What an import left behind goes first; the file appended since, the next time.
+        append_wait(&file, "cargo", Duration::from_millis(7)).unwrap();
+        std::fs::rename(&file, taken_of(&file)).unwrap();
+        append_wait(&file, "bun", Duration::ZERO).unwrap();
+        assert_eq!(import(), 1);
+        assert_eq!(import(), 1);
+        assert_eq!(rows().len(), 4);
+        assert_eq!(rows()[2..], [("cargo".into(), 7), ("bun".into(), 0)]);
     }
 }
