@@ -3,6 +3,8 @@
 //   rust -> POST :1423/rust here: stop `tauri dev`, start it again (cargo rebuilds what changed).
 import type { Subprocess } from "bun";
 import { dlopen } from "bun:ffi";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 const PORT = 1423;
 const windows = process.platform === "win32";
@@ -44,7 +46,26 @@ const start = () => {
 
 async function stop() {
   interrupt();
+  const hang = setTimeout(recordHang, 15_000, child.pid);
   await child.exited;
+  clearTimeout(hang);
+}
+
+// A quit takes a few seconds. When `tauri dev` is still there after 15 s, what of its group still runs is written
+// down (macOS: with a `sample` of each process) for finding what holds the quit; the runner keeps waiting.
+function recordHang(pgid: number) {
+  if (windows) return;
+  const dir = `${tmpdir()}/ioti-reload-hang-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+  mkdirSync(dir, { recursive: true });
+  const ps = Bun.spawnSync(["ps", "-axo", "pid,ppid,pgid,stat,wchan,lstart,command"]).stdout.toString().split("\n");
+  const group = ps.slice(1).filter((l) => l.trim().split(/\s+/)[2] === String(pgid));
+  writeFileSync(`${dir}/ps.txt`, [ps[0], ...group].join("\n") + "\n");
+  if (process.platform === "darwin")
+    for (const line of group) {
+      const pid = line.trim().split(/\s+/)[0];
+      Bun.spawnSync(["sample", pid, "2", "-file", `${dir}/sample-${pid}.txt`]);
+    }
+  console.error(`dev.ts: tauri dev has not quit 15 s after the interrupt; what still runs is in ${dir}`);
 }
 
 Bun.serve({

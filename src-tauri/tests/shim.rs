@@ -13,10 +13,11 @@ use app_lib::shim::{self, CommandLimit};
 use ioti_platform::process::{self, Tree};
 
 /// What stands for the real `cargo` and `xcodebuild`: prints its arguments, makes a file then sleeps
-/// (`sleep <file> <s>`), or runs a cargo or an xcodebuild below it (`nest`, `nest-xcodebuild`).
+/// (`sleep <file> <s>`), or runs a cargo or an xcodebuild below it (`nest`, `nest-xcodebuild`, and `run`, as
+/// `bun run reload` runs `bun scripts/reload.ts`).
 const STAND_IN: &str = r#"case $1 in
 sleep) touch "$2"; sleep "$3" ;;
-nest) cargo echo inner ;;
+nest|run) cargo echo inner ;;
 nest-xcodebuild) xcodebuild echo inner ;;
 *) echo "real $*" ;;
 esac"#;
@@ -354,6 +355,22 @@ fn killing_the_tree_frees_the_lock() {
     let (out, err, ok) = shims.run("cargo build");
     assert!(start.elapsed() < Duration::from_secs(5));
     assert_eq!((out.as_str(), err.as_str(), ok), ("real build\n", "", true));
+}
+
+#[test]
+fn a_run_reload_takes_no_slot_and_nor_does_what_it_runs() {
+    let shims = Shims::new(1);
+    // Another task's tests hold the only slot: the dev runner's reload goes through at once all the same.
+    let held = shims.file("held");
+    let other = shims.sleep(&held, 60);
+    until_exists(&held);
+    let start = Instant::now();
+    let ran = shims.run("cargo run reload rust");
+    assert!(start.elapsed() < Duration::from_secs(5));
+    other.kill();
+    other.output();
+    assert_eq!(ran, ("real echo inner\n".into(), String::new(), true));
+    assert_eq!(shims.waits(), [("cargo".into(), 0)]);
 }
 
 #[test]

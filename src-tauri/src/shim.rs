@@ -10,7 +10,8 @@
 //! exits with its code. The lock is on a file only the shim has open: killing the tree (timeout, cancel) kills the
 //! shim and so frees the slot. The shim sets [`HELD_VAR`] for the command, so a command run under a shim that
 //! holds a slot (a build script or a test under cargo, a node under npm) takes no slot, whatever its name: it
-//! would wait for itself, or hold a second slot while its own waits for the first. Each run that takes a slot is
+//! would wait for itself, or hold a second slot while its own waits for the first. A `run reload` takes no slot
+//! ([`takes_no_slot`]) and sets the variable too. Each run that takes a slot is
 //! appended to the file [`WAITS_FILE_VAR`] names, with the time it waited for it ([`record_wait`]); the app
 //! moves the lines to `command_waits` ([`import_waits`]). The shim never opens the database: its write would
 //! wait for the app's transactions and fail them (SQLITE_BUSY_SNAPSHOT).
@@ -34,7 +35,7 @@ const LIMITS_FILE: &str = "limits.json";
 /// The variable naming the file of waits (one JSON [`Wait`] per line) for [`record_wait`]; `build_env` sets it
 /// for every `bash`.
 pub const WAITS_FILE_VAR: &str = "IOTI_COMMAND_WAITS_FILE";
-/// Set for everything that runs under a shim that holds a slot.
+/// Set for everything that runs under a shim that holds a slot, or under a `run reload` ([`takes_no_slot`]).
 pub const HELD_VAR: &str = "IOTI_COMMAND_SLOT_HELD";
 
 /// One run that took a slot: a line of the file of [`WAITS_FILE_VAR`], a row of `command_waits`.
@@ -206,13 +207,22 @@ fn slot_for(dir: &Path, name: &str, nested: bool) -> Option<File> {
     Some(slot)
 }
 
+/// `<name> run reload …`, this repository's `bun run reload [web|rust]`: a request to the dev runner that is over
+/// in a moment. Queued behind another task's tests or build it waited as long, and a `reload rust` of the main
+/// agent that waited so left the app unrestarted for many minutes. It takes no slot, and nor does what it runs.
+fn takes_no_slot(args: &[std::ffi::OsString]) -> bool {
+    matches!(args, [run, script, ..] if run == "run" && script == "reload")
+}
+
 /// The shim of `name`, whose executable is `exe` in `<dir>/bin`: waits for a slot, runs the command, and returns
 /// the exit code to end with.
 fn run(exe: &Path, dir: &Path, name: &str) -> i32 {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let free = takes_no_slot(&args);
     // The slot is held until this process ends. The command below does not get the file: std opens files so that
     // no child inherits them (close-on-exec on Unix, a handle that is not inheritable on Windows). So the slot
     // is free as soon as the shim is gone, whatever the command left running.
-    let slot = slot_for(dir, name, std::env::var_os(HELD_VAR).is_some());
+    let slot = slot_for(dir, name, free || std::env::var_os(HELD_VAR).is_some());
     // The next one on `PATH` that is not this executable under any of its names (the shim's directory twice on
     // `PATH`, a link to the shim).
     let next = fs::file_id(exe).ok().and_then(|own| {
@@ -225,8 +235,8 @@ fn run(exe: &Path, dir: &Path, name: &str) -> i32 {
         return 127;
     };
     let mut command = process::command(&program);
-    command.args(std::env::args_os().skip(1));
-    if slot.is_some() {
+    command.args(&args);
+    if slot.is_some() || free {
         command.env(HELD_VAR, "1");
     }
     match command.status() {
@@ -407,6 +417,21 @@ mod tests {
         let npm = slot_for(&dir, "npm", false);
         assert!(npm.is_some());
         assert!(take_slot(&dir, &limits(&[("npm", 1)])[0]).is_none());
+    }
+
+    #[test]
+    fn a_reload_of_the_dev_runner_takes_no_slot() {
+        let args = |a: &[&str]| {
+            a.iter()
+                .map(Into::into)
+                .collect::<Vec<std::ffi::OsString>>()
+        };
+        assert!(takes_no_slot(&args(&["run", "reload", "rust"])));
+        assert!(takes_no_slot(&args(&["run", "reload"])));
+        assert!(!takes_no_slot(&args(&["run", "build"])));
+        assert!(!takes_no_slot(&args(&["test", "reload"])));
+        assert!(!takes_no_slot(&args(&["run"])));
+        assert!(!takes_no_slot(&args(&[])));
     }
 
     #[test]
