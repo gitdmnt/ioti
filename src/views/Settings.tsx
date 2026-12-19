@@ -222,6 +222,9 @@ function CustomModels() {
     setEditing(model && modelRef(model));
   };
   const cost = (k: keyof Model["cost"], v: number) => set({ cost: { ...latest.current.cost, [k]: v } });
+  // "text" always, then the checked ones of "image" and "audio".
+  const takes = (kind: "image" | "audio", on: boolean) =>
+    set({ input: ["text", "image", "audio"].filter((k) => k === "text" || (k === kind ? on : latest.current.input.includes(k))) });
   return (
     <>
       <div className="card">
@@ -268,7 +271,8 @@ function CustomModels() {
           <label>{t.settings.contextWindow}<CommitInput type="number" min={1} value={m.context_window} parse={whole(1)} onCommit={(context_window) => set({ context_window })} /></label>
           <label>{t.settings.maxOutput}<CommitInput type="number" min={1} value={m.max_tokens} parse={whole(1)} onCommit={(max_tokens) => set({ max_tokens })} /></label>
           <label className="check"><input type="checkbox" checked={m.reasoning} onChange={(e) => set({ reasoning: e.target.checked })} /> {t.picker.reasoning}</label>
-          <label className="check"><input type="checkbox" checked={m.input.includes("image")} onChange={(e) => set({ input: e.target.checked ? ["text", "image"] : ["text"] })} /> {t.picker.imageInput}</label>
+          <label className="check"><input type="checkbox" checked={m.input.includes("image")} onChange={(e) => takes("image", e.target.checked)} /> {t.picker.imageInput}</label>
+          <label className="check"><input type="checkbox" checked={m.input.includes("audio")} onChange={(e) => takes("audio", e.target.checked)} /> {t.picker.audioInput}</label>
         </div>
         <div className="row">
           {(["input", "output", "cache_read", "cache_write"] as const).map((k) => (

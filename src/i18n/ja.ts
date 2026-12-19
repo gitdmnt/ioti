@@ -98,6 +98,7 @@ export const ja: Messages = {
     reasoning: "推論",
     referenceImages: "参照画像を受け付けるモデル",
     imageInput: "画像入力",
+    audioInput: "音声入力",
     shown: (n) => `${n} 件`,
     custom: "カスタム",
     image: "画像",

@@ -15,6 +15,7 @@ import { ReportCard } from "./Forms";
 import { attempt, errText, fmtTime, formatCostSum, useCoreEvent } from "../util";
 import { headEdge, tailEdge, toolGroups, type Group, type Kind } from "../toolGroups";
 import { toolCall } from "../toolCall";
+import { isMedia, MediaView, ResultAudio } from "../media";
 
 type Assistant = Extract<Message, { role: "assistant" }>;
 type ToolResult = Extract<Message, { role: "tool_result" }>;
@@ -341,7 +342,7 @@ const LETTER = /^Letter from bot #(\d+) (.*):\n([\s\S]*)$/;
  *  name; input from the orchestrator, routines and task reports is a collapsed block. */
 function UserBlock({ msg, origin, bots }: { msg: Message; origin: Origin; bots: Bot[] }) {
   const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
-  const images = msg.content.filter((c) => c.type === "image").map((c, i) => <ContentView key={`i${i}`} c={c} />);
+  const images = msg.content.filter(isMedia).map((c, i) => <MediaView key={`i${i}`} c={c} />);
   if (origin === "human" || origin === "discord") {
     const who = origin === "discord" ? <><Icon name="mobile-notch" /> {t.transcript.youDiscord}</> : <><Icon name="user" /> {t.transcript.you}</>;
     // A `/skill:<name>` message: the loaded skill folds away, the message shows as typed.
@@ -391,9 +392,9 @@ function contentKinds(c: Content, results: Map<string, ToolResult>): Kind[] {
   return c.type === "text" && !c.text.trim() ? [] : [null];
 }
 
-/** A tool block, and the images it generated under it, which end its run. */
+/** A tool block, and the images it generated or the audio it returned under it, which end its run. */
 function toolKinds(name: string, result?: ToolResult): Kind[] {
-  return generatedPaths(name, result).length ? ["tool", null] : ["tool"];
+  return generatedPaths(name, result).length || result?.content.some((c) => c.type === "audio") ? ["tool", null] : ["tool"];
 }
 
 function AssistantView({ msg, results, group }: { msg: Assistant; results: Map<string, ToolResult>; group: (c: Content) => Group | undefined }) {
@@ -417,7 +418,8 @@ function ContentView({ c, group }: { c: Content; group?: Group }) {
     case "thinking":
       return <Thinking text={c.thinking} label={c.redacted ? t.transcript.thinkingRedacted : t.transcript.thinking} group={group} />;
     case "image":
-      return <img className="msg-img" src={`data:${c.mime_type};base64,${c.data}`} />;
+    case "audio":
+      return <MediaView c={c} />;
     case "tool_call":
       return <ToolBlock name={c.name} args={c.arguments} group={group} />;
   }
@@ -473,6 +475,7 @@ function ToolBlock({ name, args, rawArgs, result, running, group }: { name: stri
         {out != null && <pre className="tool-out">{out || t.transcript.empty}</pre>}
       </details>
       <GeneratedImages paths={generatedPaths(name, result)} />
+      <ResultAudio content={result?.content} />
     </>
   );
 }

@@ -45,6 +45,7 @@ export type Content =
   | { type: "text"; text: string }
   | { type: "thinking"; thinking: string; signature?: string; redacted: boolean }
   | { type: "image"; mime_type: string; data: string }
+  | { type: "audio"; mime_type: string; data: string }
   | { type: "tool_call"; id: string; name: string; arguments: unknown };
 export interface Cost { input: number | null; output: number | null; cache_read: number | null; cache_write: number | null; total: number | null }
 export interface Usage { input: number; output: number; cache_read: number; cache_write: number; cost: Cost }

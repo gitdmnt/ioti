@@ -99,6 +99,7 @@ export const en = {
     reasoning: "reasoning",
     referenceImages: "Accepts reference images",
     imageInput: "image input",
+    audioInput: "audio input",
     shown: (n: number) => `${n} shown`,
     custom: "custom",
     image: "image",
