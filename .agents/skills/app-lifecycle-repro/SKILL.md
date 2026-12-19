@@ -15,8 +15,10 @@ do not run, state that does not match after a restart.
   `target/debug/ioti`. `bun run reload rust` POSTs to dev.ts on 127.0.0.1:1423, which sends SIGINT to that group.
 - Ctrl-C in the terminal reaches a child script of `bun run` twice: directly and forwarded by `bun run`.
   Any handler there must be idempotent.
-- On SIGINT the tauri CLI (with a beforeDevCommand) kills the beforeDev process tree and exits 130; it does not
-  kill the app. The app's stderr is a pipe to the CLI, its stdout is inherited.
+- On SIGINT the tauri CLI (with a beforeDevCommand) kills the beforeDev process tree and exits 130 at once; it
+  neither kills nor waits for the app. So an app slow in `RunEvent::Exit` does not hold up dev.ts: the reload
+  returns, the new app starts and the old one keeps quitting beside it (PPID 1, still in the old group). The app's
+  stderr is a pipe to the CLI, its stdout is inherited.
 - A build under another identifier starts on its own data dir (see `data_home` in `src-tauri/src/lib.rs`) and its
   own WebKit data store (`own_webview_store` there): `~/Library/WebKit/ioti/WebsiteDataStore/<UUID>`, the UUID fixed
   by the identifier and printed at start (`webview data store ...` in the log). So a test instance never opens the
@@ -36,13 +38,25 @@ do not run, state that does not match after a restart.
 3. Things that need a UI click or a tool call: add a temporary env-gated line in `setup` of `src-tauri/src/lib.rs`
    (for example start every configured dev server when `T<task>` is set), plus `tracing::warn!` lines on the paths in
    question (`RunEvent::Exit`, the second-signal exit). Remove them before committing (`git diff` must not show them).
+   A bot turn needs no API key: write `custom-models.json` in the test data dir
+   (`[{"provider":"fake","id":"m","name":"m","api":"openai-completions","base_url":"http://127.0.0.1:<port>/v1","reasoning":false,"input":["text"],"cost":{"input":0,"output":0,"cache_read":0,"cache_write":0},"context_window":100000,"max_tokens":4000}]`),
+   run a small `Bun.serve` that answers `POST /v1/chat/completions` with SSE `chat.completion.chunk` lines (a
+   `tool_calls` delta for `bash` with `{"command":"sleep 300"}`, or text one chunk a second to stay mid-stream),
+   and in `setup` call `bots::create` (model `fake/m`) and `bots::send_user_message` a few seconds after start.
+   To see where a quit hangs, spawn a thread on the first quit signal that runs
+   `/usr/bin/sample <own pid> 3 -file /tmp/...` after 8 s.
 4. To reproduce the user's real runner, copy `scripts/dev.ts` to `/tmp`, change `PORT` (1423 is the user's) and add
    `cwd: <worktree>` to the `Bun.spawn` options. Put it in a `/tmp` package.json script, start it in its own group
    (`perl -e 'setpgrp(0,0); exec @ARGV' bun run m`), then act:
    Ctrl-C = `kill -INT -<group of bun run m>`, reload = `curl -X POST 127.0.0.1:<port>/rust`,
    crash = `kill -KILL <app pid>`.
-5. Observe with `ps -axo pid,ppid,pgid,command` at +1 s and +5 s, and `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
+5. Observe with `ps -axo pid,ppid,pgid,command | grep -E "t<task>|<worktree path>"` (never a looser filter: it
+   shows the user's own app and vite) at +1 s and +5 s, and `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
    Leftovers show PPID 1. Races need several trials (loop the script 3 to 4 times).
+   For the user's terminal case run the runner under a pty instead of perl: `sleep 99999 | script -q /dev/null bun run m`.
+   dev.ts then sits in a session of its own, which `dev_server` stop does not reach: first
+   `kill -INT -<dev.ts group>`, wait until the copy's `PORT` is free, then stop the dev server.
+   To keep off the user's vite, give the copy `--config` with `"beforeDevCommand":"bun run dev --port 1431","devUrl":"http://localhost:1431"`.
 6. For a past incident, the macOS unified log shows when the user's app ended:
    `log show --start "<time>" --end "<time>" --style compact --predicate 'eventMessage CONTAINS "appDeath" OR eventMessage CONTAINS "Entering exit handler"'`.
    "Entering exit handler" means the process called `exit()` (not killed by a signal). The thread id of that line
