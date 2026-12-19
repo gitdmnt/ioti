@@ -74,12 +74,29 @@ do not run, state that does not match after a restart.
    Process start times come from `ps -o lstart` lines bots printed in harness.db events, or from `ps -o lstart` of
    the live runner (a dev.ts newer than the incident means the user started it again). `pmset -g log | grep
    "Display is turned"` tells whether the user was away. Crash reports are in `~/Library/Logs/DiagnosticReports/ioti-*.ips`.
+7. Reading a crash report: the `.ips` file is one JSON header line and then JSON (`json.loads` of the rest);
+   `threads[faultingThread].frames` with `usedImages[imageIndex].name`, plus `procLaunch`, `procStartAbsTime`,
+   `procExitAbsTime` (ticks of 1/24 MHz) and the `ioti` image's `uuid` (which build it was). A SIGABRT whose main
+   thread shows `objc_exception_rethrow` under `-[NSAppleEventManager dispatchRawAppleEvent:...]` and no Rust frame
+   is a Rust panic that unwound through an AppKit callback, usually tauri's `panic!("Failed to setup app: {e}")` when
+   the `setup` closure in `src-tauri/src/lib.rs` returned Err (setup runs inside the launch Apple Event). The panic
+   text went only to the app's stderr (the user's terminal). `procLaunch` can be seconds or minutes before the first
+   unified-log line of the pid; time the start from that line (`log show ... --predicate 'process == "ioti"'`).
+   To confirm the mechanism, make setup fail in a test instance (hold the test harness.db with Python
+   `sqlite3.connect(db, isolation_level=None).execute("BEGIN IMMEDIATE")` and sleep) and compare the new report.
+8. To reproduce on the build of the incident: find the commit on main by its time (`git log --date=...`),
+   `git archive <rev> | tar -x -C /tmp/<dir>`, `ln -s <worktree>/node_modules /tmp/<dir>/node_modules`, a dev.ts copy
+   with that `cwd` and another `PORT`, started by `dev_server` with env `CARGO_TARGET_DIR=/tmp/<dir>-target` (never the
+   main checkout's target) and another identifier. `tauri dev` waits for its `devUrl`, so keep a vite on 1431 running
+   as a separate dev server and give the copy `"beforeDevCommand":"sleep 99999"`. A full build takes about 4 minutes.
+   A cold start after a crash: start the dev server again by name. Run the same trial on the current build to show the fix.
 
 ## Clean up
 
 Kill only what you started (by group), stop the test dev server, and delete the test data: the data dir
 `~/Library/Application Support/net.udama.ioti.t<task>`, the `~/Library/Caches/` entry of the same identifier, and the
 webview store `~/Library/WebKit/ioti/WebsiteDataStore/<UUID from the log, lowercase>` (never
-`~/Library/WebKit/ioti/WebsiteData`, which is the user's), and the `/tmp` copies. The dev server entry stays in the user's list until their app restarts.
+`~/Library/WebKit/ioti/WebsiteData`, which is the user's), the `/tmp` copies (with any `/tmp` target), and the
+`ioti-*.ips` crash reports your test instances added (by their time; keep the incident's). The dev server entry stays in the user's list until their app restarts.
 The disk is often nearly full: if a build fails with "No space left on device", delete the worktree's
 `target/debug/incremental` and rerun with `CARGO_INCREMENTAL=0`.
