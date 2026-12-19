@@ -322,6 +322,64 @@ fn quit_on_signals(app: tauri::AppHandle) {
     });
 }
 
+/// Where a failed start leaves its reason, in the app's data dir. A start that gets through removes it.
+const START_ERROR: &str = "start-error.txt";
+
+/// The app's start, after which the event loop runs. Its error goes to `start_failed`.
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let handle = app.handle().clone();
+    let state = open_state(&handle).map_err(|e| format!("{e:#}"))?;
+    if let Ok(dir) = handle.path().app_data_dir() {
+        let _ = std::fs::remove_file(dir.join(START_ERROR));
+    }
+    let core = state.core.clone();
+    if let Some(msg) = &state.data_error {
+        use tauri_plugin_notification::NotificationExt;
+        let _ = handle
+            .notification()
+            .builder()
+            .title("IOTI")
+            .body(msg)
+            .show();
+    }
+    app.manage(state);
+    // Focus events before `manage` found no state.
+    if let Err(e) = crate::unread::set_focused(&core, shell::window_focused(&handle)) {
+        tracing::warn!("unread focus: {e:#}");
+    }
+    shell::setup_tray(&handle)?;
+    shell::forward_events(handle.clone(), core.clone());
+    shell::setup_deep_links(&handle);
+    shell::setup_notification_clicks(&handle);
+    if let Err(e) = crate::forget::recover(&core) {
+        tracing::error!("forget recover: {e:#}");
+    }
+    #[cfg(debug_assertions)]
+    shell::selftest(handle.clone(), core.clone());
+    start_core(core);
+    quit_on_signals(handle.clone());
+    commands::stats::start_quota_poll(handle);
+    Ok(())
+}
+
+/// Writes why the start failed to `START_ERROR` and the log, then exits with 1. An error returned to tauri would
+/// panic instead; on macOS setup runs inside the launch Apple Event, which turns that panic into an abort whose
+/// crash report names no Rust frame, and the reason only reaches the terminal.
+fn start_failed(app: &tauri::AppHandle, e: &dyn std::error::Error) -> ! {
+    tracing::error!("the app could not start: {e}");
+    if let Ok(dir) = app.path().app_data_dir() {
+        let path = dir.join(START_ERROR);
+        let text = format!(
+            "{} the app could not start: {e}\n",
+            chrono::Local::now().to_rfc3339()
+        );
+        if let Err(w) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, text)) {
+            tracing::error!("writing {}: {w}", path.display());
+        }
+    }
+    std::process::exit(1);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
@@ -338,35 +396,9 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
-            let handle = app.handle().clone();
-            let state = open_state(&handle).map_err(|e| format!("{e:#}"))?;
-            let core = state.core.clone();
-            if let Some(msg) = &state.data_error {
-                use tauri_plugin_notification::NotificationExt;
-                let _ = handle
-                    .notification()
-                    .builder()
-                    .title("IOTI")
-                    .body(msg)
-                    .show();
+            if let Err(e) = setup(app) {
+                start_failed(app.handle(), &*e);
             }
-            app.manage(state);
-            // Focus events before `manage` found no state.
-            if let Err(e) = crate::unread::set_focused(&core, shell::window_focused(&handle)) {
-                tracing::warn!("unread focus: {e:#}");
-            }
-            shell::setup_tray(&handle)?;
-            shell::forward_events(handle.clone(), core.clone());
-            shell::setup_deep_links(&handle);
-            shell::setup_notification_clicks(&handle);
-            if let Err(e) = crate::forget::recover(&core) {
-                tracing::error!("forget recover: {e:#}");
-            }
-            #[cfg(debug_assertions)]
-            shell::selftest(handle.clone(), core.clone());
-            start_core(core);
-            quit_on_signals(handle.clone());
-            commands::stats::start_quota_poll(handle);
             Ok(())
         })
         .on_window_event(shell::on_window_event)
