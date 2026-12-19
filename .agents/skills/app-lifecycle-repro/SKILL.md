@@ -24,6 +24,16 @@ do not run, state that does not match after a restart.
   by the identifier and printed at start (`webview data store ...` in the log). So a test instance never opens the
   user's localStorage under `~/Library/WebKit/ioti/WebsiteData`. Always pass an identifier other than
   `net.udama.ioti`: under that one the instance shares the user's harness.db and webview storage.
+- An agent's `bash` finds `bun`, `cargo`, `node`, `npm`, `npx` first as shims in
+  `~/Library/Caches/net.udama.ioti/build/bin` (hard links of the app binary). Each waits for a file-lock slot
+  `build/<name>-lock.N` (limits in `build/limits.json`, bun is 1) and says nothing while it waits. So a bot's
+  `bun run reload rust` that "hangs" may never have reached dev.ts. Before blaming the quit, check who holds
+  the slot: `lsof -F pc ~/Library/Caches/net.udama.ioti/build/bun-lock.1`. Then `sample <pid> 1` on the waiting
+  process: `shim::slot_for` with `sleep` on the stack is a slot wait. Shims left over from an app that has quit
+  (PPID 1, an older inode in `lsof -d txt`) keep their slot forever. To run your own test runner without the
+  wait, call real bun by its path (`~/.bun/bin/bun`).
+- Bun.serve in dev.ts closes a request after 10 s of idle by default. A stop that takes longer shows as a failed
+  reload while the restart still goes on.
 
 ## Steps
 
@@ -61,7 +71,9 @@ do not run, state that does not match after a restart.
    `log show --start "<time>" --end "<time>" --style compact --predicate 'eventMessage CONTAINS "appDeath" OR eventMessage CONTAINS "Entering exit handler"'`.
    "Entering exit handler" means the process called `exit()` (not killed by a signal). The thread id of that line
    does not tell the main thread from others: tauri's normal exit also runs it off the main thread.
-   Process start times come from `ps -o lstart` lines bots printed in harness.db events.
+   Process start times come from `ps -o lstart` lines bots printed in harness.db events, or from `ps -o lstart` of
+   the live runner (a dev.ts newer than the incident means the user started it again). `pmset -g log | grep
+   "Display is turned"` tells whether the user was away. Crash reports are in `~/Library/Logs/DiagnosticReports/ioti-*.ips`.
 
 ## Clean up
 
