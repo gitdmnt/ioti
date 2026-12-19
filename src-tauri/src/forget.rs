@@ -1795,6 +1795,7 @@ fn render_event(row: &EventRow) -> anyhow::Result<String> {
             Content::Text { text } => format!("\n[{i}] text: {text}"),
             Content::Thinking { thinking, .. } => format!("\n[{i}] thinking: {thinking}"),
             Content::Image { mime_type, .. } => format!("\n[{i}] image ({mime_type})"),
+            Content::Audio { mime_type, .. } => format!("\n[{i}] audio ({mime_type})"),
             Content::ToolCall {
                 id,
                 name,

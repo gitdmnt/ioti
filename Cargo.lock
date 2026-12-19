@@ -899,9 +899,9 @@ checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
 
 [[package]]
 name = "byteorder"
-version = "1.5.0"
+version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
+checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
 
 [[package]]
 name = "byteorder-lite"
@@ -3155,7 +3155,7 @@ checksum = "b28156deaa5fb6c0f06c23351eefb194a4bc8e3a0e934c3cb13ff8496aa30481"
 [[package]]
 name = "ioti-core"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=000090c#000090c679c0886d30a1dcdb4ba16b4104a5aaad"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=6919919#691991945255c2da67d502dc270049ec07b2a6fe"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3168,6 +3168,7 @@ dependencies = [
  "ioti-platform",
  "ioti-router",
  "ioti-web",
+ "lofty",
  "rand 0.10.4",
  "regex",
  "reqwest",
@@ -3186,7 +3187,7 @@ dependencies = [
 [[package]]
 name = "ioti-discord"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=000090c#000090c679c0886d30a1dcdb4ba16b4104a5aaad"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=6919919#691991945255c2da67d502dc270049ec07b2a6fe"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3210,7 +3211,7 @@ dependencies = [
 [[package]]
 name = "ioti-platform"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=000090c#000090c679c0886d30a1dcdb4ba16b4104a5aaad"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=6919919#691991945255c2da67d502dc270049ec07b2a6fe"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -3232,7 +3233,7 @@ dependencies = [
 [[package]]
 name = "ioti-router"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=000090c#000090c679c0886d30a1dcdb4ba16b4104a5aaad"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=6919919#691991945255c2da67d502dc270049ec07b2a6fe"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3260,7 +3261,7 @@ dependencies = [
 [[package]]
 name = "ioti-web"
 version = "0.1.0"
-source = "git+https://github.com/gitdmnt/ioti-core?rev=000090c#000090c679c0886d30a1dcdb4ba16b4104a5aaad"
+source = "git+https://github.com/gitdmnt/ioti-core?rev=6919919#691991945255c2da67d502dc270049ec07b2a6fe"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3764,6 +3765,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
 dependencies = [
  "scopeguard",
+]
+
+[[package]]
+name = "lofty"
+version = "0.26.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2250c05c4266e8c4cae84aa40a4cb278d6b87f9929e2eefea18277a66115fb95"
+dependencies = [
+ "byteorder",
+ "data-encoding",
+ "lofty_attr",
+ "log",
+ "ogg_pager",
+ "paste",
+]
+
+[[package]]
+name = "lofty_attr"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17297e92bad0040ec2bea62ee1ff7059ff9fdbaf29adbae5a3e402274bc163e6"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -4439,6 +4465,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ogg_pager"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "166611b491f939446e64c6be930843a31eb8e6798204ec3e9f57e084c18e7446"
+dependencies = [
+ "byteorder",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4555,6 +4590,12 @@ dependencies = [
  "smallvec",
  "windows-link",
 ]
+
+[[package]]
+name = "paste"
+version = "1.0.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
 name = "pastey"
