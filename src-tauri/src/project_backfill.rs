@@ -146,7 +146,7 @@ pub fn infer_task_projects(core: &Core, apply: bool) -> anyhow::Result<Plan> {
     let (mut tasks_rewritten, mut requests_rewritten) = (0, 0);
     if apply {
         core.db.with(|c| {
-            let tx = c.transaction()?;
+            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             for g in &out {
                 let Some(pid) = g.project_id else { continue };
                 tasks_rewritten += tx.execute(

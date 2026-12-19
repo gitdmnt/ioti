@@ -716,7 +716,7 @@ pub fn submit(
     }
     let now = now_ms();
     let id = core.db.with(|c| {
-        let tx = c.transaction()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute(
             "INSERT INTO task_reports(bot_id, task_id, kind, body, raw, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
             params![bot_id, task_id, kind, serde_json::to_string(&body)?, raw, now],

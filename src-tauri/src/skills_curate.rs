@@ -305,7 +305,7 @@ fn archive(core: &Core, s: &Skill, reason: &str, to: &Path) -> anyhow::Result<()
     ensure!(from.is_dir(), "{} is not there", from.display());
     std::fs::create_dir_all(to.parent().expect("a stash path has a parent"))?;
     core.db.with(|c| {
-        let tx = c.transaction()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute(
             "UPDATE skills SET state = 'archived', archived_at = ?2, archive_reason = ?3, origin_dir = dir,
                stash_dir = ?4, dir = ?4

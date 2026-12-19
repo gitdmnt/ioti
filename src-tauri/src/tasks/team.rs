@@ -532,7 +532,7 @@ fn join(
     args: &serde_json::Value,
 ) -> anyhow::Result<()> {
     let thread_id = core.db.with(|c| {
-        let tx = c.transaction()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let now = now_ms();
         tx.execute(
             "INSERT INTO threads(bot_id, created_at) VALUES (?1, ?2)",

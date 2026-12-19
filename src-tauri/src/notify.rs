@@ -327,7 +327,7 @@ async fn deliver(
     }
     let ts = now_ms();
     let reserved: Option<Vec<(Channel, i64)>> = core.db.with(|c| {
-        let tx = c.transaction()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let dup: Option<i64> = match &key {
             Some(k) => tx.query_row("SELECT 1 FROM notification_log WHERE dedupe_key = ?1 LIMIT 1", [k], |r| r.get(0)).optional()?,
             None if kind == "test" => None,

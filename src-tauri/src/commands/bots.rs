@@ -67,7 +67,7 @@ fn deserialize_effort_patch<'de, D: serde::Deserializer<'de>>(
 /// drawn icon, the model picker) is never put back. Checks the fields as `bots::update` does.
 fn apply_bot_patch(db: &ioti_core::db::Db, id: i64, patch: BotPatch) -> anyhow::Result<()> {
     db.with(|c| {
-        let tx = c.transaction()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let (model, roles): (String, Option<String>) = tx
             .query_row(
                 "SELECT model, model_roles FROM bots WHERE id = ?1",

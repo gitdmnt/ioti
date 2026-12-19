@@ -195,7 +195,7 @@ fn copy_db(
     )?;
     drop(source);
 
-    let tx = copy.transaction()?;
+    let tx = copy.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let rewritten = rewrite_paths(&tx, from, to)?;
     tx.commit()?;
     let check: String = copy.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;

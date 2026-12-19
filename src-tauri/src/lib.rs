@@ -198,17 +198,13 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
     let auth = Arc::new(auth);
     let catalog = Arc::new(Catalog::load(&dir.join("custom-models.json"))?);
     let llm = Arc::new(Router::new(catalog.clone(), auth.clone())?);
-    let core = Core::open(
+    let core = open_core(
         dir,
         llm,
         catalog.clone(),
         auth.clone(),
         tauri::async_runtime::handle().inner().clone(),
         &[&ioti_discord::SCHEMA, &app::SCHEMA],
-        |core| {
-            ioti_discord::register(core, Arc::new(bots::Connections));
-            app::register(core);
-        },
     )?;
     build_env::init(&core);
     Ok(AppState {
@@ -218,6 +214,55 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
         data_error,
         catalog,
         prompts: Default::default(),
+    })
+}
+
+/// `Core::open` with the app's registrations, on the schemas `hosts`. Another connection may write to the database
+/// while the open's migration transaction has read and not yet written: the shims' `command_waits` rows from the
+/// commands of an app that has quit (its `bash` trees outlive it), or that app still quitting while its successor
+/// starts. The transaction (ioti-core's `Db::init_with`, deferred) then fails at its first write with
+/// SQLITE_BUSY_SNAPSHOT, which no busy timeout waits for. It rolled back whole, and the steps before it leave
+/// what the next open finishes, so the open is tried again.
+fn open_core(
+    dir: std::path::PathBuf,
+    llm: Arc<dyn ioti_router::Llm>,
+    catalog: Arc<Catalog>,
+    auth: Arc<AuthStore>,
+    rt: tokio::runtime::Handle,
+    hosts: &[&ioti_core::db::Schema],
+) -> anyhow::Result<Arc<Core>> {
+    const TRIES: u32 = 10;
+    let mut tries = 1;
+    loop {
+        let opened = Core::open(
+            dir.clone(),
+            llm.clone(),
+            catalog.clone(),
+            auth.clone(),
+            rt.clone(),
+            hosts,
+            |core| {
+                ioti_discord::register(core, Arc::new(bots::Connections));
+                app::register(core);
+            },
+        );
+        match opened {
+            Err(e) if tries < TRIES && is_busy(&e) => {
+                tracing::warn!("opening the database, try {tries}: {e:#}");
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            opened => return opened,
+        }
+    }
+}
+
+/// Whether `e` is SQLite's SQLITE_BUSY, of any extended code (517 is BUSY_SNAPSHOT).
+fn is_busy(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        c.downcast_ref::<rusqlite::Error>()
+            .and_then(rusqlite::Error::sqlite_error_code)
+            == Some(rusqlite::ErrorCode::DatabaseBusy)
     })
 }
 
@@ -360,5 +405,54 @@ mod tests {
         assert_ne!(store("net.udama.ioti.t72"), store("net.udama.ioti.t722"));
         assert_eq!(store("net.udama.ioti.t722"), store("net.udama.ioti.t722"));
         assert_eq!(format_uuid([0xab; 16]).len(), 36);
+    }
+
+    /// How many times `ANOTHER_WRITER` ran: the first time it commits a write from a connection of its own.
+    static WRITER_RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    /// In the open's migration transaction, which has read and not yet written, another connection commits a
+    /// write once (a shim's `command_waits` row, the app before that is still quitting): the transaction's later
+    /// write then fails with SQLITE_BUSY_SNAPSHOT (517) at once, whatever the busy timeout.
+    fn write_from_another_connection(conn: &rusqlite::Connection) -> anyhow::Result<()> {
+        if WRITER_RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            let other = rusqlite::Connection::open(conn.path().expect("a file database"))?;
+            other.execute(
+                "INSERT INTO settings (key, value) VALUES ('another_writer', '\"1\"')",
+                [],
+            )?;
+        }
+        Ok(())
+    }
+
+    const ANOTHER_WRITER: ioti_core::db::Schema = ioti_core::db::Schema {
+        name: "another writer",
+        before: |_| Ok(()),
+        sql: &[],
+        added_columns: &[],
+        migrate: write_from_another_connection,
+    };
+
+    #[test]
+    fn the_start_outlasts_a_write_of_another_connection_during_the_migration() {
+        let dir = tempfile::tempdir().unwrap();
+        let hosts: [&ioti_core::db::Schema; 2] = [&ioti_discord::SCHEMA, &app::SCHEMA];
+        // A database of an earlier start: the migration then only reads until its last steps.
+        drop(ioti_core::db::Db::open_with(&dir.path().join("harness.db"), &hosts).unwrap());
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let core = open_core(
+            dir.path().to_path_buf(),
+            Arc::new(ioti_router::ScriptedLlm::new([])),
+            Arc::new(Catalog::from_models(vec![])),
+            Arc::new(AuthStore::in_memory()),
+            rt.handle().clone(),
+            &[&ANOTHER_WRITER, hosts[0], hosts[1]],
+        )
+        .unwrap();
+        // The first try lost to the other write; the second one opened.
+        assert_eq!(WRITER_RUNS.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(
+            core.db.setting::<String>("another_writer").unwrap(),
+            Some("1".into())
+        );
     }
 }

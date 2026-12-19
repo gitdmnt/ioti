@@ -573,7 +573,7 @@ pub fn discard(core: &Core, job_id: i64) -> anyhow::Result<()> {
 /// so an `applying` job with a plan was never applied and can be re-applied.
 pub fn recover(core: &Core) -> anyhow::Result<()> {
     let changed = core.db.with(|c| {
-        let tx = c.transaction()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut changed = Vec::new();
         {
             let mut st = tx.prepare("SELECT id, state, plan FROM forget_jobs WHERE state IN ('searching', 'applying', 'verifying')")?;
@@ -1091,7 +1091,7 @@ fn apply_tx(
     job_id: i64,
     bot_id: Option<i64>,
 ) -> anyhow::Result<Applied> {
-    let tx = c.transaction()?;
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let plan = load_plan(&tx, job_id)?;
     let r = resolve(&tx, &plan)?;
     let now = now_ms();
@@ -1437,7 +1437,7 @@ async fn run_pass(
 /// Events (and their events_fts rows, via trigger) cascade with the thread.
 fn delete_thread(core: &Core, thread_id: i64) -> anyhow::Result<()> {
     core.db.with(|c| {
-        let tx = c.transaction()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         thread::delete_tools(&tx, "?1", thread_id)?;
         tx.execute("DELETE FROM threads WHERE id = ?1", [thread_id])?;
         Ok(tx.commit()?)

@@ -127,7 +127,7 @@ pub fn create(core: &Core, input: &BotInput) -> anyhow::Result<Bot> {
     let input = &input;
     let (tools, model, model_roles) = validate(input)?;
     let (id, thread) = core.db.with(|c| {
-        let tx = c.transaction()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute(
             "INSERT INTO bots(name, title, avatar, role_prompt, model, tools, tools_tasks_only, model_roles, created_at, sort_order, effort) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM bots), ?10)",
             params![input.name.trim(), input.title, input.avatar, input.role_prompt, model, tools, input.tools_tasks_only, model_roles, now_ms(), input.effort.map(roles::effort_name)],
@@ -165,7 +165,7 @@ pub fn list(core: &Core) -> anyhow::Result<Vec<Bot>> {
 /// (created meanwhile) keep their relative order after the listed ones.
 pub fn reorder(core: &Core, ids: &[i64]) -> anyhow::Result<()> {
     core.db.with(|c| {
-        let tx = c.transaction()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut rest: Vec<i64> = tx
             .prepare("SELECT id FROM bots ORDER BY sort_order, id")?
             .query_map([], |r| r.get(0))?
@@ -214,7 +214,7 @@ pub fn delete(core: &Core, id: i64) -> anyhow::Result<()> {
     crate::tasks::abort_bot(core, id);
     ioti_core::platform::bot_removed(core, id);
     let threads: Vec<i64> = core.db.with(|c| {
-        let tx = c.transaction()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let ids = tx
             .prepare("SELECT id FROM threads WHERE bot_id = ?1")?
             .query_map([id], |r| r.get(0))?

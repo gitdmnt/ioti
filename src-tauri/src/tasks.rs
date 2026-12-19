@@ -380,7 +380,7 @@ pub fn create(core: &Arc<Core>, bot_id: i64, input: &TaskInput) -> anyhow::Resul
         "worktree"
     };
     let (id, thread_id) = core.db.with(|c| {
-        let tx = c.transaction()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let now = now_ms();
         tx.execute(
             "INSERT INTO threads(bot_id, created_at) VALUES (?1, ?2)",
@@ -871,7 +871,7 @@ fn apply_move(core: &Core, id: i64, to: &Move) -> anyhow::Result<String> {
     let t = get(core, id)?;
     let isolation = isolation_after(&t, to);
     core.db.with(|c| {
-        let tx = c.transaction()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute(
             "UPDATE tasks SET project_id = ?2, isolation = ?3, worktree = NULL, branch = NULL, base_sha = NULL,
                base_ref = NULL, merge_state = 'none', merged_sha = NULL, integrate = NULL, pr_number = NULL,
