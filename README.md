@@ -60,6 +60,12 @@ bun tauri build     # build the release app bundle
 `bun run dev:manual` starts the dev build without file watching; `bun run
 reload` then reloads the webview on request.
 
+On macOS, run `scripts/dev-signing-setup.sh` once: it makes the self-signed certificate "IOTI Dev Signing" in a
+keychain of its own (`~/Library/Keychains/ioti-dev-signing.keychain-db`), and every debug build of `ioti` is then
+signed with it after linking (`.cargo/config.toml`, `scripts/macos-dev-linker.sh`). The app's designated
+requirement then stays the same across rebuilds, so "Always Allow" on the keychain prompt for its MCP sign-ins
+holds. Without it the build stays ad-hoc signed, with one linker warning saying so.
+
 Checks (the same as CI):
 
 ```sh

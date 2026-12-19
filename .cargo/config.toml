@@ -1,0 +1,4 @@
+# On macOS the app of a debug build is signed with a fixed certificate after linking, so the keychain's
+# "Always Allow" holds across rebuilds (scripts/macos-dev-linker.sh, scripts/dev-signing-setup.sh).
+[target.'cfg(target_os = "macos")']
+linker = "scripts/macos-dev-linker.sh"
