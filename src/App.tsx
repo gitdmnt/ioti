@@ -85,54 +85,55 @@ function Shell() {
   return (
     <div className="app">
       <nav className="sidebar">
-        {shown.map((b) => (
-          <div
-            key={b.id}
-            tabIndex={0}
-            draggable
-            className={`nav-item bot ${sel({ view: "bot", botId: b.id }) ? "active" : ""} ${drag === b.id ? "dragging" : ""} ${drop?.id === b.id ? (drop.after ? "drop-after" : "drop-before") : ""}`}
-            title={t.app.reorderHint}
-            onClick={() => setRoute({ view: "bot", botId: b.id })}
-            onKeyDown={(e) => {
-              if (e.target !== e.currentTarget) return;
-              if (e.key === "Enter") setRoute({ view: "bot", botId: b.id });
-              else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        <div className="sidebar-bots">
+          {shown.map((b) => (
+            <div
+              key={b.id}
+              tabIndex={0}
+              draggable
+              className={`nav-item bot ${sel({ view: "bot", botId: b.id }) ? "active" : ""} ${drag === b.id ? "dragging" : ""} ${drop?.id === b.id ? (drop.after ? "drop-after" : "drop-before") : ""}`}
+              title={t.app.reorderHint}
+              onClick={() => setRoute({ view: "bot", botId: b.id })}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === "Enter") setRoute({ view: "bot", botId: b.id });
+                else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+                  e.preventDefault();
+                  saveOrder(moveStep((bots.data ?? []).map((x) => x.id), b.id, e.key === "ArrowUp" ? -1 : 1, shown.map((x) => x.id)));
+                }
+              }}
+              onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(b.id)); setDrag(b.id); }}
+              onDragOver={(e) => {
+                if (drag === null) return;
                 e.preventDefault();
-                saveOrder(moveStep((bots.data ?? []).map((x) => x.id), b.id, e.key === "ArrowUp" ? -1 : 1, shown.map((x) => x.id)));
-              }
-            }}
-            onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(b.id)); setDrag(b.id); }}
-            onDragOver={(e) => {
-              if (drag === null) return;
-              e.preventDefault();
-              const r = e.currentTarget.getBoundingClientRect();
-              const after = e.clientY > r.top + r.height / 2;
-              if (drop?.id !== b.id || drop.after !== after) setDrop({ id: b.id, after });
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (drag !== null && drop) saveOrder(moveBefore((bots.data ?? []).map((x) => x.id), drag, drop.id, drop.after));
-              endDrag();
-            }}
-            onDragEnd={endDrag}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              // The context-menu key gives no pointer position: open the menu at the row.
-              const r = e.currentTarget.getBoundingClientRect();
-              setMenu(e.clientX || e.clientY ? { id: b.id, x: e.clientX, y: e.clientY } : { id: b.id, x: r.left + r.width / 2, y: r.bottom });
-            }}
-          >
-            <Avatar avatar={b.avatar} name={b.name} status={b.status} unread={b.unread} size={32} />
-            <div className="nav-text">
-              <div className="nav-name">{b.name}</div>
-              <div className="muted small">{b.title || t.botStatus[b.status]}</div>
+                const r = e.currentTarget.getBoundingClientRect();
+                const after = e.clientY > r.top + r.height / 2;
+                if (drop?.id !== b.id || drop.after !== after) setDrop({ id: b.id, after });
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (drag !== null && drop) saveOrder(moveBefore((bots.data ?? []).map((x) => x.id), drag, drop.id, drop.after));
+                endDrag();
+              }}
+              onDragEnd={endDrag}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                // The context-menu key gives no pointer position: open the menu at the row.
+                const r = e.currentTarget.getBoundingClientRect();
+                setMenu(e.clientX || e.clientY ? { id: b.id, x: e.clientX, y: e.clientY } : { id: b.id, x: r.left + r.width / 2, y: r.bottom });
+              }}
+            >
+              <Avatar avatar={b.avatar} name={b.name} status={b.status} unread={b.unread} size={32} />
+              <div className="nav-text">
+                <div className="nav-name">{b.name}</div>
+                <div className="muted small">{b.title || t.botStatus[b.status]}</div>
+              </div>
             </div>
-          </div>
-        ))}
+          ))}
+          <button className="ghost add" aria-label={t.app.newBot} title={t.app.newBot} onClick={() => setNewBot(true)}><Icon name="plus" /></button>
+          {bots.error && <div className="error small">{bots.error}</div>}
+        </div>
         {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[{ label: t.app.hideBot, icon: "eye-crossed", onSelect: () => hide(menu.id) }]} />}
-        <button className="ghost add" aria-label={t.app.newBot} title={t.app.newBot} onClick={() => setNewBot(true)}><Icon name="plus" /></button>
-        {bots.error && <div className="error small">{bots.error}</div>}
-        <div className="spacer" />
         <QuotaMeters onOpen={() => setRoute({ view: "stats", tab: "providers" })} />
         <div className="navs">
           <div className={`nav-item ${route.view === "forget" ? "active" : ""}`} onClick={() => setRoute({ view: "forget" })}>{t.app.forget}</div>

@@ -267,7 +267,9 @@ td .cell-wrap { white-space: normal; }
 /* ---------- shell ---------- */
 .app { display: flex; height: 100vh; padding: var(--gap); gap: var(--gap); }
 /* The sidebar has no panel: it is on the wallpaper. */
-.sidebar { width: var(--side-w); flex-shrink: 0; display: flex; flex-direction: column; gap: var(--s1); overflow-y: auto; }
+.sidebar { width: var(--side-w); flex-shrink: 0; display: flex; flex-direction: column; gap: var(--s1); }
+/* Only the bots scroll; the padding, cancelled by the margin, keeps the selected row's shadow from being cut. */
+.sidebar-bots { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--s1); padding: var(--s1); margin: calc(-1 * var(--s1)); }
 .nav-item { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-ctl); padding: 0 var(--s2); border-radius: var(--r2); cursor: pointer; font-weight: var(--w-strong); color: var(--muted); }
 .nav-item:hover { background: var(--fill); color: var(--fg); }
 .nav-item.active { background: var(--sel); color: var(--fg); box-shadow: var(--e1), inset 0 0 0 1px var(--plate-edge); }
@@ -280,7 +282,7 @@ td .cell-wrap { white-space: normal; }
 .nav-item.drop-before { box-shadow: 0 -2px 0 0 var(--focus); }
 .nav-item.drop-after { box-shadow: 0 2px 0 0 var(--focus); }
 .nav-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar > .add { align-self: flex-start; width: var(--h-in); height: var(--h-in); padding: 0; margin: var(--s1) var(--s2); }
+.sidebar-bots > .add { align-self: flex-start; width: var(--h-in); height: var(--h-in); padding: 0; margin: var(--s1) var(--s2); }
 .navs { display: flex; gap: var(--s1); }
 .navs > .nav-item { flex: 1; justify-content: center; gap: var(--s1); }
 /* Height -1: the well. .well carries the lit lip; .main is cut to the continuous corner and holds the paper;
