@@ -3348,6 +3348,8 @@ done"#;
         let t = get(&core, t.id).unwrap();
         assert_eq!(t.result.as_deref(), Some("As I said"));
         assert!(t.checklist.is_none());
+        // The report lands a moment after the status.
+        eventually(|| reports::get(&core, 1).is_ok()).await;
         assert_eq!(reports::get(&core, 1).unwrap().body.outcome, "Wrote it");
         assert_eq!(llm.seen.lock().unwrap().len(), 5);
     }

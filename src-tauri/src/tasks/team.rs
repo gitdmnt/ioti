@@ -713,7 +713,8 @@ mod tests {
         bot_inputs(core, bot).iter().any(|i| i.contains(outcome))
     }
 
-    fn kinds(core: &Core) -> Vec<(i64, String)> {
+    /// A request outside any thread (one made in the background) has no `thread_id`.
+    fn kinds(core: &Core) -> Vec<(Option<i64>, String)> {
         core.db
             .with(|c| {
                 let mut st =
@@ -867,11 +868,11 @@ mod tests {
                 .filter(|(_, kind)| kind == "member")
                 .map(|(t, _)| *t)
                 .collect::<Vec<_>>(),
-            [members[0], members[0], members[1]]
+            [Some(members[0]), Some(members[0]), Some(members[1])]
         );
         assert!(
             k.iter()
-                .all(|(th, kind)| (kind == "member") == members.contains(th))
+                .all(|(th, kind)| (kind == "member") == th.is_some_and(|t| members.contains(&t)))
         );
     }
 

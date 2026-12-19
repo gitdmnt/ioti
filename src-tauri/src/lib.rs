@@ -218,10 +218,10 @@ fn open_state(app: &tauri::AppHandle) -> anyhow::Result<AppState> {
 }
 
 /// `Core::open` with the app's registrations, on the schemas `hosts`. Another connection may write to the database
-/// while the open's migration transaction has read and not yet written: the app before it, still quitting while its
-/// successor starts. The transaction (ioti-core's `Db::init_with`, deferred) then fails at its first write with
-/// SQLITE_BUSY_SNAPSHOT, which no busy timeout waits for. It rolled back whole, and the steps before it leave
-/// what the next open finishes, so the open is tried again.
+/// while the open migrates: the app before it, still quitting while its successor starts. The migration
+/// transaction (ioti-core's `Db::init_with`) begins immediate and waits for that write; one that still fails with
+/// SQLITE_BUSY (a lock held past the busy timeout) rolled back whole, and the steps before it leave what the next
+/// open finishes, so the open is tried again.
 fn open_core(
     dir: std::path::PathBuf,
     llm: Arc<dyn ioti_router::Llm>,
@@ -381,6 +381,8 @@ pub fn run() {
             if let Some(state) = app.try_state::<AppState>() {
                 crate::dev_servers::stop_all(&state.core);
             }
+            // What bots' and tasks' `bash` commands left running ends with the app.
+            ioti_core::tools::shell::kill_all(std::time::Duration::from_secs(2));
         }
         _ => {}
     });
@@ -407,19 +409,23 @@ mod tests {
         assert_eq!(format_uuid([0xab; 16]).len(), 36);
     }
 
-    /// How many times `ANOTHER_WRITER` ran: the first time it commits a write from a connection of its own.
+    /// How many times `ANOTHER_WRITER` ran: the first time another connection writes on a thread of its own.
     static WRITER_RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static WRITER: std::sync::Mutex<Option<std::thread::JoinHandle<rusqlite::Result<usize>>>> =
+        std::sync::Mutex::new(None);
 
-    /// In the open's migration transaction, which has read and not yet written, another connection commits a
-    /// write once (the app before that, still quitting): the transaction's later
-    /// write then fails with SQLITE_BUSY_SNAPSHOT (517) at once, whatever the busy timeout.
+    /// In the open's migration transaction, which has read and not yet written, another connection writes once
+    /// (the app before that, still quitting). The migration begins immediate, so that write waits for its commit
+    /// instead of failing the migration with SQLITE_BUSY_SNAPSHOT (517).
     fn write_from_another_connection(conn: &rusqlite::Connection) -> anyhow::Result<()> {
         if WRITER_RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-            let other = rusqlite::Connection::open(conn.path().expect("a file database"))?;
-            other.execute(
-                "INSERT INTO settings (key, value) VALUES ('another_writer', '\"1\"')",
-                [],
-            )?;
+            let path = conn.path().expect("a file database").to_owned();
+            *WRITER.lock().unwrap() = Some(std::thread::spawn(move || {
+                rusqlite::Connection::open(path)?.execute(
+                    "INSERT INTO settings (key, value) VALUES ('another_writer', '\"1\"')",
+                    [],
+                )
+            }));
         }
         Ok(())
     }
@@ -448,8 +454,10 @@ mod tests {
             &[&ANOTHER_WRITER, hosts[0], hosts[1]],
         )
         .unwrap();
-        // The first try lost to the other write; the second one opened.
-        assert_eq!(WRITER_RUNS.load(std::sync::atomic::Ordering::SeqCst), 2);
+        // The first try opened; the other write landed after its commit.
+        assert_eq!(WRITER_RUNS.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let writer = WRITER.lock().unwrap().take().expect("the other writer ran");
+        assert_eq!(writer.join().unwrap().unwrap(), 1);
         assert_eq!(
             core.db.setting::<String>("another_writer").unwrap(),
             Some("1".into())
