@@ -1,5 +1,5 @@
 // Sub-agent tasks: the always-visible tray (tasks, open reports, open answer forms, dev servers), a bot's task list, and the task screen.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, isTaskActive, type Bot, type ChecklistItem, type ChecklistStatus, type LimitWait, type Project, type Task, type TaskStatus } from "../api";
 import { Avatar, Icon, providerLabel, useUi } from "../components";
 import { locale, t } from "../i18n";
@@ -80,12 +80,17 @@ const byActivity = (a: Task, b: Task) => Number(isTaskActive(b.status)) - Number
 /** Keeps `tasks_list(botId, true)` live: every `task_changed` re-fetches that one task. */
 function useTasks(botId: number | null) {
   const list = useAsync(() => api.tasksList(botId, true), [botId]);
+  // Reads can finish out of order: per task, only the latest one's answer is kept.
+  const reads = useRef(new Map<number, number>());
   useCoreEvent((e) => {
     if (e.type !== "task_changed" || (botId != null && e.bot_id !== botId)) return;
+    const n = (reads.current.get(e.task_id) ?? 0) + 1;
+    reads.current.set(e.task_id, n);
+    const latest = () => reads.current.get(e.task_id) === n;
     api.taskGet(e.task_id).then(
-      (tk) => list.setData((ts) => [tk, ...(ts ?? []).filter((x) => x.id !== tk.id)].sort(byActivity)),
+      (tk) => latest() && list.setData((ts) => [tk, ...(ts ?? []).filter((x) => x.id !== tk.id)].sort(byActivity)),
       // Gone (bot deleted): drop it.
-      () => list.setData((ts) => ts && ts.filter((x) => x.id !== e.task_id)),
+      () => latest() && list.setData((ts) => ts && ts.filter((x) => x.id !== e.task_id)),
     );
   });
   return list;

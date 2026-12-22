@@ -129,14 +129,19 @@ export function ThreadLog({ threadId, bots = [], botName = "", onOpenTask, queue
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   };
 
-  const loadLatest = () =>
-    api.threadEvents(threadId, null, 200).then((r) => {
+  // Reads can finish out of order: only the latest one's answer is kept.
+  const latestRead = useRef(0);
+  const loadLatest = () => {
+    const n = ++latestRead.current;
+    return api.threadEvents(threadId, null, 200).then((r) => {
+      if (n !== latestRead.current) return;
       // Rows may have been rewritten or deleted (forget): replace the latest window wholesale.
       setRows((old) => {
         const min = r[0]?.id ?? Infinity;
         return [...old.filter((x) => x.id < min), ...r];
       });
-    }, (e) => ui.error(errText(e)));
+    }, (e) => n === latestRead.current && ui.error(errText(e)));
+  };
 
   useEffect(() => {
     setRows([]);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   api, TRIGGER_EVENTS, type Memory, type MemoryMeter, type MemoryTrigger, type MemoryUsage, type MemoryVisibility, type Scope,
 } from "../api";
@@ -33,14 +33,26 @@ export function MemoryView({ scope }: { scope: Scope }) {
   const usage = useAsync(() => api.memoryUsage(scope), [scope.kind, scope.id]);
   const ui = useUi();
 
+  // Searches can finish out of order: only the latest one's answer is kept, and a refresh drops it.
+  const searchSeq = useRef(0);
+  const clearSearch = () => {
+    searchSeq.current++;
+    setSearched(null);
+  };
   const refresh = () => {
     list.reload();
     triggers.reload();
     usage.reload();
-    setSearched(null);
+    clearSearch();
   };
-  const search = () =>
-    query.trim() ? attempt(async () => setSearched(await api.memorySearch(scope, query.trim(), visibility)), ui.error) : setSearched(null);
+  const search = () => {
+    if (!query.trim()) return clearSearch();
+    const n = ++searchSeq.current;
+    return attempt(async () => {
+      const r = await api.memorySearch(scope, query.trim(), visibility);
+      if (n === searchSeq.current) setSearched(r);
+    }, ui.error);
+  };
   const save = (m: Memory, e: Draft) =>
     attempt(async () => {
       const expires = fromLocalInput(e.expires);
@@ -62,15 +74,15 @@ export function MemoryView({ scope }: { scope: Scope }) {
       <div className="row">
         <div className="tabs" role="tablist">
           {VISIBILITIES.map((v) => (
-            <button key={v.id} title={t.memory.visibilityHint[v.id]} role="tab" aria-selected={visibility === v.id} onClick={() => { setVisibility(v.id); setSearched(null); }}><Icon name={v.icon} /> {t.memory.visibility[v.id]}</button>
+            <button key={v.id} title={t.memory.visibilityHint[v.id]} role="tab" aria-selected={visibility === v.id} onClick={() => { setVisibility(v.id); clearSearch(); }}><Icon name={v.icon} /> {t.memory.visibility[v.id]}</button>
           ))}
-          <button role="tab" aria-selected={visibility === null} onClick={() => { setVisibility(null); setSearched(null); }}><Icon name="apps" /> {t.memory.all}</button>
+          <button role="tab" aria-selected={visibility === null} onClick={() => { setVisibility(null); clearSearch(); }}><Icon name="apps" /> {t.memory.all}</button>
         </div>
         <div className="spacer" />
         <form className="row" onSubmit={(e) => { e.preventDefault(); search(); }}>
           <input placeholder={t.memory.searchPlaceholder} value={query} onChange={(e) => setQuery(e.target.value)} />
           <button type="submit"><Icon name="search" /> {t.memory.search}</button>
-          {searched && <button type="button" className="ghost" onClick={() => { setSearched(null); setQuery(""); }}><Icon name="cross-small" /> {t.memory.clear}</button>}
+          {searched && <button type="button" className="ghost" onClick={() => { clearSearch(); setQuery(""); }}><Icon name="cross-small" /> {t.memory.clear}</button>}
         </form>
       </div>
       <p className="muted small">

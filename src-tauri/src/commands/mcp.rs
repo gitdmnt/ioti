@@ -2,7 +2,7 @@ use ioti_core::mcp_config::{self, Config, Connection, ServerConfig};
 use ioti_router::auth::SignInStatus;
 use tauri::{AppHandle, State};
 
-use super::Res;
+use super::{Res, blocking};
 use crate::AppState;
 use crate::login::{LoginUiEvent, WebviewLoginUi};
 
@@ -15,8 +15,8 @@ pub fn mcp_default_discovery_path() -> String {
 }
 
 #[tauri::command]
-pub fn mcp_config_get(state: State<'_, AppState>) -> Res<Config> {
-    Ok(mcp_config::get(&state.core)?)
+pub async fn mcp_config_get(state: State<'_, AppState>) -> Res<Config> {
+    blocking(&state, |core| mcp_config::get(core)).await
 }
 
 /// A saved server the edit renamed: its credentials go with it to the new name.
@@ -144,13 +144,16 @@ async fn set_renaming(
 
 /// Gives bot `bot_id` the saved server `server` (`on`) or takes it away, leaving the rest of the config as saved.
 #[tauri::command]
-pub fn mcp_bot_server_set(
+pub async fn mcp_bot_server_set(
     state: State<'_, AppState>,
     bot_id: i64,
     server: String,
     on: bool,
 ) -> Res<()> {
-    Ok(set_bot_server(&state.core, bot_id, &server, on)?)
+    blocking(&state, move |core| {
+        set_bot_server(core, bot_id, &server, on)
+    })
+    .await
 }
 
 fn set_bot_server(
@@ -197,13 +200,16 @@ pub async fn mcp_sign_in(
 
 /// The sign-in of server `name`, or `null` when it is not signed in.
 #[tauri::command]
-pub fn mcp_sign_in_status(state: State<'_, AppState>, name: String) -> Res<Option<SignInStatus>> {
-    Ok(mcp_config::sign_in_status(&state.core, &name)?)
+pub async fn mcp_sign_in_status(
+    state: State<'_, AppState>,
+    name: String,
+) -> Res<Option<SignInStatus>> {
+    blocking(&state, move |core| mcp_config::sign_in_status(core, &name)).await
 }
 
 #[tauri::command]
-pub fn mcp_sign_out(state: State<'_, AppState>, name: String) -> Res<()> {
-    Ok(mcp_config::sign_out(&state.core, &name)?)
+pub async fn mcp_sign_out(state: State<'_, AppState>, name: String) -> Res<()> {
+    blocking(&state, move |core| mcp_config::sign_out(core, &name)).await
 }
 
 #[cfg(test)]
@@ -512,16 +518,14 @@ pub fn mcp_approvals(state: State<'_, AppState>) -> Vec<crate::mcp_input::Approv
 /// The user's answer to an approval (`accept` with the filled fields keyed by elicitation, `decline`,
 /// `cancel`); the core sends the call again with it. Only the app answers: no bot tool reaches it.
 #[tauri::command]
-pub fn mcp_approval_answer(
+pub async fn mcp_approval_answer(
     state: State<'_, AppState>,
     id: u64,
     action: String,
     content: serde_json::Map<String, serde_json::Value>,
 ) -> Res<()> {
-    Ok(crate::mcp_input::answer(
-        &state.core,
-        id,
-        &action,
-        &content,
-    )?)
+    blocking(&state, move |core| {
+        crate::mcp_input::answer(core, id, &action, &content)
+    })
+    .await
 }

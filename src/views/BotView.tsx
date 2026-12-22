@@ -141,7 +141,12 @@ function Chat({ bot, bots, onOpenScreen, onOpenTask }: { bot: Bot; bots: Bot[]; 
 
   // Messages sent with Ctrl/Cmd+Enter while the bot works wait here for their turn.
   const [queued, setQueued] = useState<Queued[]>([]);
-  const loadQueued = () => api.botQueued(bot.id).then(setQueued, (e) => ui.error(errText(e)));
+  // Reads can finish out of order: only the latest one's answer is kept.
+  const queuedRead = useRef(0);
+  const loadQueued = () => {
+    const n = ++queuedRead.current;
+    return api.botQueued(bot.id).then((q) => n === queuedRead.current && setQueued(q), (e) => n === queuedRead.current && ui.error(errText(e)));
+  };
   useEffect(() => {
     setQueued([]);
     loadQueued();

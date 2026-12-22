@@ -8,22 +8,22 @@ use ioti_core::persona;
 use ioti_core::thread::EventRow;
 use tauri::State;
 
-use super::Res;
+use super::{Res, blocking};
 use crate::AppState;
 
 #[tauri::command]
-pub fn bots_list(state: State<'_, AppState>) -> Res<Vec<Bot>> {
-    Ok(bots::list(&state.core)?)
+pub async fn bots_list(state: State<'_, AppState>) -> Res<Vec<Bot>> {
+    blocking(&state, |core| bots::list(core)).await
 }
 
 #[tauri::command]
-pub fn bots_reorder(state: State<'_, AppState>, ids: Vec<i64>) -> Res<()> {
-    Ok(bots::reorder(&state.core, &ids)?)
+pub async fn bots_reorder(state: State<'_, AppState>, ids: Vec<i64>) -> Res<()> {
+    blocking(&state, move |core| bots::reorder(core, &ids)).await
 }
 
 #[tauri::command]
-pub fn bot_get(state: State<'_, AppState>, id: i64) -> Res<Bot> {
-    Ok(bots::get(&state.core, id)?)
+pub async fn bot_get(state: State<'_, AppState>, id: i64) -> Res<Bot> {
+    blocking(&state, move |core| bots::get(core, id)).await
 }
 
 /// Async so the icon drawing (`bot_icon::on_created`) can spawn on the runtime.
@@ -35,10 +35,13 @@ pub async fn bot_create(state: State<'_, AppState>, input: BotInput) -> Res<Bot>
 }
 
 #[tauri::command]
-pub fn bot_update(state: State<'_, AppState>, id: i64, input: BotInput) -> Res<Bot> {
-    let bot = bots::update(&state.core, id, &input)?;
-    ioti_discord::bot_updated(&state.core, id);
-    Ok(bot)
+pub async fn bot_update(state: State<'_, AppState>, id: i64, input: BotInput) -> Res<Bot> {
+    blocking(&state, move |core| {
+        let bot = bots::update(core, id, &input)?;
+        ioti_discord::bot_updated(core, id);
+        anyhow::Ok(bot)
+    })
+    .await
 }
 
 /// The fields of `BotInput` an edit changed; the others stay as they are in the database.
@@ -136,17 +139,18 @@ fn apply_bot_patch(db: &ioti_core::db::Db, id: i64, patch: BotPatch) -> anyhow::
 /// Saves an edit of an existing bot (the editor saves without a button, field by field). The Discord profile
 /// follows only a new name or avatar, which Discord rate limits.
 #[tauri::command]
-pub fn bot_patch(state: State<'_, AppState>, id: i64, patch: BotPatch) -> Res<Bot> {
-    let profile = patch.name.is_some() || patch.avatar.is_some();
-    apply_bot_patch(&state.core.db, id, patch)?;
-    let bot = bots::get(&state.core, id)?;
-    if profile {
-        ioti_discord::bot_updated(&state.core, id);
-    }
-    state
-        .core
-        .emit(ioti_core::CoreEvent::BotChanged { bot_id: id });
-    Ok(bot)
+pub async fn bot_patch(state: State<'_, AppState>, id: i64, patch: BotPatch) -> Res<Bot> {
+    blocking(&state, move |core| {
+        let profile = patch.name.is_some() || patch.avatar.is_some();
+        apply_bot_patch(&core.db, id, patch)?;
+        let bot = bots::get(core, id)?;
+        if profile {
+            ioti_discord::bot_updated(core, id);
+        }
+        core.emit(ioti_core::CoreEvent::BotChanged { bot_id: id });
+        anyhow::Ok(bot)
+    })
+    .await
 }
 
 /// Draws the bot's icon again: the same creature, or `new_subject` a newly drawn one.
@@ -156,8 +160,8 @@ pub async fn bot_icon_redraw(state: State<'_, AppState>, id: i64, new_subject: b
 }
 
 #[tauri::command]
-pub fn bot_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
-    Ok(bots::delete(&state.core, id)?)
+pub async fn bot_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
+    blocking(&state, move |core| bots::delete(core, id)).await
 }
 
 /// A message, or a built-in slash command (`/compact`): then resolves when it is done, with what it did.
@@ -180,39 +184,53 @@ pub async fn bot_send(
 /// Stops the running turn and takes back the queued messages, as omp's Esc does: their typed texts, oldest
 /// first, go back in the box.
 #[tauri::command]
-pub fn bot_cancel(state: State<'_, AppState>, id: i64) -> Res<Vec<String>> {
-    let texts = bots::unqueue(&state.core, id, None)?;
-    bots::cancel(&state.core, id);
-    Ok(texts)
+pub async fn bot_cancel(state: State<'_, AppState>, id: i64) -> Res<Vec<String>> {
+    blocking(&state, move |core| {
+        let texts = bots::unqueue(core, id, None)?;
+        bots::cancel(core, id);
+        anyhow::Ok(texts)
+    })
+    .await
 }
 
 /// The messages queued for the bot (Cmd+Enter while it works), oldest first.
 #[tauri::command]
-pub fn bot_queued(state: State<'_, AppState>, id: i64) -> Res<Vec<bots::Queued>> {
-    Ok(bots::queued(&state.core, id)?)
+pub async fn bot_queued(state: State<'_, AppState>, id: i64) -> Res<Vec<bots::Queued>> {
+    blocking(&state, move |core| bots::queued(core, id)).await
 }
 
 /// Takes one queued message back before its turn: its typed text, or `None` when its turn already started.
 #[tauri::command]
-pub fn bot_unqueue(state: State<'_, AppState>, id: i64, queued_id: i64) -> Res<Option<String>> {
-    Ok(bots::unqueue(&state.core, id, Some(queued_id))?.pop())
+pub async fn bot_unqueue(
+    state: State<'_, AppState>,
+    id: i64,
+    queued_id: i64,
+) -> Res<Option<String>> {
+    blocking(&state, move |core| {
+        anyhow::Ok(bots::unqueue(core, id, Some(queued_id))?.pop())
+    })
+    .await
 }
 
 /// The UI shows this bot's conversation (`None`: another view); it is read while the window is focused.
 #[tauri::command]
-pub fn bot_open(state: State<'_, AppState>, id: Option<i64>) -> Res<()> {
-    Ok(crate::unread::set_open(&state.core, id)?)
+pub async fn bot_open(state: State<'_, AppState>, id: Option<i64>) -> Res<()> {
+    blocking(&state, move |core| crate::unread::set_open(core, id)).await
 }
 
 /// The draft of a bot's or a task's message box.
 #[tauri::command]
-pub fn draft_get(state: State<'_, AppState>, chat: crate::drafts::Chat) -> Res<String> {
-    Ok(crate::drafts::get(&state.core, chat)?)
+pub async fn draft_get(state: State<'_, AppState>, chat: crate::drafts::Chat) -> Res<String> {
+    blocking(&state, move |core| crate::drafts::get(core, chat)).await
 }
 
 #[tauri::command]
-pub fn draft_set(state: State<'_, AppState>, chat: crate::drafts::Chat, text: String) -> Res<()> {
-    Ok(crate::drafts::set(&state.core, chat, &text)?)
+pub async fn draft_set(
+    state: State<'_, AppState>,
+    chat: crate::drafts::Chat,
+    text: String,
+) -> Res<()> {
+    blocking(&state, move |core| crate::drafts::set(core, chat, &text)).await
 }
 
 #[tauri::command]
@@ -237,31 +255,32 @@ pub fn tool_names() -> Vec<String> {
 
 /// Newest `limit` events with id < `before_id`, ascending, as the transcript shows them (`transcript.rs`).
 #[tauri::command]
-pub fn thread_events(
+pub async fn thread_events(
     state: State<'_, AppState>,
     thread_id: i64,
     before_id: Option<i64>,
     limit: Option<usize>,
 ) -> Res<Vec<EventRow>> {
-    Ok(crate::transcript::events(
-        &state.core,
-        thread_id,
-        before_id,
-        limit.unwrap_or(200),
-    )?)
+    blocking(&state, move |core| {
+        crate::transcript::events(core, thread_id, before_id, limit.unwrap_or(200))
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn memory_list(
+pub async fn memory_list(
     state: State<'_, AppState>,
     scope: Scope,
     visibility: Option<String>,
 ) -> Res<Vec<Memory>> {
-    Ok(memory::list(&state.core, scope, visibility.as_deref())?)
+    blocking(&state, move |core| {
+        memory::list(core, scope, visibility.as_deref())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn memory_add(
+pub async fn memory_add(
     state: State<'_, AppState>,
     scope: Scope,
     visibility: String,
@@ -269,19 +288,22 @@ pub fn memory_add(
     title: Option<String>,
     expires_at: Option<i64>,
 ) -> Res<i64> {
-    let m = memory::NewMemory {
-        title,
-        expires_at,
-        ..memory::NewMemory::new(&visibility, &text, "user")
-    };
-    Ok(memory::add(&state.core, scope, &m)?)
+    blocking(&state, move |core| {
+        let m = memory::NewMemory {
+            title,
+            expires_at,
+            ..memory::NewMemory::new(&visibility, &text, "user")
+        };
+        memory::add(core, scope, &m)
+    })
+    .await
 }
 
 /// Changes the given fields; omitted ones stay. `expires_at` applies only with `set_expiry` (null clears it).
 /// Any edit clears `stale` (an empty patch is "mark reviewed").
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub fn memory_update(
+pub async fn memory_update(
     state: State<'_, AppState>,
     id: i64,
     text: Option<String>,
@@ -299,13 +321,13 @@ pub fn memory_update(
         expires_at: set_expiry.unwrap_or(false).then_some(expires_at),
         ..Default::default()
     };
-    Ok(memory::update(&state.core, id, &p)?)
+    blocking(&state, move |core| memory::update(core, id, &p)).await
 }
 
 /// Prompt budget use of a scope's memory (the memory view's meter).
 #[tauri::command]
-pub fn memory_usage(state: State<'_, AppState>, scope: Scope) -> Res<memory::Usage> {
-    Ok(memory::usage(&state.core, scope)?)
+pub async fn memory_usage(state: State<'_, AppState>, scope: Scope) -> Res<memory::Usage> {
+    blocking(&state, move |core| memory::usage(core, scope)).await
 }
 
 /// A SOUL.md or USER.md file: its text, where it lives, and the USER.md size cap (characters).
@@ -317,33 +339,38 @@ pub struct PersonaFile {
 }
 
 #[tauri::command]
-pub fn soul_get(state: State<'_, AppState>, bot_id: i64) -> Res<PersonaFile> {
-    bots::get(&state.core, bot_id)?;
-    Ok(PersonaFile {
-        text: persona::read_soul(&state.core, bot_id),
-        path: persona::soul_path(&state.core, bot_id)
-            .display()
-            .to_string(),
-        max_chars: None,
+pub async fn soul_get(state: State<'_, AppState>, bot_id: i64) -> Res<PersonaFile> {
+    blocking(&state, move |core| {
+        bots::get(core, bot_id)?;
+        anyhow::Ok(PersonaFile {
+            text: persona::read_soul(core, bot_id),
+            path: persona::soul_path(core, bot_id).display().to_string(),
+            max_chars: None,
+        })
     })
+    .await
 }
 
 /// Applies from the bot's next epoch (the prefix is frozen).
 #[tauri::command]
-pub fn soul_set(state: State<'_, AppState>, bot_id: i64, text: String) -> Res<()> {
-    bots::get(&state.core, bot_id)?;
-    Ok(persona::write_soul(&state.core, bot_id, &text)?)
+pub async fn soul_set(state: State<'_, AppState>, bot_id: i64, text: String) -> Res<()> {
+    blocking(&state, move |core| {
+        bots::get(core, bot_id)?;
+        persona::write_soul(core, bot_id, &text)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn user_md_get(state: State<'_, AppState>) -> Res<PersonaFile> {
-    Ok(PersonaFile {
-        text: persona::read_user(&state.core),
-        path: persona::user_path(&state.core.data_dir)
-            .display()
-            .to_string(),
-        max_chars: Some(persona::user_max(&state.core)),
+pub async fn user_md_get(state: State<'_, AppState>) -> Res<PersonaFile> {
+    blocking(&state, |core| {
+        anyhow::Ok(PersonaFile {
+            text: persona::read_user(core),
+            path: persona::user_path(&core.data_dir).display().to_string(),
+            max_chars: Some(persona::user_max(core)),
+        })
     })
+    .await
 }
 
 /// Applies to every bot from its next epoch.
@@ -353,12 +380,15 @@ pub async fn user_md_set(state: State<'_, AppState>, text: String) -> Res<()> {
 }
 
 #[tauri::command]
-pub fn memory_triggers(state: State<'_, AppState>, scope: Scope) -> Res<Vec<memory::Trigger>> {
-    Ok(memory::triggers_in(&state.core, scope)?)
+pub async fn memory_triggers(
+    state: State<'_, AppState>,
+    scope: Scope,
+) -> Res<Vec<memory::Trigger>> {
+    blocking(&state, move |core| memory::triggers_in(core, scope)).await
 }
 
 #[tauri::command]
-pub fn memory_trigger_add(
+pub async fn memory_trigger_add(
     state: State<'_, AppState>,
     memory_id: i64,
     target: String,
@@ -370,65 +400,72 @@ pub fn memory_trigger_add(
         event,
         action,
     };
-    Ok(memory::add_trigger(&state.core, memory_id, &t)?)
+    blocking(&state, move |core| memory::add_trigger(core, memory_id, &t)).await
 }
 
 #[tauri::command]
-pub fn memory_trigger_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
-    Ok(memory::delete_trigger(&state.core, id)?)
+pub async fn memory_trigger_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
+    blocking(&state, move |core| memory::delete_trigger(core, id)).await
 }
 
 #[tauri::command]
-pub fn memory_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
-    Ok(memory::delete(&state.core, id)?)
+pub async fn memory_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
+    blocking(&state, move |core| memory::delete(core, id)).await
 }
 
 #[tauri::command]
-pub fn memory_search(
+pub async fn memory_search(
     state: State<'_, AppState>,
     scope: Scope,
     query: String,
     visibility: Option<String>,
     limit: Option<usize>,
 ) -> Res<Vec<Memory>> {
-    Ok(memory::search(
-        &state.core,
-        scope,
-        &query,
-        visibility.as_deref(),
-        limit.unwrap_or(50),
-    )?)
+    blocking(&state, move |core| {
+        memory::search(
+            core,
+            scope,
+            &query,
+            visibility.as_deref(),
+            limit.unwrap_or(50),
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn routines_list(state: State<'_, AppState>, bot_id: Option<i64>) -> Res<Vec<Routine>> {
-    Ok(routines::list(&state.core, bot_id)?)
+pub async fn routines_list(state: State<'_, AppState>, bot_id: Option<i64>) -> Res<Vec<Routine>> {
+    blocking(&state, move |core| routines::list(core, bot_id)).await
 }
 
 #[tauri::command]
-pub fn routine_create(state: State<'_, AppState>, input: RoutineInput) -> Res<Routine> {
-    Ok(routines::create(&state.core, &input)?)
+pub async fn routine_create(state: State<'_, AppState>, input: RoutineInput) -> Res<Routine> {
+    blocking(&state, move |core| routines::create(core, &input)).await
 }
 
 #[tauri::command]
-pub fn routine_update(state: State<'_, AppState>, id: i64, input: RoutineInput) -> Res<Routine> {
-    Ok(routines::update(&state.core, id, &input)?)
+pub async fn routine_update(
+    state: State<'_, AppState>,
+    id: i64,
+    input: RoutineInput,
+) -> Res<Routine> {
+    blocking(&state, move |core| routines::update(core, id, &input)).await
 }
 
 #[tauri::command]
-pub fn routine_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
-    Ok(routines::delete(&state.core, id)?)
+pub async fn routine_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
+    blocking(&state, move |core| routines::delete(core, id)).await
 }
 
 #[tauri::command]
-pub fn schedules_list(state: State<'_, AppState>, bot_id: i64) -> Res<Vec<Schedule>> {
-    Ok(schedules::list(&state.core, bot_id)?)
+pub async fn schedules_list(state: State<'_, AppState>, bot_id: i64) -> Res<Vec<Schedule>> {
+    blocking(&state, move |core| schedules::list(core, bot_id)).await
 }
 
 /// Cancels a schedule that has not fired.
 #[tauri::command]
-pub fn schedule_cancel(state: State<'_, AppState>, id: i64) -> Res<Schedule> {
-    Ok(schedules::cancel(&state.core, id)?)
+pub async fn schedule_cancel(state: State<'_, AppState>, id: i64) -> Res<Schedule> {
+    blocking(&state, move |core| schedules::cancel(core, id)).await
 }
 
 #[cfg(test)]

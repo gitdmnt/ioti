@@ -2,43 +2,55 @@
 
 use tauri::State;
 
-use super::Res;
+use super::{Res, blocking};
 use crate::AppState;
 use crate::dev_servers::{self, Config, Server, Spec};
 
 /// The configured servers and those started with a command of the moment, of every project.
 #[tauri::command]
-pub fn dev_servers_list(state: State<'_, AppState>) -> Res<Vec<Server>> {
-    Ok(dev_servers::list(&state.core, None)?)
+pub async fn dev_servers_list(state: State<'_, AppState>) -> Res<Vec<Server>> {
+    blocking(&state, |core| dev_servers::list(core, None)).await
 }
 
 /// The configured servers of a project.
 #[tauri::command]
-pub fn dev_server_configs(state: State<'_, AppState>, project_id: i64) -> Res<Vec<Config>> {
-    Ok(dev_servers::configs(&state.core, Some(project_id))?)
+pub async fn dev_server_configs(state: State<'_, AppState>, project_id: i64) -> Res<Vec<Config>> {
+    blocking(&state, move |core| {
+        dev_servers::configs(core, Some(project_id))
+    })
+    .await
 }
 
 /// Adds a configured server (`id` None) or changes one.
 #[tauri::command]
-pub fn dev_server_save(
+pub async fn dev_server_save(
     state: State<'_, AppState>,
     project_id: i64,
     id: Option<i64>,
     spec: Spec,
 ) -> Res<Config> {
-    Ok(dev_servers::save(&state.core, project_id, id, &spec)?)
+    blocking(&state, move |core| {
+        dev_servers::save(core, project_id, id, &spec)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn dev_server_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
-    Ok(dev_servers::delete(&state.core, id)?)
+pub async fn dev_server_delete(state: State<'_, AppState>, id: i64) -> Res<()> {
+    blocking(&state, move |core| dev_servers::delete(core, id)).await
 }
 
 /// Starts a server by hand.
 #[tauri::command]
-pub fn dev_server_start(state: State<'_, AppState>, project_id: i64, name: String) -> Res<()> {
-    dev_servers::start(&state.core, project_id, &name, None, None, None)?;
-    Ok(())
+pub async fn dev_server_start(
+    state: State<'_, AppState>,
+    project_id: i64,
+    name: String,
+) -> Res<()> {
+    blocking(&state, move |core| {
+        dev_servers::start(core, project_id, &name, None, None, None).map(drop)
+    })
+    .await
 }
 
 /// Stops a server; returns once it has ended.
@@ -67,11 +79,14 @@ pub async fn dev_server_restart(
 
 /// The last `lines` lines of a server's log; None when it has none.
 #[tauri::command]
-pub fn dev_server_log(
+pub async fn dev_server_log(
     state: State<'_, AppState>,
     project_id: i64,
     name: String,
     lines: usize,
 ) -> Res<Option<String>> {
-    Ok(dev_servers::tail(&state.core, project_id, &name, lines)?)
+    blocking(&state, move |core| {
+        dev_servers::tail(core, project_id, &name, lines)
+    })
+    .await
 }

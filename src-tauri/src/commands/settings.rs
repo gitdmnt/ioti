@@ -4,7 +4,7 @@ use serde_json::Value;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
-use super::Res;
+use super::{Res, blocking};
 use crate::AppState;
 
 /// Keys read by core modules (owner in comments). The UI may not touch anything else.
@@ -145,13 +145,13 @@ fn validate(key: &str, value: &Value) -> anyhow::Result<()> {
 }
 
 #[tauri::command]
-pub fn settings_get(state: State<'_, AppState>, key: String) -> Res<Option<Value>> {
+pub async fn settings_get(state: State<'_, AppState>, key: String) -> Res<Option<Value>> {
     check(&key)?;
-    Ok(state.core.db.setting(&key)?)
+    blocking(&state, move |core| core.db.setting(&key)).await
 }
 
 #[tauri::command]
-pub fn settings_set(
+pub async fn settings_set(
     app: AppHandle,
     state: State<'_, AppState>,
     key: String,
@@ -159,29 +159,35 @@ pub fn settings_set(
 ) -> Res<()> {
     check(&key)?;
     validate(&key, &value)?;
-    state.core.db.set_setting(&key, &value)?;
-    if key == crate::i18n::LANG_KEY {
-        crate::shell::refresh_tray(&app);
-    }
-    if key == crate::build_env::JOBS_KEY {
-        crate::build_env::apply(&state.core);
-    }
-    if key == crate::build_env::LIMITS_KEY {
-        crate::build_env::apply_limits(&state.core);
-    }
-    if key == "max_concurrent_tasks" {
-        crate::tasks::apply_concurrency(&state.core);
-    }
-    Ok(())
+    blocking(&state, move |core| {
+        core.db.set_setting(&key, &value)?;
+        if key == crate::i18n::LANG_KEY {
+            crate::shell::refresh_tray(&app);
+        }
+        if key == crate::build_env::JOBS_KEY {
+            crate::build_env::apply(core);
+        }
+        if key == crate::build_env::LIMITS_KEY {
+            crate::build_env::apply_limits(core);
+        }
+        if key == "max_concurrent_tasks" {
+            crate::tasks::apply_concurrency(core);
+        }
+        anyhow::Ok(())
+    })
+    .await
 }
 
 /// Opens an http(s) URL (PR links, provider dashboards) in the default browser.
 #[tauri::command]
-pub fn open_link(app: AppHandle, url: String) -> Res<()> {
+pub async fn open_link(app: AppHandle, url: String) -> Res<()> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err(anyhow::anyhow!("not a web URL").into());
     }
-    Ok(app.opener().open_url(url, None::<&str>)?)
+    Ok(
+        tauri::async_runtime::spawn_blocking(move || app.opener().open_url(url, None::<&str>))
+            .await??,
+    )
 }
 
 #[cfg(test)]

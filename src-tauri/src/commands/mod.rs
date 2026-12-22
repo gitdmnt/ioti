@@ -35,6 +35,21 @@ impl Serialize for Error {
 
 pub type Res<T> = Result<T, Error>;
 
+/// Runs `f` with the core on the blocking pool. A sync command runs on the main thread, where a wait for
+/// SQLite (a background task's write) would stall the window and typing.
+async fn blocking<T, E>(
+    state: &crate::AppState,
+    f: impl FnOnce(&std::sync::Arc<ioti_core::Core>) -> Result<T, E> + Send + 'static,
+) -> Res<T>
+where
+    T: Send + 'static,
+    E: Send + 'static,
+    Error: From<E>,
+{
+    let core = state.core.clone();
+    Ok(tauri::async_runtime::spawn_blocking(move || f(&core)).await??)
+}
+
 /// All commands, with a debug-level log line per invocation (command name only, never arguments).
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     let inner: Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + Sync> =

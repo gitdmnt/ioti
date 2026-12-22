@@ -4,7 +4,7 @@
 use ioti_discord::{self as discord, Status};
 use tauri::State;
 
-use super::Res;
+use super::{Res, blocking};
 use crate::AppState;
 
 #[tauri::command]
@@ -23,8 +23,8 @@ pub async fn discord_token_set(
 }
 
 #[tauri::command]
-pub fn discord_token_remove(state: State<'_, AppState>, bot_id: i64) -> Res<()> {
-    Ok(discord::remove_token(&state.core, bot_id)?)
+pub async fn discord_token_remove(state: State<'_, AppState>, bot_id: i64) -> Res<()> {
+    blocking(&state, move |core| discord::remove_token(core, bot_id)).await
 }
 
 /// Reconnects (after a network change, or to retry a stopped connection).

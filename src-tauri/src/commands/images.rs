@@ -5,29 +5,32 @@ use std::path::PathBuf;
 use tauri::State;
 use tauri::ipc::Response;
 
-use super::Res;
+use super::{Res, blocking};
 use crate::AppState;
 
 /// Raw bytes of a local image for the transcript: `image_generate` outputs (`tool-outputs`) and images in
 /// bot folders (`bots`) that replies link as Markdown images. Nothing else is served.
 #[tauri::command]
-pub fn tool_output_image(state: State<'_, AppState>, path: String) -> Res<Response> {
-    Ok(Response::new(crate::tools::image::read_output(
-        &state.core,
-        &path,
-    )?))
+pub async fn tool_output_image(state: State<'_, AppState>, path: String) -> Res<Response> {
+    blocking(&state, move |core| {
+        crate::tools::image::read_output(core, &path).map(Response::new)
+    })
+    .await
 }
 
 /// Opens a local HTML file a reply or report links in the default web browser, even when `.html` files open
 /// in an editor: `webbrowser` asks the system for the program that opens web pages, not the one for the file.
 #[tauri::command]
-pub fn open_local_html(path: String) -> Res<()> {
-    let path = existing_html(&path)?;
-    let path = path
-        .to_str()
-        .ok_or_else(|| anyhow::anyhow!("not a Unicode path: {}", path.display()))?;
-    webbrowser::open(path).map_err(anyhow::Error::from)?;
-    Ok(())
+pub async fn open_local_html(path: String) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || -> Res<()> {
+        let path = existing_html(&path)?;
+        let path = path
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("not a Unicode path: {}", path.display()))?;
+        webbrowser::open(path).map_err(anyhow::Error::from)?;
+        Ok(())
+    })
+    .await?
 }
 
 /// The real path of an existing `.html` file.

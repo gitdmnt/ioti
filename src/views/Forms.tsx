@@ -55,11 +55,18 @@ export function ReportCard({ entryId, botName, onOpenTask }: { entryId: number; 
   const [entry, setEntry] = useState<QueueEntry | null>(null);
   const [form, setForm] = useState<UserForm | null>(null);
   const el = useRef<HTMLElement>(null);
-  const load = () =>
-    api.reportGet(entryId).then(async (e) => {
+  // Reads can finish out of order: only the latest one's answer is kept.
+  const read = useRef(0);
+  const load = () => {
+    const n = ++read.current;
+    return api.reportGet(entryId).then(async (e) => {
+      if (n !== read.current) return;
       setEntry(e);
-      if (e.form_id != null) setForm(await api.formGet(e.form_id));
-    }, (err) => ui.error(errText(err)));
+      if (e.form_id == null) return;
+      const f = await api.formGet(e.form_id);
+      if (n === read.current) setForm(f);
+    }, (err) => n === read.current && ui.error(errText(err)));
+  };
   useEffect(() => void load(), [entryId]); // eslint-disable-line react-hooks/exhaustive-deps
   useCoreEvent((e) => {
     if ((e.type === "report_changed" && e.report_id === entryId) || (e.type === "form_changed" && e.form_id === form?.id)) load();

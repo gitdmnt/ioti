@@ -376,6 +376,16 @@ export interface PreviewItem {
 export interface FontFamily { name: string; mono: boolean }
 
 // ---------- commands ----------
+
+const tails = new Map<string, Promise<unknown>>();
+/** Sends `run` once the call before it under `key` has ended: commands run on a thread pool in any order,
+ *  so writes to one thing that the caller does not await go one at a time. */
+function inOrder<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const p = (tails.get(key) ?? Promise.resolve()).then(run, run);
+  tails.set(key, p);
+  return p;
+}
+
 export const api = {
   fontFamilies: () => invoke<FontFamily[]>("font_families"),
   catalogSearch: (query: ModelQuery) => invoke<ModelInfo[]>("catalog_search", { query }),
@@ -393,9 +403,9 @@ export const api = {
   loginPromptReply: (id: number, value: string | null) => invoke<boolean>("login_prompt_reply", { id, value }),
 
   botsList: () => invoke<Bot[]>("bots_list"),
-  botsReorder: (ids: number[]) => invoke<void>("bots_reorder", { ids }),
+  botsReorder: (ids: number[]) => inOrder("bots_reorder", () => invoke<void>("bots_reorder", { ids })),
   /** The bot whose conversation is shown (null: another view); it is read while the window is focused. */
-  botOpen: (id: number | null) => invoke<void>("bot_open", { id }),
+  botOpen: (id: number | null) => inOrder("bot_open", () => invoke<void>("bot_open", { id })),
   botGet: (id: number) => invoke<Bot>("bot_get", { id }),
   /** What is typed in the conversation's message box and not sent yet ("" when nothing). */
   draftGet: (chat: Chat) => invoke<string>("draft_get", { chat }),
@@ -421,7 +431,8 @@ export const api = {
   toolNames: () => invoke<string[]>("tool_names"),
   /** Saved MCP servers by name, each with the bots that use it. */
   mcpServers: () => invoke<{ servers: { name: string; bot_ids: number[] }[] }>("mcp_config_get").then((c) => c.servers),
-  mcpBotServerSet: (botId: number, server: string, on: boolean) => invoke<void>("mcp_bot_server_set", { botId, server, on }),
+  mcpBotServerSet: (botId: number, server: string, on: boolean) =>
+    inOrder("mcp_bot_server_set", () => invoke<void>("mcp_bot_server_set", { botId, server, on })),
   /** Bytes of a local image: `image_generate` outputs (tool-outputs) and images in bot folders (bots), nothing else. */
   toolOutputImage: (path: string) => invoke<ArrayBuffer>("tool_output_image", { path }),
   /** Opens a local HTML file (under tool-outputs or a bot folder) in the default web browser. */
@@ -523,7 +534,7 @@ export const api = {
   skillRename: (id: number, name: string) => invoke<void>("skill_rename", { id, name }),
   skillOpen: (id: number) => invoke<void>("skill_open", { id }),
   skillsSettings: () => invoke<SkillsSettings>("skills_settings"),
-  skillsSetExternal: (path: string, on: boolean) => invoke<void>("skills_set_external", { path, on }),
+  skillsSetExternal: (path: string, on: boolean) => inOrder("skills_set_external", () => invoke<void>("skills_set_external", { path, on })),
   skillsSetLockNewExternal: (on: boolean) => invoke<void>("skills_set_lock_new_external", { on }),
   /** `botId` null = a global skill, every bot sees it; otherwise that bot's own. */
   skillCreate: (botId: number | null, name: string, description: string, body: string) => invoke<void>("skill_create", { botId, name, description, body }),
@@ -551,7 +562,7 @@ export const api = {
   forgetDiscard: (id: number) => invoke<void>("forget_discard", { id }),
 
   settingsGet: <T,>(key: string) => invoke<T | null>("settings_get", { key }),
-  settingsSet: (key: string, value: unknown) => invoke<void>("settings_set", { key, value }),
+  settingsSet: (key: string, value: unknown) => inOrder(`settings_set:${key}`, () => invoke<void>("settings_set", { key, value })),
   openLink: (url: string) => invoke<void>("open_link", { url }),
 
   statsOverview: (filter: StatsFilter) => invoke<Totals>("stats_overview", { filter }),

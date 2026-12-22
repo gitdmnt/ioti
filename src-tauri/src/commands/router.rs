@@ -126,13 +126,15 @@ pub fn custom_models(state: State<'_, AppState>) -> Vec<Model> {
 }
 
 #[tauri::command]
-pub fn custom_model_save(state: State<'_, AppState>, model: Model) -> Res<()> {
-    Ok(state.catalog.save_custom(model)?)
+pub async fn custom_model_save(state: State<'_, AppState>, model: Model) -> Res<()> {
+    let catalog = state.catalog.clone();
+    Ok(tauri::async_runtime::spawn_blocking(move || catalog.save_custom(model)).await??)
 }
 
 #[tauri::command]
-pub fn custom_model_remove(state: State<'_, AppState>, model_ref: String) -> Res<bool> {
-    Ok(state.catalog.remove_custom(&model_ref)?)
+pub async fn custom_model_remove(state: State<'_, AppState>, model_ref: String) -> Res<bool> {
+    let catalog = state.catalog.clone();
+    Ok(tauri::async_runtime::spawn_blocking(move || catalog.remove_custom(&model_ref)).await??)
 }
 
 #[tauri::command]
@@ -152,13 +154,22 @@ pub fn auth_oauth_providers() -> &'static [OAuthProviderInfo] {
 }
 
 #[tauri::command]
-pub fn auth_set_api_key(state: State<'_, AppState>, provider: String, key: String) -> Res<()> {
-    Ok(state.auth.set_api_key(&provider, key.trim())?)
+pub async fn auth_set_api_key(
+    state: State<'_, AppState>,
+    provider: String,
+    key: String,
+) -> Res<()> {
+    let auth = state.auth.clone();
+    Ok(
+        tauri::async_runtime::spawn_blocking(move || auth.set_api_key(&provider, key.trim()))
+            .await??,
+    )
 }
 
 #[tauri::command]
-pub fn auth_remove(state: State<'_, AppState>, provider: String) -> Res<()> {
-    Ok(state.auth.remove(&provider)?)
+pub async fn auth_remove(state: State<'_, AppState>, provider: String) -> Res<()> {
+    let auth = state.auth.clone();
+    Ok(tauri::async_runtime::spawn_blocking(move || auth.remove(&provider)).await??)
 }
 
 /// Runs the provider's OAuth flow; progress reaches the webview as `login-ui` events, ending with `done`.

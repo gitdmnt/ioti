@@ -13,19 +13,22 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
-use super::Res;
+use super::{Res, blocking};
 use crate::AppState;
 
 /// Scans every location first, so a file put down by hand shows up. Each row carries its opportunity days.
 #[tauri::command]
-pub fn skills_list(state: State<'_, AppState>) -> Res<Vec<Entry>> {
-    skills::sync(&state.core)?;
-    let days = skills_curate::idle_days(&state.core)?;
-    let mut out = skills::entries(state.core.db.with(|c| skills::list(c))?);
-    for e in &mut out {
-        e.idle_days = days.get(&e.skill.id).copied();
-    }
-    Ok(out)
+pub async fn skills_list(state: State<'_, AppState>) -> Res<Vec<Entry>> {
+    blocking(&state, |core| -> anyhow::Result<_> {
+        skills::sync(core)?;
+        let days = skills_curate::idle_days(core)?;
+        let mut out = skills::entries(core.db.with(|c| skills::list(c))?);
+        for e in &mut out {
+            e.idle_days = days.get(&e.skill.id).copied();
+        }
+        Ok(out)
+    })
+    .await
 }
 
 /// What the curation card shows: the two thresholds and the last pass.
@@ -37,104 +40,120 @@ pub struct CurationInfo {
 }
 
 #[tauri::command]
-pub fn skills_curation(state: State<'_, AppState>) -> Res<CurationInfo> {
-    let (stale_days, archive_days) = skills_curate::thresholds(&state.core)?;
-    Ok(CurationInfo {
-        stale_days,
-        archive_days,
-        status: skills_curate::status(&state.core)?,
+pub async fn skills_curation(state: State<'_, AppState>) -> Res<CurationInfo> {
+    blocking(&state, |core| -> anyhow::Result<_> {
+        let (stale_days, archive_days) = skills_curate::thresholds(core)?;
+        Ok(CurationInfo {
+            stale_days,
+            archive_days,
+            status: skills_curate::status(core)?,
+        })
     })
+    .await
 }
 
 #[tauri::command]
-pub fn skills_curation_set_days(
+pub async fn skills_curation_set_days(
     state: State<'_, AppState>,
     stale_days: i64,
     archive_days: i64,
 ) -> Res<()> {
-    let db = &state.core.db;
-    db.set_setting(skills_curate::STALE_DAYS_KEY, &stale_days.max(1))?;
-    db.set_setting(
-        skills_curate::ARCHIVE_DAYS_KEY,
-        &archive_days.max(stale_days.max(1)),
-    )?;
-    Ok(())
+    blocking(&state, move |core| -> anyhow::Result<_> {
+        let db = &core.db;
+        db.set_setting(skills_curate::STALE_DAYS_KEY, &stale_days.max(1))?;
+        db.set_setting(
+            skills_curate::ARCHIVE_DAYS_KEY,
+            &archive_days.max(stale_days.max(1)),
+        )?;
+        Ok(())
+    })
+    .await
 }
 
 /// "Curate now", or with `dry_run` only what it would do.
 #[tauri::command]
-pub fn skills_curate_now(state: State<'_, AppState>, dry_run: bool) -> Res<skills_curate::Report> {
-    Ok(skills_curate::run(&state.core, dry_run)?)
+pub async fn skills_curate_now(
+    state: State<'_, AppState>,
+    dry_run: bool,
+) -> Res<skills_curate::Report> {
+    blocking(&state, move |core| skills_curate::run(core, dry_run)).await
 }
 
 /// Puts a skill that was put away back where it was.
 #[tauri::command]
-pub fn skill_restore(state: State<'_, AppState>, id: i64) -> Res<()> {
-    skills_curate::restore(&state.core, id)?;
-    Ok(())
+pub async fn skill_restore(state: State<'_, AppState>, id: i64) -> Res<()> {
+    blocking(&state, move |core| -> anyhow::Result<_> {
+        skills_curate::restore(core, id)?;
+        Ok(())
+    })
+    .await
 }
 
 /// Puts back everything the last pass put away; returns what could not go back, with why.
 #[tauri::command]
-pub fn skills_restore_pass(state: State<'_, AppState>) -> Res<Vec<skills_curate::Failed>> {
-    Ok(skills_curate::restore_last(&state.core)?)
+pub async fn skills_restore_pass(state: State<'_, AppState>) -> Res<Vec<skills_curate::Failed>> {
+    blocking(&state, |core| skills_curate::restore_last(core)).await
 }
 
 /// The slash command candidates of a bot's conversation, or of a task's (`task_id`: skills only).
 #[tauri::command]
-pub fn slash_commands(
+pub async fn slash_commands(
     state: State<'_, AppState>,
     bot_id: i64,
     task_id: Option<i64>,
 ) -> Res<Vec<crate::slash::Entry>> {
-    let core = &state.core;
-    skills::sync(core)?;
-    let view = match task_id {
-        Some(id) => {
-            let t = crate::tasks::get(core, id)?;
-            skills::View {
-                bot: Some(t.bot_id),
-                project: t.project_id,
+    blocking(&state, move |core| -> anyhow::Result<_> {
+        skills::sync(core)?;
+        let view = match task_id {
+            Some(id) => {
+                let t = crate::tasks::get(core, id)?;
+                skills::View {
+                    bot: Some(t.bot_id),
+                    project: t.project_id,
+                }
             }
-        }
-        None => crate::bots::skill_view(bot_id),
-    };
-    let all = core.db.with(|c| skills::list(c))?;
-    Ok(crate::slash::entries(&all, view, task_id.is_none()))
+            None => crate::bots::skill_view(bot_id),
+        };
+        let all = core.db.with(|c| skills::list(c))?;
+        Ok(crate::slash::entries(&all, view, task_id.is_none()))
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn skill_set_disabled(state: State<'_, AppState>, id: i64, disabled: bool) -> Res<()> {
-    Ok(skills::set_disabled(&state.core, id, disabled)?)
+pub async fn skill_set_disabled(state: State<'_, AppState>, id: i64, disabled: bool) -> Res<()> {
+    blocking(&state, move |core| skills::set_disabled(core, id, disabled)).await
 }
 
 #[tauri::command]
-pub fn skill_set_pinned(state: State<'_, AppState>, id: i64, pinned: bool) -> Res<()> {
-    Ok(skills::set_pinned(&state.core, id, pinned)?)
+pub async fn skill_set_pinned(state: State<'_, AppState>, id: i64, pinned: bool) -> Res<()> {
+    blocking(&state, move |core| skills::set_pinned(core, id, pinned)).await
 }
 
 /// The lock (design-skills 7.4: never put away automatically) is set only here.
 #[tauri::command]
-pub fn skill_set_locked(state: State<'_, AppState>, id: i64, locked: bool) -> Res<()> {
-    Ok(skills::set_locked(&state.core, id, locked)?)
+pub async fn skill_set_locked(state: State<'_, AppState>, id: i64, locked: bool) -> Res<()> {
+    blocking(&state, move |core| skills::set_locked(core, id, locked)).await
 }
 
 /// `SKILL.md` and the other files of one skill, for the opened row (not counted as a read).
 #[tauri::command]
-pub fn skill_peek(state: State<'_, AppState>, id: i64) -> Res<Peek> {
-    Ok(skills::peek(&state.core, id)?)
+pub async fn skill_peek(state: State<'_, AppState>, id: i64) -> Res<Peek> {
+    blocking(&state, move |core| skills::peek(core, id)).await
 }
 
 /// Opens one skill's directory in Finder.
 #[tauri::command]
-pub fn skill_open(app: AppHandle, state: State<'_, AppState>, id: i64) -> Res<()> {
-    let s = state
-        .core
-        .db
-        .with(|c| skills::get(c, id))?
-        .ok_or_else(|| anyhow::anyhow!("no skill #{id}"))?;
-    app.opener().open_path(&s.dir, None::<&str>)?;
-    Ok(())
+pub async fn skill_open(app: AppHandle, state: State<'_, AppState>, id: i64) -> Res<()> {
+    blocking(&state, move |core| -> anyhow::Result<_> {
+        let s = core
+            .db
+            .with(|c| skills::get(c, id))?
+            .ok_or_else(|| anyhow::anyhow!("no skill #{id}"))?;
+        app.opener().open_path(&s.dir, None::<&str>)?;
+        Ok(())
+    })
+    .await
 }
 
 /// What the skills tab shows besides the rows.
@@ -148,46 +167,54 @@ pub struct SkillsSettings {
 }
 
 #[tauri::command]
-pub fn skills_settings(state: State<'_, AppState>) -> Res<SkillsSettings> {
-    let core = &state.core;
-    Ok(SkillsSettings {
-        external: skills::external_dir_choices(core)?,
-        lock_new_external: skills::lock_new_external(core)?,
-        sizes: skills::list_sizes(
-            core,
-            &crate::bots::list(core)?
-                .iter()
-                .map(|b| b.id)
-                .collect::<Vec<_>>(),
-        )?,
-        list_budget: skills::LIST_BUDGET_CHARS,
+pub async fn skills_settings(state: State<'_, AppState>) -> Res<SkillsSettings> {
+    blocking(&state, |core| -> anyhow::Result<_> {
+        Ok(SkillsSettings {
+            external: skills::external_dir_choices(core)?,
+            lock_new_external: skills::lock_new_external(core)?,
+            sizes: skills::list_sizes(
+                core,
+                &crate::bots::list(core)?
+                    .iter()
+                    .map(|b| b.id)
+                    .collect::<Vec<_>>(),
+            )?,
+            list_budget: skills::LIST_BUDGET_CHARS,
+        })
     })
+    .await
 }
 
 #[tauri::command]
-pub fn skills_set_external(state: State<'_, AppState>, path: String, on: bool) -> Res<()> {
-    Ok(skills::set_external_dir(&state.core, &path, on)?)
+pub async fn skills_set_external(state: State<'_, AppState>, path: String, on: bool) -> Res<()> {
+    blocking(&state, move |core| {
+        skills::set_external_dir(core, &path, on)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn skills_set_lock_new_external(state: State<'_, AppState>, on: bool) -> Res<()> {
-    Ok(state
-        .core
-        .db
-        .set_setting(skills::LOCK_NEW_EXTERNAL_KEY, &on)?)
+pub async fn skills_set_lock_new_external(state: State<'_, AppState>, on: bool) -> Res<()> {
+    blocking(&state, move |core| {
+        core.db.set_setting(skills::LOCK_NEW_EXTERNAL_KEY, &on)
+    })
+    .await
 }
 
 /// `bot_id` None = a global skill (every bot), Some = that bot's own: `<dir>/<name>/SKILL.md` with its
 /// frontmatter, which the scan then checks like any other.
 #[tauri::command]
-pub fn skill_create(
+pub async fn skill_create(
     state: State<'_, AppState>,
     bot_id: Option<i64>,
     name: String,
     description: String,
     body: String,
 ) -> Res<()> {
-    Ok(create(&state.core, bot_id, &name, &description, &body)?)
+    blocking(&state, move |core| {
+        create(core, bot_id, &name, &description, &body)
+    })
+    .await
 }
 
 fn create(
@@ -228,8 +255,8 @@ fn create(
 
 /// Moves a bot's skill to the global directory; the scan carries its row (switches, reads) to the new place.
 #[tauri::command]
-pub fn skill_move_to_shared(state: State<'_, AppState>, id: i64) -> Res<()> {
-    Ok(move_to_shared(&state.core, id)?)
+pub async fn skill_move_to_shared(state: State<'_, AppState>, id: i64) -> Res<()> {
+    blocking(&state, move |core| move_to_shared(core, id)).await
 }
 
 fn move_to_shared(core: &ioti_core::Core, id: i64) -> anyhow::Result<()> {
@@ -261,44 +288,56 @@ fn move_to_shared(core: &ioti_core::Core, id: i64) -> anyhow::Result<()> {
 
 /// Deletes an archived skill for good (K9): the only place this happens.
 #[tauri::command]
-pub fn skill_purge(state: State<'_, AppState>, id: i64) -> Res<()> {
-    Ok(skills::purge(&state.core, id)?)
+pub async fn skill_purge(state: State<'_, AppState>, id: i64) -> Res<()> {
+    blocking(&state, move |core| skills::purge(core, id)).await
 }
 
 /// Reviews and their cost over the last 30 days.
 #[tauri::command]
-pub fn skills_review_stats(state: State<'_, AppState>) -> Res<ReviewStats> {
-    Ok(skills::review_stats(&state.core, 30)?)
+pub async fn skills_review_stats(state: State<'_, AppState>) -> Res<ReviewStats> {
+    blocking(&state, |core| skills::review_stats(core, 30)).await
 }
 
 #[tauri::command]
-pub fn skills_project_switches(state: State<'_, AppState>) -> Res<Vec<ProjectSwitch>> {
-    Ok(skills::project_switches(&state.core)?)
+pub async fn skills_project_switches(state: State<'_, AppState>) -> Res<Vec<ProjectSwitch>> {
+    blocking(&state, |core| skills::project_switches(core)).await
 }
 
 #[tauri::command]
-pub fn skill_project_set_autofix(state: State<'_, AppState>, project_id: i64, on: bool) -> Res<()> {
-    Ok(skills::set_repo_autofix(&state.core, project_id, on)?)
+pub async fn skill_project_set_autofix(
+    state: State<'_, AppState>,
+    project_id: i64,
+    on: bool,
+) -> Res<()> {
+    blocking(&state, move |core| {
+        skills::set_repo_autofix(core, project_id, on)
+    })
+    .await
 }
 
 /// The user renames a skill (design-skills 7.8): directory, frontmatter and the places other skills name it.
 #[tauri::command]
-pub fn skill_rename(state: State<'_, AppState>, id: i64, name: String) -> Res<()> {
-    let core = &state.core;
-    let skill = core
-        .db
-        .with(|c| skills::get(c, id))?
-        .ok_or_else(|| anyhow::anyhow!("no skill #{id}"))?;
-    skills::rename(core, &skill, &name)?;
-    Ok(())
+pub async fn skill_rename(state: State<'_, AppState>, id: i64, name: String) -> Res<()> {
+    blocking(&state, move |core| -> anyhow::Result<_> {
+        let skill = core
+            .db
+            .with(|c| skills::get(c, id))?
+            .ok_or_else(|| anyhow::anyhow!("no skill #{id}"))?;
+        skills::rename(core, &skill, &name)?;
+        Ok(())
+    })
+    .await
 }
 
 /// Opens the global skills directory in Finder (made first if it is missing). Returns its path.
 #[tauri::command]
-pub fn skills_open_global(app: AppHandle, state: State<'_, AppState>) -> Res<String> {
-    let dir = skills::shared_dir(&state.core.data_dir);
-    std::fs::create_dir_all(&dir)?;
-    app.opener()
-        .open_path(dir.to_string_lossy(), None::<&str>)?;
-    Ok(dir.to_string_lossy().into_owned())
+pub async fn skills_open_global(app: AppHandle, state: State<'_, AppState>) -> Res<String> {
+    blocking(&state, move |core| -> anyhow::Result<_> {
+        let dir = skills::shared_dir(&core.data_dir);
+        std::fs::create_dir_all(&dir)?;
+        app.opener()
+            .open_path(dir.to_string_lossy(), None::<&str>)?;
+        Ok(dir.to_string_lossy().into_owned())
+    })
+    .await
 }

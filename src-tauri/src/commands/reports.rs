@@ -5,23 +5,23 @@ use crate::forms::{self, Answer, Ask, Form};
 use crate::reports::{self, Entry};
 use tauri::State;
 
-use super::Res;
+use super::{Res, blocking};
 use crate::AppState;
 
 /// Open entries of the bot (`None` = every bot) plus the newest `closed` resolved or dismissed ones.
 #[tauri::command]
-pub fn reports_list(
+pub async fn reports_list(
     state: State<'_, AppState>,
     bot_id: Option<i64>,
     closed: usize,
 ) -> Res<Vec<Entry>> {
-    Ok(reports::list(&state.core, bot_id, closed)?)
+    blocking(&state, move |core| reports::list(core, bot_id, closed)).await
 }
 
 /// One entry, any status: a report card in the chat reads its entry.
 #[tauri::command]
-pub fn report_get(state: State<'_, AppState>, id: i64) -> Res<Entry> {
-    Ok(reports::get(&state.core, id)?)
+pub async fn report_get(state: State<'_, AppState>, id: i64) -> Res<Entry> {
+    blocking(&state, move |core| reports::get(core, id)).await
 }
 
 /// The user's 「破棄」 on a report card: closes the entry and its form; the task is not told.
@@ -45,18 +45,18 @@ pub async fn form_explain(state: State<'_, AppState>, id: i64, asks: Vec<Ask>) -
 
 /// One form (any status): a report card reads its form.
 #[tauri::command]
-pub fn form_get(state: State<'_, AppState>, id: i64) -> Res<Form> {
-    Ok(forms::get(&state.core, id)?)
+pub async fn form_get(state: State<'_, AppState>, id: i64) -> Res<Form> {
+    blocking(&state, move |core| forms::get(core, id)).await
 }
 
 /// Every bot's open forms (`None` = every bot), oldest first: the form panel.
 #[tauri::command]
-pub fn forms_list(state: State<'_, AppState>, bot_id: Option<i64>) -> Res<Vec<Form>> {
-    Ok(forms::list(&state.core, bot_id)?)
+pub async fn forms_list(state: State<'_, AppState>, bot_id: Option<i64>) -> Res<Vec<Form>> {
+    blocking(&state, move |core| forms::list(core, bot_id)).await
 }
 
 /// The user's 「破棄」 on a quick form (`ask_user`): closes it without an answer; the bot is not told.
 #[tauri::command]
-pub fn form_dismiss(state: State<'_, AppState>, id: i64) -> Res<Form> {
-    Ok(forms::withdraw(&state.core, None, id)?)
+pub async fn form_dismiss(state: State<'_, AppState>, id: i64) -> Res<Form> {
+    blocking(&state, move |core| forms::withdraw(core, None, id)).await
 }
