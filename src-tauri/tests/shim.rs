@@ -14,15 +14,16 @@ use ioti_platform::process::{self, Tree};
 
 /// What stands for the real `cargo` and `xcodebuild`: prints its arguments, makes a file then sleeps
 /// (`sleep <file> <s>`), or runs a cargo or an xcodebuild below it (`nest`, `nest-xcodebuild`, and `run`, as
-/// `bun run reload` runs `bun scripts/reload.ts`).
+/// `bun run reload` runs `bun scripts/reload.ts`; `nest-node`, as npm runs node).
 const STAND_IN: &str = r#"case $1 in
 sleep) touch "$2"; sleep "$3" ;;
 nest|run) cargo echo inner ;;
 nest-xcodebuild) xcodebuild echo inner ;;
+nest-node) node echo inner ;;
 *) echo "real $*" ;;
 esac"#;
 
-/// The shims of `cargo` and `xcodebuild` at `<dir>/build/bin`, the stand-ins at `<dir>/real`.
+/// The shims of the limited commands at `<dir>/build/bin`, the stand-ins at `<dir>/real`.
 struct Shims {
     dir: tempfile::TempDir,
     /// The `PATH` an agent's command gets: the shims, the stand-ins, then the test's own.
@@ -44,17 +45,25 @@ struct Run {
 impl Shims {
     /// At most `cargo` runs of cargo at a time, and one of xcodebuild.
     fn new(cargo: usize) -> Self {
+        Self::of(&[("cargo", cargo), ("xcodebuild", 1)])
+    }
+
+    /// The shims of the names of `limits`.
+    fn of(limits: &[(&str, usize)]) -> Self {
         // Beside the executable, so that the shims are links of it and not copies.
         let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
         let real = dir.path().join("real");
         std::fs::create_dir_all(&real).unwrap();
-        for name in ["cargo", "xcodebuild"] {
+        for (name, _) in limits {
             process::script(&real.join(name), STAND_IN).unwrap();
         }
-        let limits = [("cargo", cargo), ("xcodebuild", 1)].map(|(name, limit)| CommandLimit {
-            name: name.into(),
-            limit,
-        });
+        let limits: Vec<_> = limits
+            .iter()
+            .map(|(name, limit)| CommandLimit {
+                name: (*name).into(),
+                limit: *limit,
+            })
+            .collect();
         let exe = Path::new(env!("CARGO_BIN_EXE_ioti"));
         shim::write(&dir.path().join("build"), &limits, exe).unwrap();
         let db = dir.path().join("harness.db");
@@ -341,6 +350,33 @@ fn a_command_under_a_shim_with_a_slot_takes_none_whatever_its_name() {
         shims.waits(),
         [("xcodebuild".into(), 0), ("cargo".into(), 0)]
     );
+}
+
+#[test]
+fn node_waits_for_npm_but_not_under_it_nor_for_cargo() {
+    let shims = Shims::of(&[("npm", 1), ("node", 1), ("cargo", 1)]);
+    // The node of an npm does not wait for the slot its npm holds.
+    assert_eq!(
+        shims.run("npm nest-node"),
+        ("real echo inner\n".into(), String::new(), true)
+    );
+    let cargo_runs = shims.file("cargo-runs");
+    let cargo = shims.sleep(&cargo_runs, 60);
+    until_exists(&cargo_runs);
+    let npm_runs = shims.file("npm-runs");
+    let npm = shims.sleep_as("npm", &npm_runs, 2);
+    until_exists(&npm_runs);
+    let (out, err, ok) = shims.run("node x.js");
+    assert_eq!((out.as_str(), ok), ("real x.js\n", true));
+    assert!(is_wait_line(&err, "node"), "{err}");
+    assert!(npm.output().2);
+    cargo.kill();
+    cargo.output();
+    // Each run is recorded under the name it was called by.
+    let waits = shims.waits();
+    let names: Vec<&str> = waits.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["npm", "cargo", "npm", "node"], "{waits:?}");
+    assert!(waits[3].1 >= 1000, "{waits:?}");
 }
 
 #[test]

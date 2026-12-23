@@ -7,7 +7,7 @@
 //! starts. A process whose executable is in a `bin` directory beside a `limits.json`, under another name than the
 //! app's, is a shim: it takes one of the slots `<build>/<name>-lock.1` to `.<limit>` (a file lock, tried again each
 //! second while all are taken), runs the next `<name>` on `PATH` with its own arguments, input and output, and
-//! exits with its code. The lock is on a file only the shim has open: killing the tree (timeout, cancel) kills the
+//! exits with its code. The names of [`NODE_FAMILY`] share the slots `node-lock.<i>`. The lock is on a file only the shim has open: killing the tree (timeout, cancel) kills the
 //! shim and so frees the slot. The shim sets [`HELD_VAR`] for the command, so a command run under a shim that
 //! holds a slot (a build script or a test under cargo, a node under npm) takes no slot, whatever its name: it
 //! would wait for itself, or hold a second slot while its own waits for the first. A `run reload` takes no slot
@@ -37,6 +37,11 @@ const LIMITS_FILE: &str = "limits.json";
 pub const WAITS_FILE_VAR: &str = "IOTI_COMMAND_WAITS_FILE";
 /// Set for everything that runs under a shim that holds a slot, or under a `run reload` ([`takes_no_slot`]).
 pub const HELD_VAR: &str = "IOTI_COMMAND_SLOT_HELD";
+
+/// The commands that share one set of slots, `node-lock.<i>`: npm and npx run node, and an `npm run`, an `npx` and
+/// a `node` side by side would be three of them. Their one limit is the smallest among those listed
+/// ([`limit_of`]); a name not listed has no shim, so it runs freely and counts for nothing.
+const NODE_FAMILY: [&str; 5] = ["node", "npm", "npx", "bun", "bunx"];
 
 /// One run that took a slot: a line of the file of [`WAITS_FILE_VAR`], a row of `command_waits`.
 #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -154,25 +159,40 @@ pub fn run_if_shim() {
     }
 }
 
-/// The limit of `name` in `<dir>/limits.json`. None for a shim left behind after its name left the list (the
+fn in_node_family(name: &str) -> bool {
+    NODE_FAMILY.iter().any(|n| n.eq_ignore_ascii_case(name))
+}
+
+/// The limit of `name` in `<dir>/limits.json`, for a name of [`NODE_FAMILY`] the smallest of those listed. None for a shim left behind after its name left the list (the
 /// file of a running program cannot always be removed): it lets every run through.
 fn limit_of(dir: &Path, name: &str) -> Option<CommandLimit> {
     let json = std::fs::read(dir.join(LIMITS_FILE)).ok()?;
     let limits: Vec<CommandLimit> = serde_json::from_slice(&json).ok()?;
-    limits
-        .into_iter()
-        .find(|l| l.name.eq_ignore_ascii_case(name))
+    let mut own = limits
+        .iter()
+        .find(|l| l.name.eq_ignore_ascii_case(name))?
+        .clone();
+    if in_node_family(name) {
+        let family = limits.iter().filter(|l| in_node_family(&l.name));
+        own.limit = family.map(|l| l.limit).min()?;
+    }
+    Some(own)
 }
 
-/// One of the slots `<dir>/<name>-lock.<i>`, locked, when one is free. The system drops the lock when the file
-/// closes, which is also when this process is killed.
+/// One of the slots `<dir>/<name>-lock.<i>` (`node-lock.<i>` for [`NODE_FAMILY`]), locked, when one is free. The
+/// system drops the lock when the file closes, which is also when this process is killed.
 fn take_slot(dir: &Path, limit: &CommandLimit) -> Option<File> {
+    let slots = if in_node_family(&limit.name) {
+        "node"
+    } else {
+        &limit.name
+    };
     (1..=limit.limit).find_map(|i| {
         let slot = File::options()
             .write(true)
             .create(true)
             .truncate(false)
-            .open(dir.join(format!("{}-lock.{i}", limit.name)))
+            .open(dir.join(format!("{slots}-lock.{i}")))
             .ok()?;
         slot.try_lock().is_ok().then_some(slot)
     })
@@ -406,17 +426,67 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (dir, exe) = (tmp.path().join("build"), tmp.path().join("app"));
         std::fs::write(&exe, "the app").unwrap();
-        write(&dir, &limits(&[("npm", 1), ("node", 1)]), &exe).unwrap();
-        // The only slot of node is taken (another task's node): a node under an npm that holds its slot runs at
-        // once, without a slot of its own.
-        let _other = take_slot(&dir, &limits(&[("node", 1)])[0]).unwrap();
-        let start = Instant::now();
-        assert!(slot_for(&dir, "node", true).is_none());
-        assert!(start.elapsed() < Duration::from_millis(500));
-        // Not nested: npm takes its free slot, which is then taken.
+        write(
+            &dir,
+            &limits(&[("npm", 1), ("node", 1), ("cargo", 1)]),
+            &exe,
+        )
+        .unwrap();
+        // npm takes the only slot of node: the node it runs goes on at once, without a slot of its own.
         let npm = slot_for(&dir, "npm", false);
         assert!(npm.is_some());
-        assert!(take_slot(&dir, &limits(&[("npm", 1)])[0]).is_none());
+        let start = Instant::now();
+        assert!(slot_for(&dir, "node", true).is_none());
+        // Nor does a cargo under it, though the slot of cargo is taken by another task.
+        let _other = slot_for(&dir, "cargo", false).unwrap();
+        assert!(slot_for(&dir, "cargo", true).is_none());
+        assert!(start.elapsed() < Duration::from_millis(500));
+    }
+
+    /// A slot of `name` under the limits written to `dir`, if one is free now.
+    fn try_slot(dir: &Path, name: &str) -> Option<File> {
+        take_slot(dir, &limit_of(dir, name).unwrap())
+    }
+
+    #[test]
+    fn the_node_family_shares_one_slot_and_other_names_keep_their_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, exe) = (tmp.path().join("build"), tmp.path().join("app"));
+        std::fs::write(&exe, "the app").unwrap();
+        let mut all: Vec<_> = NODE_FAMILY.iter().map(|n| (*n, 1)).collect();
+        all.extend([("cargo", 1), ("docker", 1)]);
+        write(&dir, &limits(&all), &exe).unwrap();
+        for first in NODE_FAMILY {
+            let held = try_slot(&dir, first);
+            assert!(held.is_some(), "{first}");
+            for second in NODE_FAMILY {
+                assert!(try_slot(&dir, second).is_none(), "{second} beside {first}");
+            }
+            let cargo = try_slot(&dir, "cargo");
+            assert!(cargo.is_some() && try_slot(&dir, "docker").is_some());
+            assert!(try_slot(&dir, "cargo").is_none());
+        }
+    }
+
+    #[test]
+    fn the_node_family_goes_by_the_smallest_limit_listed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, exe) = (tmp.path().join("build"), tmp.path().join("app"));
+        std::fs::write(&exe, "the app").unwrap();
+        // bunx and npx are not listed: no shim, no limit. The 1 of cargo is no limit of the family.
+        let list = [("node", 4), ("npm", 2), ("bun", 3), ("cargo", 1)];
+        write(&dir, &limits(&list), &exe).unwrap();
+        for name in ["node", "npm", "bun"] {
+            assert_eq!(limit_of(&dir, name), Some(limits(&[(name, 2)]).remove(0)));
+        }
+        assert_eq!(limit_of(&dir, "npx"), None);
+        assert!(slot_for(&dir, "bunx", false).is_none());
+        let _two = [try_slot(&dir, "node"), try_slot(&dir, "bun")].map(Option::unwrap);
+        assert!(try_slot(&dir, "npm").is_none() && try_slot(&dir, "node").is_none());
+        // One of them alone in the list, not node: its own limit.
+        write(&dir, &limits(&[("bun", 3), ("cargo", 1)]), &exe).unwrap();
+        assert_eq!(limit_of(&dir, "bun"), Some(limits(&[("bun", 3)]).remove(0)));
+        assert_eq!(limit_of(&dir, "node"), None);
     }
 
     #[test]

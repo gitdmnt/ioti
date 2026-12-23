@@ -26,9 +26,10 @@ do not run, state that does not match after a restart.
   `net.udama.ioti`: under that one the instance shares the user's harness.db and webview storage.
 - An agent's `bash` finds `bun`, `cargo`, `node`, `npm`, `npx` first as shims in
   `~/Library/Caches/net.udama.ioti/build/bin` (hard links of the app binary). Each waits for a file-lock slot
-  `build/<name>-lock.N` (limits in `build/limits.json`, bun is 1) and says nothing while it waits. So a bot's
+  `build/<name>-lock.N` (limits in `build/limits.json`) and says nothing while it waits. `bun`, `bunx`, `node`,
+  `npm` and `npx` share `build/node-lock.N`, so any of them can hold up another. So a bot's
   `bun run reload rust` that "hangs" may never have reached dev.ts. Before blaming the quit, check who holds
-  the slot: `lsof -F pc ~/Library/Caches/net.udama.ioti/build/bun-lock.1`. Then `sample <pid> 1` on the waiting
+  the slot: `lsof -F pc ~/Library/Caches/net.udama.ioti/build/node-lock.1`. Then `sample <pid> 1` on the waiting
   process: `shim::slot_for` with `sleep` on the stack is a slot wait. Shims left over from an app that has quit
   (PPID 1, an older inode in `lsof -d txt`) keep their slot forever. To run your own test runner without the
   wait, call real bun by its path (`~/.bun/bin/bun`).

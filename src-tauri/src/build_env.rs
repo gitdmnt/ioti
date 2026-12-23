@@ -20,7 +20,8 @@
 //!   `<build>/bin`, where [`apply_limits`] puts for each name a shim ([`crate::shim`]: the app's own executable
 //!   under that name) that takes one of the slots `<build>/<name>-lock.1` to `.<limit>` and runs the next
 //!   `<name>` on `PATH`: with the jobserver alone, the cargos of parallel tasks still ran side by side and made
-//!   the machine heavy. Each name has slots of its own. The shim holds its slot on a file of its own and waits
+//!   the machine heavy. Each name has slots of its own, but node, npm, npx, bun and bunx share theirs
+//!   (`node-lock.<i>`, as many as the smallest limit among those listed). The shim holds its slot on a file of its own and waits
 //!   for the command, which does not get the file: killing the command's process tree (timeout, cancel) kills the
 //!   shim and so frees the slot. The wait counts in the command's timeout. The shim sets
 //!   `IOTI_COMMAND_SLOT_HELD`, so a command under a shim that holds a slot (cargo under cargo, node under npm)
