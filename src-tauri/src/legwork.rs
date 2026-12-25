@@ -296,6 +296,7 @@ mod tests {
             cancel: CancellationToken::new(),
             spill_dir: None,
             model: None,
+            writable: Vec::new(),
         }
     }
 

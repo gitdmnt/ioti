@@ -197,6 +197,7 @@ impl Tool for InSkillDirs {
                 // No spilled outputs and no USER.md: the skill directory only.
                 spill_dir: None,
                 model: cx.model.clone(),
+                writable: Vec::new(),
             };
             self.inner.call(args, &inner_cx).await
         })
@@ -262,6 +263,7 @@ mod tests {
             cancel: CancellationToken::new(),
             spill_dir: None,
             model: None,
+            writable: Vec::new(),
         };
         let file = skills.join("deploy/SKILL.md");
         let out = write

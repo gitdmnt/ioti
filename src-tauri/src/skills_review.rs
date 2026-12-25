@@ -463,6 +463,7 @@ impl Review {
                 cancel: self.cancel.clone(),
                 spill_dir: None,
                 model: None,
+                writable: Vec::new(),
             },
             attribution: Attribution {
                 thread_kind: "skill".into(),

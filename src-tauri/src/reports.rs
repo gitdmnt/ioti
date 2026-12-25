@@ -1190,6 +1190,7 @@ mod tests {
             cancel: Default::default(),
             spill_dir: None,
             model: None,
+            writable: Vec::new(),
         }
     }
 

@@ -1756,6 +1756,7 @@ fn prepare(
             cancel: cancel.clone(),
             spill_dir: None,
             model: None,
+            writable: Vec::new(),
         },
         attribution: Attribution {
             thread_kind: if member.is_some() { "member" } else { "task" }.into(),
@@ -4184,6 +4185,7 @@ done"#;
             cancel: Default::default(),
             spill_dir: None,
             model: None,
+            writable: Vec::new(),
         };
         let out = tool.call(args, &cx).await;
         let text = out

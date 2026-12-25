@@ -693,8 +693,9 @@ pub async fn consolidate(core: &Arc<Core>, bot_id: i64) -> anyhow::Result<consol
 }
 
 /// The setup of the conversation on `thread_id` from its bot's row (`Setup` of the ioti app, `app.rs`): the bot's
-/// name, title, role prompt, model, effort and roles, its SOUL.md and working directory, and the tools its settings take away
-/// (`bot_allows`).
+/// name, title, role prompt, model, effort and roles, its SOUL.md and working directory, the tools its settings take away
+/// (`bot_allows`), and, for the default conversation only, the main checkouts of the live projects as directories its
+/// `write` and `edit` may write besides the working directory.
 pub(crate) fn turn_setup(core: &Core, thread_id: i64) -> anyhow::Result<TurnSetup> {
     let conv = conversation(core, thread_id)?
         .ok_or_else(|| anyhow::anyhow!("thread {thread_id} is no conversation"))?;
@@ -706,6 +707,14 @@ pub(crate) fn turn_setup(core: &Core, thread_id: i64) -> anyhow::Result<TurnSetu
         .filter(|n| !bot_allows(&bot, &coding, n, channel))
         .cloned()
         .collect();
+    let writable = if channel {
+        Vec::new()
+    } else {
+        crate::projects::live_paths(core)?
+            .into_iter()
+            .map(|(_, path)| path)
+            .collect()
+    };
     Ok(TurnSetup {
         role_prompt: role_prompt(core, &bot, channel),
         soul: persona::soul_path(core, bot.id),
@@ -716,6 +725,7 @@ pub(crate) fn turn_setup(core: &Core, thread_id: i64) -> anyhow::Result<TurnSetu
         effort: bot.effort,
         roles: bot.model_roles,
         without,
+        writable,
     })
 }
 
@@ -1362,6 +1372,27 @@ for line in sys.stdin:
             def(&bot)
         );
         assert!(!def(&plain).contains("scribe"));
+    }
+
+    /// The default conversation's `write` and `edit` may write the live projects' main checkouts; a channel's may
+    /// not.
+    #[test]
+    fn only_the_default_conversation_writes_the_live_projects() {
+        let (core, _llm, _dir) = testutil::core(vec![], 200_000);
+        let bot = new_bot(&core);
+        core.db
+            .with(|c| {
+                c.execute_batch(
+                    "INSERT INTO projects(id, name, path, default_branch, created_at) VALUES (1, 'web', '/r/web', 'main', 0);
+                     INSERT INTO projects(id, name, path, default_branch, archived_at, created_at) VALUES (2, 'old', '/r/old', 'main', 5, 0);",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let setup = core.turn_setup(bot.thread_id).unwrap();
+        assert_eq!(setup.writable, [std::path::PathBuf::from("/r/web")]);
+        let conv = testutil::channel(&core, bot.id, "c1");
+        assert!(core.turn_setup(conv.thread_id).unwrap().writable.is_empty());
     }
 
     #[test]

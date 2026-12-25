@@ -287,6 +287,7 @@ mod tests {
             cancel: Default::default(),
             spill_dir: None,
             model: None,
+            writable: Vec::new(),
         };
         let (tool, args) = crate::testutil::by_name(tools, name, args);
         let out = tool.call(args, &cx).await;

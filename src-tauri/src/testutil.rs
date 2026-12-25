@@ -146,6 +146,7 @@ pub fn group_defs(group: &dyn ioti_core::agent::Tool) -> Vec<serde_json::Value> 
         cancel: Default::default(),
         spill_dir: None,
         model: None,
+        writable: Vec::new(),
     };
     let out = futures::executor::block_on(group.call(serde_json::json!({}), &cx));
     let text: String = (out.content.iter())

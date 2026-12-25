@@ -406,6 +406,7 @@ fn loop_params(core: &Arc<Core>, task: &Task) -> LoopParams {
             cancel: CancellationToken::new(),
             spill_dir: None,
             model: None,
+            writable: Vec::new(),
         },
         attribution: Attribution::default(),
         slot: None,

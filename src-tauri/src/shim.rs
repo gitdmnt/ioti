@@ -451,12 +451,15 @@ mod tests {
     #[test]
     fn the_node_family_shares_one_slot_and_other_names_keep_their_own() {
         let tmp = tempfile::tempdir().unwrap();
-        let (dir, exe) = (tmp.path().join("build"), tmp.path().join("app"));
+        let exe = tmp.path().join("app");
         std::fs::write(&exe, "the app").unwrap();
         let mut all: Vec<_> = NODE_FAMILY.iter().map(|n| (*n, 1)).collect();
         all.extend([("cargo", 1), ("docker", 1)]);
-        write(&dir, &limits(&all), &exe).unwrap();
         for first in NODE_FAMILY {
+            // A directory of its own each round: a child another test forks meanwhile can hold the lock of the
+            // slot dropped last round until it execs.
+            let dir = tmp.path().join(first);
+            write(&dir, &limits(&all), &exe).unwrap();
             let held = try_slot(&dir, first);
             assert!(held.is_some(), "{first}");
             for second in NODE_FAMILY {

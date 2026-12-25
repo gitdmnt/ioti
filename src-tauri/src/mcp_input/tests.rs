@@ -65,6 +65,7 @@ async fn setup() -> Setup {
         cancel: Default::default(),
         spill_dir: None,
         model: None,
+        writable: Vec::new(),
     };
     let tools = ioti_core::mcp_config::configured(&core, bot.id, None)
         .await
@@ -89,6 +90,7 @@ impl Setup {
             cancel: self.cx.cancel.clone(),
             spill_dir: None,
             model: None,
+            writable: Vec::new(),
         };
         let args = json!({"name": format!("gws__{name}"), "arguments": {"to": "dana"}});
         tokio::spawn(async move {

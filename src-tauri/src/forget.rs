@@ -1420,6 +1420,7 @@ async fn run_pass(
                 cancel,
                 spill_dir: None,
                 model: None,
+                writable: Vec::new(),
             },
             attribution: Attribution {
                 thread_kind: "forget".into(),

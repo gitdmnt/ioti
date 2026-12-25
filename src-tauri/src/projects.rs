@@ -115,6 +115,19 @@ fn from_row(r: &Row) -> rusqlite::Result<Project> {
     })
 }
 
+/// The id and main checkout of every project not archived.
+pub fn live_paths(core: &Core) -> anyhow::Result<Vec<(i64, PathBuf)>> {
+    core.db.with(|c| {
+        let mut st = c.prepare("SELECT id, path FROM projects WHERE archived_at IS NULL")?;
+        let rows = st
+            .query_map([], |r| {
+                Ok((r.get::<_, i64>(0)?, PathBuf::from(r.get::<_, String>(1)?)))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    })
+}
+
 /// Every project, archived ones included.
 pub fn list(core: &Core) -> anyhow::Result<Vec<Project>> {
     core.db.with(|c| {
@@ -1111,15 +1124,7 @@ impl ScopeKind for ProjectScope {
 
     /// The skill directories of every live project's main checkout.
     fn skill_roots(&self, core: &Core) -> anyhow::Result<Vec<crate::skills::Root>> {
-        let projects: Vec<(i64, PathBuf)> = core.db.with(|c| {
-            let mut st = c.prepare("SELECT id, path FROM projects WHERE archived_at IS NULL")?;
-            let rows = st
-                .query_map([], |r| {
-                    Ok((r.get::<_, i64>(0)?, PathBuf::from(r.get::<_, String>(1)?)))
-                })?
-                .collect::<rusqlite::Result<_>>()?;
-            Ok(rows)
-        })?;
+        let projects = live_paths(core)?;
         Ok(crate::skills::project_roots(&projects))
     }
 
