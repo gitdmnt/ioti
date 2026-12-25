@@ -334,13 +334,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     let core = state.core.clone();
     if let Some(msg) = &state.data_error {
-        use tauri_plugin_notification::NotificationExt;
-        let _ = handle
-            .notification()
-            .builder()
-            .title("IOTI")
-            .body(msg)
-            .show();
+        let _ = os::show_notification(&handle, "IOTI", msg, None, false);
     }
     app.manage(state);
     // Focus events before `manage` found no state.
@@ -350,7 +344,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     shell::setup_tray(&handle)?;
     shell::forward_events(handle.clone(), core.clone());
     shell::setup_deep_links(&handle);
-    shell::setup_notification_clicks(&handle);
+    os::setup_notification_clicks(&handle);
     if let Err(e) = crate::forget::recover(&core) {
         tracing::error!("forget recover: {e:#}");
     }

@@ -17,12 +17,14 @@
 //! wait for the app's transactions and fail them (SQLITE_BUSY_SNAPSHOT).
 //!
 //! The command is started without a console window: the agents' commands have their output in pipes, and the app
-//! of a release build has no console to share on Windows.
+//! of a release build has no console to share on Windows. cargo, and only cargo, is started at a lower priority
+//! than the other programs ([`command_for`]); what it runs keeps that priority.
 
 use std::env::consts::EXE_SUFFIX;
 use std::fs::File;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
@@ -254,7 +256,7 @@ fn run(exe: &Path, dir: &Path, name: &str) -> i32 {
         eprintln!("{name}: not found on PATH");
         return 127;
     };
-    let mut command = process::command(&program);
+    let mut command = command_for(name, &program);
     command.args(&args);
     if slot.is_some() || free {
         command.env(HELD_VAR, "1");
@@ -269,6 +271,44 @@ fn run(exe: &Path, dir: &Path, name: &str) -> i32 {
             126
         }
     }
+}
+
+/// The niceness the shim gives cargo on Unix: that of `nice` without `-n`.
+#[cfg(unix)]
+const CARGO_NICE: libc::c_int = 10;
+
+/// The command the shim of `name` runs `program` with. cargo's, and so every rustc, build script and test it runs
+/// and the sccache server one of them starts, runs at a lower priority than the other programs: the agents'
+/// builds take what the user and the app leave of the cores. Niceness [`CARGO_NICE`] on Unix (a higher one is
+/// kept), the class below normal on Windows; not the background policy of macOS (`taskpolicy -b`), which keeps a
+/// process on the efficiency cores.
+fn command_for(name: &str, program: &Path) -> Command {
+    let mut command = process::command(program);
+    if name.eq_ignore_ascii_case("cargo") {
+        lower_priority(&mut command);
+    }
+    command
+}
+
+/// On Unix the shim lowers its own priority, which the command inherits: the shim only waits for it.
+#[cfg(unix)]
+fn lower_priority(_command: &mut Command) {
+    // SAFETY: system calls on this process, with no pointers. A -1 that is an error of getpriority sets the same
+    // niceness.
+    unsafe {
+        if libc::getpriority(libc::PRIO_PROCESS as _, 0) < CARGO_NICE {
+            libc::setpriority(libc::PRIO_PROCESS as _, 0, CARGO_NICE);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn lower_priority(command: &mut Command) {
+    use std::os::windows::process::CommandExt as _;
+    // `process::command` set CREATE_NO_WINDOW, which this call replaces, so it is given again.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+    command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
 }
 
 /// Appends a run of `name` that waited `wait` for its slot to the file [`WAITS_FILE_VAR`] names. Nothing without

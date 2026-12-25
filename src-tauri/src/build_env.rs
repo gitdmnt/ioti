@@ -28,6 +28,11 @@
 //!   takes none. It appends each run's wait to the file `IOTI_COMMAND_WAITS_FILE` names ([`WAITS_FILE`] in the
 //!   data directory), which [`start`] moves to `command_waits` (the stats view's load tab) at start and every
 //!   [`IMPORT_EVERY`]. Dev servers and the user's `tauri dev` do not get this `PATH`.
+//! - Builds below the other programs: the shim of `cargo` starts it at a lower priority (niceness 10, on Windows
+//!   the class below normal), which every rustc, build script and test under it keeps, and so does the sccache
+//!   server when one of them starts it (a server started otherwise keeps its own until it ends idle). The
+//!   tokens and the slots are as above. The app, its dev servers and the user's `tauri dev` start from no shim,
+//!   so they keep the normal priority.
 //!
 //! A command killed on timeout or cancel loses the tokens its processes held. No command running means no
 //! token is in use, so the pool is filled again each time the last one ends.

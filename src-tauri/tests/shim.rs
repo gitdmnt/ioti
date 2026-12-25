@@ -14,8 +14,10 @@ use ioti_platform::process::{self, Tree};
 
 /// What stands for the real `cargo` and `xcodebuild`: prints its arguments, makes a file then sleeps
 /// (`sleep <file> <s>`), or runs a cargo or an xcodebuild below it (`nest`, `nest-xcodebuild`, and `run`, as
-/// `bun run reload` runs `bun scripts/reload.ts`; `nest-node`, as npm runs node).
+/// `bun run reload` runs `bun scripts/reload.ts`; `nest-node`, as npm runs node), or prints its niceness and that of
+/// a program it runs (`nice`).
 const STAND_IN: &str = r#"case $1 in
+nice) ps -o nice= -p $$; sh -c 'ps -o nice= -p $$' ;;
 sleep) touch "$2"; sleep "$3" ;;
 nest|run) cargo echo inner ;;
 nest-xcodebuild) xcodebuild echo inner ;;
@@ -421,4 +423,19 @@ fn each_name_has_a_lock_of_its_own() {
     first.kill();
     first.output();
     assert_eq!(ran, ("real -scheme x\n".into(), String::new(), true));
+}
+
+/// cargo and what it runs get a lower priority; another name keeps its own, and so does the bash that ran them.
+/// Under a niceness of 10 or more (`nice -n 19 cargo test`) it is seen kept: run the test at 0 to see it lowered.
+#[cfg(unix)]
+#[test]
+fn cargo_and_what_it_runs_get_a_lower_priority_and_other_commands_keep_theirs() {
+    let shims = Shims::new(1);
+    let (out, err, ok) =
+        shims.run("ps -o nice= -p $$; cargo nice; xcodebuild nice; ps -o nice= -p $$");
+    assert!(ok, "{err}");
+    let nice: Vec<i32> = out.split_whitespace().map(|n| n.parse().unwrap()).collect();
+    let own = nice[0];
+    let low = own.max(10);
+    assert_eq!(nice, [own, low, low, own, own, own], "{out}");
 }

@@ -9,7 +9,6 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
-use tauri_plugin_notification::NotificationExt;
 
 pub const MAIN: &str = "main";
 const TRAY: &str = "main";
@@ -202,36 +201,10 @@ pub fn notify(app: &AppHandle, n: &Notification) {
         tracing::debug!(title = n.title, "notification skipped (window focused)");
         return;
     }
-    let mut builder = app
-        .notification()
-        .builder()
-        .title(&n.title)
-        .body(&n.body)
-        .sound(ioti_platform::notification::default_sound());
-    if let Some(link) = &n.link {
-        builder = builder.extra(LINK, link);
-    }
-    match builder.show() {
+    match crate::os::show_notification(app, &n.title, &n.body, n.link.as_deref(), true) {
         Ok(()) => tracing::debug!(title = n.title, "notification -> OS"),
         Err(e) => tracing::warn!("os notification failed: {e}"),
     }
-}
-
-/// The key of a notification's deep link in its `extra` data.
-const LINK: &str = "link";
-
-/// A click on an OS notification opens its deep link (a bot's reply opens that conversation).
-pub fn setup_notification_clicks(app: &AppHandle) {
-    let handle = app.clone();
-    let _ = app.notification().on_action(move |a| {
-        let link = a
-            .notification()
-            .and_then(|n| n.extra().get(LINK))
-            .and_then(|l| l.as_str());
-        if let ("tap", Some(link)) = (a.action_id(), link) {
-            open_link(&handle, link);
-        }
-    });
 }
 
 pub fn set_badge(app: &AppHandle, count: u32) {

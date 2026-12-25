@@ -61,6 +61,17 @@ lcid = "0.3"
 # be an editor (commands/images.rs).
 webbrowser = "1.2.8"
 
+# macOS notifications go to the Notification Center without the plugin (os/macos_notification.rs): the versions
+# the plugin's notify-rust already builds.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+mac-notification-sys = "0.6"
+
+# The shim lowers the priority of cargo (shim.rs).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 ioti-core = { workspace = true, features = ["testutil"] }
 tempfile = "3.27.0"
